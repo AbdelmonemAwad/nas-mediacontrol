@@ -13,10 +13,11 @@
  "early": "arrived on {added}, first shown on {released}",
  "other": "its name says season {season} episode {episode}, {title}",
  "whole_season": "the whole season runs about {minutes} min, {expected} listed: maybe another series of this name",
+ "swapped": "its name and that of season {season} episode {episode} are the other way round: swapped files, or a listing that changed its order",
  "unreadable": "no length could be read from the file",
  "levels": {"high": "Replace", "medium": "Look at", "info": "Good to know"},
  "kinds": {"short": "Incomplete", "long": "Too long", "unreadable": "Unreadable", "dub_only": "Dub only", "dub_first": "Dub first",
            "before_release": "Too early", "other_episode": "Another episode", "two_in_one": "Two in one file",
-           "other_series": "Another series"},
+           "other_series": "Another series", "swapped": "Swapped names"},
  "languages": {}
 }
