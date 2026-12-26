@@ -22,9 +22,9 @@ from .words import in_order
 
 def as_rows(films, series) -> list[dict]:
     rows = [{"type": "film", "id": f["id"], "tmdb": f.get("tmdb"), "title": f["title"], "year": f.get("year"), "where": "",
-             "path": f.get("path"), "findings": found} for f, found in films]
+             "file_id": f.get("file_id"), "path": f.get("path"), "findings": found} for f, found in films]
     for s, files in series:
-        rows += [{"type": "show", "id": s["id"], "tvdb": s.get("tvdb"), "title": s["title"], "year": s.get("year"), "path": r["path"],
+        rows += [{"type": "show", "id": s["id"], "tvdb": s.get("tvdb"), "slug": s.get("slug"), "title": s["title"], "year": s.get("year"), "path": r["path"],
                   "file_id": r["file_id"], "where": f"S{r['season']:02d}" + "".join(f"E{e:02d}" for e in r["episodes"]),
                   "findings": r["findings"]} for r in files]
     for row in rows:
@@ -35,6 +35,31 @@ def as_rows(films, series) -> list[dict]:
 def write_json(path, rows, gaps, totals):
     made = datetime.now().astimezone().isoformat(timespec="seconds")
     _write(path, json.dumps({"made": made, "totals": totals, "rows": rows, "gaps": gaps}, ensure_ascii=False, indent=1))
+
+
+def write_result(path, rows, gaps, totals, tongues):
+    """The findings in a form that does not depend on this program: every text in each language of `tongues`, and
+    for each row the group and number under which the ignore file knows it."""
+    def each(say):
+        return {t.language: say(t) for t in tongues}
+
+    def link(server, path, value):
+        return {"server": server, "path": f"/{path}/{value}"} if value else None
+
+    out = [{"group": "files" if r["type"] == "show" else "film_files" if r["file_id"] else "films", "id": str(r["file_id"] or r["id"]),
+            "level": r["level"], "title": r["title"], "where": r["where"] or str(r["year"] or ""), "file": _base(r["path"]),
+            "link": link("sonarr", "series", r["slug"]) if r["type"] == "show" else link("radarr", "movie", r["tmdb"]),
+            "notes": [{"code": f["code"], "name": each(lambda t: t.kind(f["code"])), "text": each(lambda t: t.explain(f))} for f in r["findings"]]} for r in rows]
+    out += [{"group": "gaps", "id": f"{g['id']}:{g['season']}", "level": MEDIUM, "title": g["title"], "where": f"S{g['season']:02d}", "file": "",
+             "link": link("sonarr", "series", g["slug"]),
+             "notes": [{"code": " ".join(map(str, g["missing"])), "name": each(lambda t: t("gap_name")),
+                        "text": each(lambda t: t("gap", season=g["season"], missing=t("comma").join(map(str, g["missing"])), of=g["of"]))}]} for g in gaps]
+    facts = [{"code": code, "label": each(lambda t: t("count_" + code)), "value": totals[code]} for code in ("films", "episodes")]
+    _write(path, json.dumps({"result": 1, "made": datetime.now().astimezone().isoformat(timespec="seconds"), "facts": facts, "rows": out}, ensure_ascii=False))
+
+
+def _base(path):
+    return os.path.basename((path or "").replace(chr(92), "/"))
 
 
 def write_kometa(folder, rows, words):
@@ -78,7 +103,7 @@ def write_html(path, rows, gaps, totals, words):
             f'<tr data-k="{" ".join(f["code"] for f in r["findings"])}"><th scope="row"><bdi>{esc(r["title"])}</bdi> '
             f'<span>{esc(r["where"] or str(r["year"] or ""))}</span></th><td>'
             + "<br>".join(f'<b>{esc(words.kind(f["code"]))}</b> {esc(words.explain(f))}' for f in r["findings"])
-            + f'</td><td class="p"><bdi>{esc(os.path.basename((r["path"] or "").replace(chr(92), "/")))}</bdi></td></tr>' for r in some)
+            + f'</td><td class="p"><bdi>{esc(_base(r["path"]))}</bdi></td></tr>' for r in some)
         parts.append(f'<details{"" if level == INFO else " open"}><summary>{esc(words.table["levels"][level])} <em>{len(some)}</em></summary>'
                      f'<div class="w"><table>{body}</table></div></details>')
     missing = "".join(f'<tr><th scope="row"><bdi>{esc(g["title"])}</bdi></th><td>'

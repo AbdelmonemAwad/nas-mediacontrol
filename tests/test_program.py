@@ -12,58 +12,26 @@ import io
 import json
 import os
 import tempfile
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from library_check import __main__ as program
 from library_check import output, rules, sources, words
-
-KEY = "stand-in"
-MOVIE = {"id": 7, "title": "Two <Discs>", "year": 1999, "tmdbId": 11, "hasFile": True, "runtime": 180, "originalLanguage": {"id": 1, "name": "English"},
-         "inCinemas": "1999-01-01T00:00:00Z",
-         "movieFile": {"id": 70, "path": "/films/Two Discs/disc1.mkv", "size": 1, "dateAdded": "2020-01-01T00:00:00Z",
-                       "quality": {"quality": {"name": "DVD"}}, "mediaInfo": {"runTime": "1:28:00", "audioLanguages": "rus", "audioStreamCount": 1, "resolution": "720x480"}}}
-SHOW = {"id": 3, "title": "A Show", "year": 2020, "tvdbId": 22, "originalLanguage": {"id": 1, "name": "English"}, "statistics": {"episodeFileCount": 1}}
-EPISODES = [{"id": i, "seasonNumber": 1, "episodeNumber": i, "title": t, "airDateUtc": "2020-01-01T00:00:00Z", "runtime": 45, "episodeFileId": 30 + i if i < 4 else 0}
-            for i, t in enumerate(("The First Door", "The Second Door", "The Third Door", "The Fourth Door"), 1)]
-FILES = [{"id": 30 + i, "path": f"/tv/A Show/A Show S01E0{i} {t}.mkv", "dateAdded": "2020-02-01T00:00:00Z", "mediaInfo": {"runTime": "44:00", "audioLanguages": "eng"}}
-         for i, t in enumerate(("The First Door", "The Third Door", "The Third Door"), 1)]
-ANSWERS = {"/api/v3/movie": [MOVIE, {"id": 8, "title": "No file", "hasFile": False}], "/api/v3/series": [SHOW, {"id": 4, "title": "Empty", "statistics": {}}],
-           "/api/v3/episode?seriesId=3": EPISODES, "/api/v3/episodefile?seriesId=3": FILES}
-
-
-class StandIn(BaseHTTPRequestHandler):
-    seen = []
-
-    def do_GET(self):
-        self.seen.append((self.command, self.path))
-        if self.path.startswith("/moved"):
-            self.send_response(302)
-            self.send_header("Location", "/api/v3/movie")
-            self.end_headers()
-            return
-        good = self.headers.get("X-Api-Key") == KEY and self.path in ANSWERS
-        self.send_response(200 if good else 401)
-        self.end_headers()
-        self.wfile.write(json.dumps(ANSWERS.get(self.path) if good else {}).encode())
-
-    def log_message(self, *args):
-        pass
+from tests import standin
+from tests.standin import KEY, MOVIE, StandIn
 
 
 class Program(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = HTTPServer(("127.0.0.1", 0), StandIn)
-        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{cls.server.server_port}/"
+        cls.server, url = standin.start()
+        cls.pause, sources.PAUSE = sources.PAUSE, 0
         cls.env = {"RADARR_URL": url, "RADARR_KEY": KEY, "SONARR_URL": url, "SONARR_KEY": KEY}
 
     @classmethod
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+        sources.PAUSE = cls.pause
 
     def run_on(self, folder, films, series, *more):
         sources.save(os.path.join(folder, "copy"), films, series)
@@ -86,7 +54,7 @@ class Program(unittest.TestCase):
             report = json.loads(self.read(folder, "report.json"))
             self.assertEqual({(r["title"], r["where"], f["code"]) for r in report["rows"] for f in r["findings"]},
                              {("Two <Discs>", "", "short"), ("Two <Discs>", "", "dub_only"), ("A Show", "S01E02", "other_episode")})
-            self.assertEqual(report["gaps"], [{"season": 1, "missing": [4], "of": 4, "title": "A Show"}])
+            self.assertEqual(report["gaps"], [{"season": 1, "missing": [4], "of": 4, "title": "A Show", "id": 3, "slug": "a-show"}])
             page = self.read(folder, "report.html")
             self.assertIn("Two &lt;Discs&gt;", page)
             self.assertNotIn("{{", page)
@@ -120,10 +88,58 @@ class Program(unittest.TestCase):
         self.assertEqual(levels({"90": ["short"]}), [("before_release", "medium")])
         self.assertEqual(levels({"90": ["short", "before_release"]}), [])
 
+    def ignoring(self, folder, table):
+        path = os.path.join(folder, "ignore.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(table, f)
+        return path
+
+    def test_a_replaced_film_is_judged_again(self):
+        films, _ = sources.fetch(self.env)
+        with tempfile.TemporaryDirectory() as folder:
+            known = self.ignoring(folder, {"film_files": {"70": ["short", "dub_only"]}})
+            self.run_on(folder, films, [], "--ignore", known)
+            self.assertEqual(json.loads(self.read(folder, "report.json"))["rows"], [])
+            self.run_on(folder, [{**films[0], "file_id": 71}], [], "--ignore", known)
+            self.assertEqual(len(json.loads(self.read(folder, "report.json"))["rows"]), 1)
+
+    def test_a_known_gap_is_silent_until_another_opens(self):
+        _, series = sources.fetch(self.env)
+        with tempfile.TemporaryDirectory() as folder:
+            for entry, left in (([4], []), (["4 5"], []), ([5], [[4]])):
+                self.run_on(folder, [], series, "--ignore", self.ignoring(folder, {"gaps": {"3:1": entry}}))
+                self.assertEqual([g["missing"] for g in json.loads(self.read(folder, "report.json"))["gaps"]], left)
+
+    def test_the_result_says_the_same_in_every_language(self):
+        films, series = sources.fetch(self.env)
+        with tempfile.TemporaryDirectory() as folder:
+            self.run_on(folder, films, series, "--result", os.path.join(folder, "result.json"))
+            result, report = json.loads(self.read(folder, "result.json")), json.loads(self.read(folder, "report.json"))
+            self.assertEqual({(r["group"], r["id"], n["code"]) for r in result["rows"] for n in r["notes"]},
+                             {("film_files", "70", "short"), ("film_files", "70", "dub_only"), ("files", "32", "other_episode"), ("gaps", "3:1", "4")})
+            self.assertEqual(len(result["rows"]), len(report["rows"]) + len(report["gaps"]))
+            self.assertEqual({r["link"]["path"] for r in result["rows"]}, {"/movie/11", "/series/a-show"})
+            self.assertEqual([f["value"] for f in result["facts"]], [1, 3])
+            for row in result["rows"]:
+                for note in row["notes"]:
+                    self.assertEqual({*note["name"], *note["text"]}, set(words.available()))
+
+    def test_the_collections_can_keep_their_language(self):
+        films, _ = sources.fetch(self.env)
+        with tempfile.TemporaryDirectory() as folder:
+            self.run_on(folder, films, [], "--lang", "ar", "--kometa-lang", "en")
+            self.assertIn('"Needs a look"', self.read(folder, "library_check_films.yml"))
+            self.assertIn('lang="ar"', self.read(folder, "report.html"))
+
+    def test_a_program_may_leave_codes_that_are_gone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = self.ignoring(folder, {"unknown_codes": "skip", "films": {"7": ["dropped"]}})
+            self.assertEqual(program.ignored(path)["films"], {"7": ["dropped"]})
+
     def test_a_mistake_in_the_ignore_file_is_said(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "ignore.json")
-            for wrong in ('{"film": {}}', '{"films": {"7": "short"}}', '{"films": {"7": ["Incomplete"]}}', "[]", "{"):
+            for wrong in ('{"film": {}}', '{"films": {"7": "short"}}', '{"films": {"7": ["Incomplete"]}}', "[]", "{", '{"gaps": {"3:1": ["short"]}}', '{"gaps": {"3:1": 4}}'):
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(wrong)
                 with self.assertRaises(SystemExit, msg=wrong):
@@ -144,6 +160,28 @@ class Program(unittest.TestCase):
             sources.fetch({**self.env, "RADARR_KEY": "wrong"})
         with self.assertRaisesRegex(SystemExit, "no key"):
             sources.fetch({"RADARR_URL": self.env["RADARR_URL"]})
+
+    def test_a_server_without_files_is_an_error(self):
+        film, show = standin.ANSWERS["/api/v3/movie"], standin.ANSWERS["/api/v3/series"]
+        try:
+            for path, named in (("/api/v3/movie", "RADARR"), ("/api/v3/series", "SONARR")):
+                standin.ANSWERS[path] = []
+                with self.assertRaisesRegex(SystemExit, named):
+                    sources.fetch(self.env)
+                standin.ANSWERS["/api/v3/movie"], standin.ANSWERS["/api/v3/series"] = film, show
+        finally:
+            standin.ANSWERS["/api/v3/movie"], standin.ANSWERS["/api/v3/series"] = film, show
+
+    def test_an_answer_that_breaks_off_is_asked_for_once_more(self):
+        asked = len(StandIn.seen)
+        with self.assertRaisesRegex(SystemExit, "no usable answer"):
+            sources.fetch({"RADARR_URL": self.env["RADARR_URL"] + "cut", "RADARR_KEY": KEY})
+        self.assertEqual(len(StandIn.seen), asked + 2)
+
+    def test_what_was_read_is_told_on_the_way(self):
+        said = []
+        sources.fetch(self.env, say=said.append)
+        self.assertEqual(said, ["films read: 1", "series read: 1 of 1"])
 
     def test_a_broken_key_is_never_printed(self):
         with self.assertRaises(SystemExit) as stopped:
@@ -176,6 +214,11 @@ class Languages(unittest.TestCase):
             for part in ("levels", "kinds"):
                 self.assertLessEqual(set(table.get(part, {})), set(english[part]), language)
             self.assertLessEqual(set(table.get("languages", {})), set(rules.LANGUAGES), language)
+
+    def test_a_language_is_never_a_way_to_another_file(self):
+        for name in ("../../tests/x", "..\\i18n\\en", "xx", "", "en.json"):
+            with self.assertRaises(ValueError, msg=name):
+                words.Words(name)
 
     def test_every_finding_can_be_said(self):
         detail = {"minutes": 1, "expected": 2, "usual": 3, "original": "English", "audio": ["rus"], "added": "a", "released": "b", "season": 1, "episode": 2, "title": "t"}
