@@ -31,7 +31,7 @@ arrived and the day it was first shown. This program compares them.
 | **Too long** | `long` | A film over 1.7 times its listed length and at least 40 minutes longer. |
 | **Dub first** | `dub_first` | The original language is there, but not as the first track. |
 | **Two in one file** | `two_in_one` | An episode file about as long as two. |
-| **Seasons with gaps** | | One or two aired episodes, or up to a third, missing from a season of which more than half is there. |
+| **Seasons with gaps** | | One or two aired episodes, or up to a third, missing from a season of which more than half is there. An episode counts as there when the file before it is long enough to hold both. |
 
 Each file gets one of three levels: *replace*, *look at*, *good to know*.
 
