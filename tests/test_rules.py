@@ -128,6 +128,9 @@ class Series(unittest.TestCase):
         for e in season["episodes"][1:]:
             e["file_id"] = 0
         self.assertEqual(rules.season_gaps(season), [])
+        double = show(["55:00", "56:00", "54:00", "55:00", "1:50:00", "55:00"])
+        double["episodes"][5]["file_id"] = 0
+        self.assertEqual(rules.season_gaps(double), [])
         small = show(["55:00"] * 3)
         small["episodes"][1]["file_id"] = small["episodes"][2]["file_id"] = 0
         self.assertEqual(rules.season_gaps(small), [])

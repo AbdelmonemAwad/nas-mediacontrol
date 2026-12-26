@@ -222,8 +222,10 @@ def _too_early(file, episodes, certain) -> list[Finding]:
 
 
 def season_gaps(series: dict, now: datetime | None = None) -> list[dict]:
-    """Aired episodes missing from a season that is otherwise mostly there: under half, and a third or two at most."""
+    """Aired episodes missing from a season that is otherwise mostly there: under half, and a third or two at most.
+    An episode is not missing when the file before it is long enough to hold both."""
     now = now or datetime.now(timezone.utc)
+    held = {(row["season"], row["episodes"][-1] + 1) for row in check_series(series) if any(f.code == "two_in_one" for f in row["findings"])}
     seasons: dict[int, list[dict]] = {}
     for episode in series["episodes"]:
         aired = when(episode.get("aired"))
@@ -231,7 +233,7 @@ def season_gaps(series: dict, now: datetime | None = None) -> list[dict]:
             seasons.setdefault(episode["season"], []).append(episode)
     out = []
     for number, episodes in sorted(seasons.items()):
-        missing = [e["episode"] for e in episodes if not e.get("file_id")]
+        missing = [e["episode"] for e in episodes if not e.get("file_id") and (number, e["episode"]) not in held]
         if missing and len(missing) <= max(2, len(episodes) // 3) and len(missing) * 2 < len(episodes):
             out.append({"season": number, "missing": sorted(missing), "of": len(episodes)})
     return out
