@@ -346,6 +346,10 @@ class Doing(Place):
         with mock.patch.object(self.shelf, "_bring", side_effect=lambda *_: insights.named(7)):
             job = self.ended(self.shelf.bring([(self.item("Dubbed")["n"], 1, None, 10)], NOW))[0]
         self.assertEqual((job["state"], job["code"], job["detail"]), ("failed", "inside", "TypeError"))
+        for _ in range(100):   # the state of the work comes first
+            if said:
+                break
+            time.sleep(.02)
         self.assertRegex(said[0], r"^bring: TypeError: .* \(insights\.py:\d+\)$")
 
     def test_a_film_nobody_had(self):
