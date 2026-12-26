@@ -66,14 +66,20 @@ full paths of the files. Either server may be left out. A key file is plain text
 the server's Settings, General; `RADARR_KEY` and `SONARR_KEY` take the key itself. `--lang ar` writes the page
 in Arabic, right to left.
 
-`--save DIR` keeps what was read, and `--load DIR` checks that copy again without the servers.
+`--save DIR` keeps what was read, and `--load DIR` checks that copy again without the servers. `--result FILE`
+writes the findings once more with every text in every language, for a program that shows them.
+
+A server that is named and answers with no file at all stops the run, and nothing is written: after a restore, or
+with a disk missing, an empty answer would otherwise take back everything found before.
 
 ### Inside Plex
 
 `--kometa DIR` also writes `library_check_films.yml` and `library_check_shows.yml`: one collection each, "Needs
 a look", with what is at the *replace* level. Name them under `collection_files` of the film and the series
 library in [Kometa](https://kometa.wiki)'s own configuration, and the collection is updated at each of its
-runs. When nothing is left at that level, the file tells Kometa to remove the collection.
+runs. When nothing is left at that level, the file tells Kometa to remove the collection. The collection's name
+is in the language of `--lang`, or of `--kometa-lang` when that is given; another name is another collection, and
+the first one stays in Plex until you remove it.
 
 ### Leaving files out
 
@@ -84,6 +90,10 @@ findings that are not faults:
 ```json
 {"films": {"12": ["short"]}, "files": {"345": ["short", "before_release"]}}
 ```
+
+Two more groups may stand beside them. `film_files` is by the number of the film's file, the `file_id` of a film in
+`report.json`, so that a file put in its place is judged again. `gaps` is by series and season with the episodes
+known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is still named.
 
 ## What is tested
 

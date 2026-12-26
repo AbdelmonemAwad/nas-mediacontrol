@@ -18,12 +18,14 @@ from .rules import LANGUAGE_OF
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "i18n")
 
 
-def available() -> list[str]:
-    return sorted(name[:-5] for name in os.listdir(HERE) if name.endswith(".json"))
+def available(folder=HERE) -> list[str]:
+    return sorted(name[:-5] for name in os.listdir(folder) if name.endswith(".json"))
 
 
-def _read(language):
-    with open(os.path.join(HERE, language + ".json"), encoding="utf-8") as f:
+def _read(language, folder):
+    if language not in available(folder):   # it becomes a file name, and may have come from outside
+        raise ValueError("no such language")
+    with open(os.path.join(folder, language + ".json"), encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -33,11 +35,11 @@ def in_order(text) -> str:
 
 
 class Words:
-    def __init__(self, language="en"):
+    def __init__(self, language="en", folder=HERE):
         self.language = language
-        self.table = _read("en")
+        self.table = _read("en", folder)
         if language != "en":
-            for key, value in _read(language).items():
+            for key, value in _read(language, folder).items():
                 self.table[key] = {**self.table[key], **value} if isinstance(value, dict) else value
 
     def __call__(self, key, **values) -> str:

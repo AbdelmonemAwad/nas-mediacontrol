@@ -12,14 +12,17 @@ Only GET requests are sent. The API keys come from the environment, or from a fi
 printed, and never written into what is saved."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 FILMS, SERIES = "films.json", "series.json"
+PAUSE = 5   # seconds before the one second try, when a server is starting or an answer broke off
 
 
 def load(folder):
@@ -41,15 +44,24 @@ def save(folder, films, series):
             json.dump(data, f, ensure_ascii=False)
 
 
-def fetch(env=os.environ, workers=2):
-    """Both servers are optional; a server that is named and does not answer is an error, not an empty library."""
+def fetch(env=os.environ, workers=2, say=lambda line: None):
+    """Both servers are optional. A server that is named and does not answer, or has no files at all, is an error
+    and not an empty library: what was found before would be taken back, and the collections in Plex with it."""
     films, series = [], []
     if env.get("RADARR_URL"):
         films = [_film(m) for m in _get(env, "RADARR", "movie") if m.get("hasFile")]
+        if not films:
+            raise SystemExit("RADARR_URL answered, but with no film that has a file")
+        say(f"films read: {len(films)}")
     if env.get("SONARR_URL"):
         shows = [s for s in _get(env, "SONARR", "series") if (s.get("statistics") or {}).get("episodeFileCount")]
+        if not shows:
+            raise SystemExit("SONARR_URL answered, but with no series that has a file")
         with ThreadPoolExecutor(workers) as pool:
-            series = list(pool.map(lambda s: _show(env, s), shows))
+            for number, show in enumerate(pool.map(lambda s: _show(env, s), shows), 1):
+                series.append(show)
+                if number % 10 == 0 or number == len(shows):
+                    say(f"series read: {number} of {len(shows)}")
     return films, series
 
 
@@ -78,15 +90,25 @@ def _get(env, name, path):
     request = urllib.request.Request(env[name + "_URL"].rstrip("/") + "/api/v3/" + path,
                                      headers={"X-Api-Key": _key(env, name), "Accept": "application/json"})
     try:
-        with urllib.request.build_opener(_NoRedirect).open(request, timeout=300) as answer:
-            return json.load(answer)
+        try:
+            return _answer(request)
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            if isinstance(error, urllib.error.HTTPError) and error.code < 500:
+                raise
+            time.sleep(PAUSE)
+            return _answer(request)
     except urllib.error.HTTPError as error:
         why = {401: "the key is refused", 404: "no such address; is a URL base missing?"}.get(error.code, "")
         if error.code in (301, 302, 303, 307, 308):
             why = "it redirects; set the address it redirects to"
         raise SystemExit(f"{name}_URL answered {error.code}" + (f": {why}" if why else "")) from None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise SystemExit(f"{name}_URL gave no usable answer: {getattr(error, 'reason', None) or type(error).__name__}") from None
+
+
+def _answer(request):
+    with urllib.request.build_opener(_NoRedirect).open(request, timeout=300) as answer:
+        return json.load(answer)
 
 
 def _name(value):
@@ -102,7 +124,8 @@ def _file(x):
 
 
 def _film(m):
-    return {**_file(m.get("movieFile") or {}), "id": m["id"], "title": m["title"], "year": m.get("year"), "tmdb": m.get("tmdbId"),
+    file = m.get("movieFile") or {}
+    return {**_file(file), "id": m["id"], "file_id": file.get("id"), "title": m["title"], "year": m.get("year"), "tmdb": m.get("tmdbId"),
             "original_language": _name(m.get("originalLanguage")), "runtime": m.get("runtime"), "cinema": m.get("inCinemas"),
             "release": min((d for d in (m.get("digitalRelease"), m.get("physicalRelease")) if d), default=None)}
 
@@ -110,7 +133,7 @@ def _film(m):
 def _show(env, s):
     episodes = _get(env, "SONARR", f"episode?seriesId={s['id']}")
     files = _get(env, "SONARR", f"episodefile?seriesId={s['id']}")
-    return {"id": s["id"], "title": s["title"], "year": s.get("year"), "tvdb": s.get("tvdbId"),
+    return {"id": s["id"], "title": s["title"], "year": s.get("year"), "tvdb": s.get("tvdbId"), "slug": s.get("titleSlug"),
             "original_language": _name(s.get("originalLanguage")), "files": [_file(f) for f in files],
             "episodes": [{"id": e["id"], "season": e["seasonNumber"], "episode": e["episodeNumber"], "title": e.get("title"),
                           "aired": e.get("airDateUtc"), "runtime": e.get("runtime"), "file_id": e.get("episodeFileId")}
