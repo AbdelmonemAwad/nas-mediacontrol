@@ -42,8 +42,9 @@ def _next(desk, name, now):
 def _state(desk, name, now):
     """One word for a tool, for the colour and the word on its card."""
     tool, own = desk.tools[name], desk.own(name)
-    if not own["on"]:
-        return "off"
+    if not own["on"]:   # one that could not be set up says so, although it is not in use
+        last = next(iter(desk.state["runs"].get(name, ())), None)
+        return last["state"] if last and last["action"] == "install" and last["state"] in ("failed", "interrupted") and not tool.get("inside") else "off"
     if name in desk.state["running"]:
         return desk.state["running"][name]["state"]
     if any(r["addon"] == name for r in desk.state["queue"]):
@@ -115,7 +116,7 @@ def home(desk, language, now):
     order = {"program": 0, "container": 1, "desk": 1, "watch": 2, "link": 3}
     cards.sort(key=lambda c: (not c["on"], order[c["kind"]], c["name"].lower()))
     return {"now": now, "clock": desk.local(now).strftime("%H:%M"), "new": sum(c["new"] for c in cards if c["on"]), "open": sum(c["open"] for c in cards if c["on"]),
-            "troubles": [{"id": c["id"], "name": c["name"], "state": c["state"]} for c in cards if c["on"] and c["id"] in desk.troubles()], "tools": cards, "notes": desk.notes + list(desk.unread.values())}
+            "troubles": [{"id": c["id"], "name": c["name"], "state": c["state"]} for c in cards if c["id"] in desk.troubles()], "tools": cards, "notes": desk.notes + list(desk.unread.values())}
 
 
 def tool(desk, name, language, now, address):

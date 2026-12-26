@@ -55,7 +55,7 @@ const dot = tool => h('span', { class: 'dot ' + (DOTS[TONE[tool.state] || 'soft'
 /** One line about a tool: what it does now, or when it did it last and does it next. */
 function lately(tool) {
   if (tool.installing) return t('installing', { step: tool.installing.step });
-  if (!tool.on) return t('not_used');
+  if (!tool.on && tool.state === 'off') return t('not_used');
   if (tool.since) return sentence('running_since', { time: clock(tool.since) });
   if (['setup', 'waiting', 'not_connected', 'not_installed', 'unreadable', 'unread', 'look', 'down', 'up', 'unknown'].includes(tool.state) || !tool.last) return of('states', tool.state);
   return [of('states', tool.last.state), t('comma'), moment(tool.last.started || tool.last.asked)];
@@ -70,10 +70,10 @@ async function toolsPage(mine) {
   const draw = async () => {
     const data = await get('home'), same = JSON.stringify({ ...data, now: 0, clock: 0 });
     if (mine !== turn || same === before) return;
-    before = same;
     const waiting = data.tools.filter(canInstall), used = data.tools.filter(x => x.on && !waiting.includes(x)), rest = data.tools.filter(x => !x.on && !waiting.includes(x));
     const address = h('input', { class: 'inp ltr', name: 'address', placeholder: 'https://github.com/…', 'aria-label': t('address_github'), inputmode: 'url', required: true });
     if (page.querySelector('.addgit input:focus')) return;   // somebody is writing
+    before = same;
     put(mine, h('div', { class: 'wrap' }, heading(t('tools'), t('tools_text'), h('div', { class: 'row only-phone' }, h('a', { class: 'btn small', href: '#/space' }, icon('disk'), t('space')), h('a', { class: 'btn small', href: '#/settings' }, icon('gear'), t('settings')))), h('ul', { class: 'tools' }, used.map(card)),
       waiting.length > 0 && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('ready_to_install'))), h('ul', { class: 'tools' }, waiting.map(card))),
       h('form', { class: 'addgit', onsubmit: e => { e.preventDefault(); go('#/add/' + encodeURIComponent(address.value.trim())); } }, h('div', {}, h('h3', {}, t('add_git')), h('p', { class: 'sm dim' }, t('add_git_text'))), address, h('button', { class: 'btn' }, t('read'))),
@@ -100,7 +100,7 @@ async function toolPage(mine, id) {
   const draw = async () => {
     const now = JSON.stringify({ ...tool, clock: 0 });
     if (now !== drawn) { drawn = now; drawTool(); }
-    if (tool.kind === 'link' || !tool.on && !tool.installing) { log.hidden = true; return; }
+    if (tool.kind === 'link' || !tool.on && tool.state === 'off' && !tool.installing) { log.hidden = true; return; }
     const said = await get('output', { id }), low = output.scrollTop + output.clientHeight > output.scrollHeight - 30;
     log.hidden = !said.text;
     if (output.textContent !== said.text) { output.textContent = said.text; if (low) output.scrollTop = output.scrollHeight; }
@@ -113,7 +113,7 @@ async function toolPage(mine, id) {
     const lines = tool.installing ? [1, 2, 3, 4].map(n => [n < tool.installing.step ? 'check' : n === tool.installing.step ? 'clock' : '', t('install_step_' + n), n === tool.installing.step ? latin(tool.installing.line.replace(/^step \d of 4: /, '')) : ''])
       : [...(last?.state === 'failed' ? last.facts : tool.facts).map(f => [last?.state === 'failed' ? 'cross' : 'check', f.label, bdi(number(f.value))]), tool.open > 0 && ['fix', h('a', { class: 'link', href: '#/fix' }, t('open_count', { count: number(tool.open) })), '']].filter(Boolean);
     swap(result, h('h2', {}, tool.installing ? t('installing_title', { name: tool.name }) : tool.since ? sentence('running_since', { time: clock(tool.since) }) : last ? [t('last'), ': ', moment(last.started || last.asked), last.started && last.ended ? [t('comma'), length(last.ended - last.started)] : ''] : t('never_ran')),
-      !tool.installing && h('p', { class: 'dim' }, state(tool.state), last?.why ? [' ', of('why', last.why)] : '', tool.waits_for && [' ', sentence('waits_for', { name: tool.waits_for })], tool.slow && [' ', t('takes_long')]), lines.length > 0 && h('ul', { class: 'steps' }, lines.map(([sign, text, more]) => h('li', { class: sign ? '' : 'later' }, sign ? icon(sign) : h('i'), h('span', {}, text), h('span', { class: 'dim n' }, more)))));
+      !tool.installing && h('p', { class: 'dim' }, state(tool.state), last?.why ? [' ', of('why', last.why)] : '', tool.waits_for && [' ', sentence('waits_for', { name: tool.waits_for })], tool.slow && [' ', t('takes_long')]), lines.length > 0 && h('ul', { class: 'steps' }, lines.map(([sign, text, more]) => h('li', { class: sign === 'cross' ? 'ended' : sign ? '' : 'later' }, sign ? icon(sign) : h('i'), h('span', {}, text), h('span', { class: 'dim n' }, more)))));
     runs.hidden = tool.runs.length < 2;
     swap(runs, h('header', {}, h('h2', {}, t('history'))), h('div', { class: 'scroll' }, h('table', { class: 'cmp runs' }, tool.runs.map(r => h('tr', {}, h('td', {}, moment(r.started || r.asked)), h('td', {}, state(r.state)), h('td', {}, r.action === 'install' ? t('install_run') : r.action, ' ', h('span', { class: 'faint' }, of('by', r.by))),
       h('td', { class: 'dim' }, r.started && r.ended ? length(r.ended - r.started) : '', r.why ? ' ' + of('why', r.why) : '', r.exit ? ` (${r.exit})` : ''))))));
@@ -168,8 +168,9 @@ function insidePart(tool, again) {
   const i = tool.inside;
   return h('section', { class: 'part' }, h('h2', {}, t('inside_title')), h('p', { class: 'sm dim' }, latin(i.version), t('comma'), size(i.size), t('comma'), moment(i.at)), !i.fits && h('p', { class: 'warn' }, t('install_again')), h('div', { class: 'row' }, !i.fits && button(t('install'), async () => { if (await install(tool)) await again(); }, { class: 'btn small go' }), button(t('update'), async () => { if (await install(tool, true)) await again(); }, { class: 'btn small' }),
     i.before && button(t('give_back', { version: i.before }), async () => { await post('give-back', { id: tool.id }); show(true); }, { class: 'btn small' }), button(t('uninstall'), async () => {
-      if (!await ask(t('uninstall_ask', { name: tool.name }), t('uninstall'))) return;
-      await post('uninstall', { id: tool.id }); show(true);
+      const all = h('input', { type: 'checkbox' });
+      if (!await ask([t('uninstall_ask', { name: tool.name }), h('label', { class: 'check' }, all, h('span', {}, t('uninstall_all')))], t('uninstall'))) return;
+      await post('uninstall', { id: tool.id, everything: all.checked }); show(true);
     }, { class: 'btn small quiet bad' })));
 }
 
@@ -248,7 +249,7 @@ async function settingsPage(mine) {
   const [data, log] = await Promise.all([get('settings'), get('journal')]);
   const section = (title, text, parts, save, more) => {
     const said = h('p', { class: 'answer', role: 'status' });
-    const box = h('form', { class: 'form', onsubmit: doing(async () => { const words = await save(box.elements); said.className = 'answer good'; said.textContent = words || t('saved'); }, said) }, parts, h('div', { class: 'row' }, h('button', { class: 'btn' }, t('save')), more && more(() => box.elements, said)), said);
+    const box = h('form', { class: 'form', onsubmit: doing(async () => { const words = await save(box.elements, said); if (words !== said) { said.className = 'answer good'; said.textContent = words || t('saved'); } }, said) }, parts, h('div', { class: 'row' }, h('button', { class: 'btn' }, t('save')), more && more(() => box.elements, said)), said);
     return h('section', { class: 'setting' }, h('div', {}, h('h2', {}, title), text && h('p', { class: 'dim sm' }, text)), box);
   };
   const languages = Object.entries(about.languages), PORTS = { radarr: 7878, sonarr: 8989, plex: 32400 };
@@ -262,10 +263,16 @@ async function settingsPage(mine) {
       const found = await post('test', { server: name, url: f.url.value, key: f.key.value }), ticked = chosen(f).films;
       said.className = 'answer ' + (found.code === 'ok' ? 'good' : 'bad'); said.textContent = of('tests', found.code).replace('{detail}', found.detail);
       if (found.films) offer(found.films, ticked);
+      return found;
     };
     return section(label, t('server_' + name), [field(t('server_url'), { name: 'url', value: s.url, class: 'ltr', inputmode: 'url', placeholder: 'http://127.0.0.1:' + PORTS[name] }),
       field(t(name === 'plex' ? 'plex_key' : 'server_key'), { name: 'key', type: 'password', class: 'ltr', autocomplete: 'off', placeholder: s.key_set ? '••••••••' : '' }, s.key_set ? t('key_set') : name === 'plex' ? t('plex_key_help') : ''), field(t('server_page'), { name: 'page', value: s.page, class: 'ltr', inputmode: 'url' }, t('server_page_help')), films],
-      async f => { const kept = await post('settings', { [name]: { url: f.url.value, key: f.key.value, page: f.page.value, ...chosen(f) } }); f.key.value = ''; data.servers = kept.servers; await post('look'); if (name === 'plex' && f.url.value && !chosen(f).films.length) { await test(f, films); return t('plex_none'); } },
+      async (f, said) => { const kept = await post('settings', { [name]: { url: f.url.value, key: f.key.value, page: f.page.value, ...chosen(f) } }); f.key.value = ''; data.servers = kept.servers; await post('look');
+        if (!f.url.value) return '';
+        const found = await test(f, said);   // what was saved is tried at once, and what the server says stands below it
+        if (name === 'plex' && found.films?.length && !chosen(f).films.length) return t('plex_none');
+        said.prepend(t('saved') + '. ');
+        return said; },
       (f, said) => button(t('test'), async () => { try { await test(f(), said); } catch (error) { said.className = 'answer bad'; said.textContent = error.message; } }));
   };
   put(mine, h('div', { class: 'wrap settings' }, heading(t('settings')), h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('language'))), h('div', { class: 'form' }, h('select', { class: 'inp', 'aria-label': t('language'), onchange: async e => { await post('settings', { language: e.target.value }); await speak(e.target.value); localStorage.setItem('desk-language', about.language); show(); } },

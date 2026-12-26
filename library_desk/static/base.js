@@ -68,7 +68,7 @@ function icon(name) {
  *  "Start". Otherwise the page has it, since the next press would set off what nobody chose. */
 function swap(box, ...parts) {
   const all = where => [...where.querySelectorAll('a[href], button, input, select, textarea, summary, [tabindex]')], rows = () => [...box.querySelectorAll('[data-row]')];
-  const beside = row => row ? all(row) : all(box).filter(x => !x.closest('[data-row]'));
+  const beside = row => row ? [...(row.matches('a[href], button') ? [row] : []), ...all(row)] : all(box).filter(x => !x.closest('[data-row]'));
   const says = x => x.tagName + (x.name || '') + x.textContent.replace(/[\d.,]+/g, '').trim();   // the number in it may be another one now
   const had = document.activeElement, inside = had !== box && box.contains(had), row = inside ? had.closest('[data-row]') : null;
   const line = rows().indexOf(row), kind = inside ? beside(row).filter(x => x.tagName === had.tagName) : [], words = inside && says(had);
@@ -196,6 +196,12 @@ function ahead(seconds) {
 }
 
 // ---- one page after the other
+
+/** How the page that is open reads itself anew in its place, with what is open, chosen and scrolled to on it. A page that
+ *  has nothing of the kind stays as it is until it is opened again. */
+let renews = { turn: 0, look: null };
+const renewing = (mine, look) => { if (mine === turn) renews = { turn: mine, look }; };
+const renew = async () => { if (renews.turn === turn && renews.look) await renews.look(); };
 
 /** Repeats a look at the desk for as long as this page is the one shown and somebody can see it. */
 function every(seconds, mine, look) {

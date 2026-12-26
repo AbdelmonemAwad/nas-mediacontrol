@@ -52,16 +52,19 @@ class Refused(Exception):
 
 
 def _end(process, hard=False):
-    """A program with everything it started itself: what sets up a tool has pip at work, and a tool may have others."""
+    """A program with everything it started itself: what sets up a tool has pip at work, and a tool may have others.
+    Windows knows no gentle end for a program without a window."""
     if os.name == "posix":
         try:
             os.killpg(process.pid, signal.SIGKILL if hard else signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
             pass
-    elif hard:
-        process.kill()
     else:
-        process.terminate()
+        try:
+            subprocess.run([os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "taskkill.exe"), "/PID", str(process.pid), "/T", "/F"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        process.kill()   # has no effect on one that has ended
 
 
 class Desk:
@@ -132,15 +135,15 @@ class Desk:
 
     def _again(self, name):
         """After something was set up or taken away."""
-        table = self.shipped.get(name) or addons.check(self.settings["tools"][name])
+        table, was = self.shipped.get(name) or addons.check(self.settings["tools"][name]), self.tools[name]["kind"]
         self.tools[name] = self._here(name, table)
-        self._fit(name)
+        self._fit(name, was)
 
-    def _fit(self, name):
+    def _fit(self, name, was=""):
         """A tool has other actions and settings in the desk than in its container. What was chosen for one way of
         running it is put aside while it runs the other way, and is there again afterwards."""
         own, kind = self.settings["addons"].setdefault(name, {}), self.tools[name]["kind"]
-        was = own.get("kind") or (self.shipped.get(name) or self.tools[name])["kind"]
+        was = own.get("kind") or was or (self.shipped.get(name) or self.tools[name])["kind"]
         if was != kind:
             parts = ("settings", "schedule", "on")
             own.setdefault("kept", {})[was] = {part: own.pop(part) for part in parts if part in own}
@@ -299,6 +302,7 @@ class Desk:
         self.settings["tools"][name] = table
         self.tools[name] = description
         self.own(name)["on"] = True
+        self._fit(name)
         self.save_settings()
         self.journal("tool_added", tool=name)
 
@@ -575,7 +579,8 @@ class Desk:
                 raw = store.read(self.folder(name, "work", "result.json"))
             except OSError:
                 pass
-            self._finish(run, "failed" if run.get("why") == "too_long" else "stopped" if run["stop"] else ended, now, run.get("why", ""), raw)
+            why = run.get("why", "") or (engine.WHY.get(ended, "") if child["installs"] and not run["stop"] else "")
+            self._finish(run, "failed" if run.get("why") == "too_long" else "stopped" if run["stop"] else ended, now, why, raw)
             if run["action"] == "install":
                 self._tidy(name)   # it does so itself, unless it had to be killed
                 self._again(name)
@@ -900,6 +905,7 @@ class Desk:
         store.write_json(self.folder(name, "seen.json"), {"known": sorted(keys | set(seen["known"] or ())), "fresh": sorted(fresh)})
         store.write_json(self.folder(name, "result.json"), new)
         self.results[name] = new
+        self.shelf.checked = self.clock()   # it may speak of films that came after the library was read
         self._copy_files(name, source, "out")
         if os.path.exists(self.folder(name, "held.json")):
             os.remove(self.folder(name, "held.json"))
@@ -1043,8 +1049,8 @@ class Desk:
                 self.up[name] = notify.answers(tool["page"])
 
     def troubles(self) -> list:
-        """The tools whose last run did not end well."""
-        return [name for name, runs in self.state["runs"].items() if name in self.tools and self.own(name)["on"] and runs
+        """The tools whose last run did not end well, and for a day those that could not be set up."""
+        return [name for name, runs in self.state["runs"].items() if name in self.tools and runs and (self.own(name)["on"] or runs[0]["action"] == "install" and self.clock() - (runs[0]["ended"] or 0) < 86400)
                 and (runs[0]["state"] in ("failed", "unfinished", "lost", "look", "missed", "skipped", "refused") or runs[0]["state"] == "interrupted" and runs[0]["by"] == "plan")]
 
     def _message(self, now):

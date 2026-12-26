@@ -29,7 +29,8 @@
    "failed": "\\|[\\s=]+Critical Summary[\\s=]+\\||^Config Error|\\| (?:Requirements|Config) Error",
    "warning": "\\|[\\s=]+Error Summary[\\s=]+\\|",
    "stamp": "^\\[(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)",
-   "facts": [{"label": "Films with genre badges", "find": "^genres of (\\d+) films"}, {"label": "Run time", "find": "Finished: .+ Run Time: ([^|]+?)\\s*\\|"}]
+   "facts": [{"label": "Films with genre badges", "find": "^genres of (\\d+) films"}, {"label": "Run time", "find": "Finished: .+ Run Time: ([^|]+?)\\s*\\|"},
+    {"label": "Reason", "find": "\\| ((?:(?:Config|Requirements) Error|TMDb Error: Invalid|Plex Error: Plex (?:token|url|Library))[^|]*?)\\s*\\|"}]
   }
  },
  "actions": [

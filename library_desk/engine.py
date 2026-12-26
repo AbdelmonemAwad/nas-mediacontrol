@@ -25,20 +25,27 @@ import shutil
 import signal
 import subprocess
 import sys
+import sysconfig
 import tarfile
 import time
 import urllib.error
 import urllib.request
 
 from . import store
-from .addons import github
+from .addons import Wrong, github
 
 MOST_BYTES, MOST_FILES, ROOM = 3 * 2**30, 60_000, 3 * 2**30
 SAID = re.compile(r"(requirements? error|no module named|traceback \(most recent)", re.I)
 
 
+# How it ends when nothing was set up. The page has a sentence for each; the last line of the output has the details.
+WHY = {1: "setup_other", 10: "setup_room", 11: "setup_python", 12: "setup_silent", 13: "setup_wait", 14: "setup_packages", 15: "setup_start", 16: "setup_broke"}
+
+
 class Failed(Exception):
-    pass
+    def __init__(self, said, code=1):
+        super().__init__(said)
+        self.code = code
 
 
 def say(line):
@@ -95,10 +102,10 @@ def download(address, path, tries=4):
             say(f"received {size / 2**20:.1f} MB, complete")
             return
         except urllib.error.HTTPError as error:
-            raise Failed(f"GitHub answered {error.code} for {address}") from None
+            raise Failed(f"GitHub answered {error.code} for {address}", 13 if error.code in (403, 429) else 1) from None
         except (OSError, EOFError, http.client.HTTPException, tarfile.TarError) as error:
             if not left:
-                raise Failed(f"the download broke off: {type(error).__name__}") from None
+                raise Failed(f"the download broke off: {type(error).__name__}", 16) from None
             say(f"the download broke off, once more ({type(error).__name__})")
             time.sleep(3)
 
@@ -133,12 +140,12 @@ def pip() -> list:
     """pip as it comes with Python, started from its own archive: it is not installed anywhere."""
     try:
         import ensurepip
-        folder = os.path.join(os.path.dirname(ensurepip.__file__), "_bundled")
-        wheel = next(n for n in sorted(os.listdir(folder)) if n.startswith("pip-") and n.endswith(".whl"))
-        return [sys.executable, "-s", os.path.join(folder, wheel, "pip")]
+        folders = [os.path.join(os.path.dirname(ensurepip.__file__), "_bundled"), sysconfig.get_config_var("WHEEL_PKG_DIR") or ""]   # Debian has it in a folder for all of them
+        wheel = next(os.path.join(folder, n) for folder in folders if os.path.isdir(folder) for n in sorted(os.listdir(folder)) if n.startswith("pip-") and n.endswith(".whl"))
+        return [sys.executable, "-s", os.path.join(wheel, "pip")]
     except (ImportError, OSError, StopIteration):
         if not importlib.util.find_spec("pip"):   # some systems hand it out as a package of its own
-            raise Failed("this Python has no pip: install python3-pip or python3-venv") from None
+            raise Failed("this Python has no pip: install python3-pip or python3-venv", 11) from None
         return [sys.executable, "-m", "pip"]
 
 
@@ -153,8 +160,9 @@ def surroundings(folder, **more) -> dict:
 def beside(file, code, above=()) -> str:
     """The list of packages as it can be used here, in a file beside the original: the project may read that itself. The
     lists it names are treated the same way."""
-    with open(file, encoding="utf-8-sig") as f:
-        text = requirements(f.read())
+    with open(file, "rb") as f:
+        raw = f.read()
+    text = requirements(raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig").replace("\r\n", "\n"))   # as pip reads it: PowerShell writes UTF-16
 
     def other(found):
         path = os.path.normpath(os.path.join(os.path.dirname(file), found[2]))
@@ -178,7 +186,7 @@ def packages(file, code, target, folder):
                 say(re.sub(r" \(from .*", "", line.strip())[:200])
     if process.returncode:
         say("\n".join(rest))
-        raise Failed(f"pip ended with {process.returncode}")
+        raise Failed(f"pip ended with {process.returncode}", 14)
 
 
 def answers(recipe, place, folder):
@@ -188,11 +196,11 @@ def answers(recipe, place, folder):
         done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=os.path.join(place, "code"), timeout=300,
                               env=surroundings(folder, PYTHONPATH=os.path.join(place, "libs")))
     except subprocess.TimeoutExpired:
-        raise Failed("it did not answer within five minutes") from None
+        raise Failed("it did not answer within five minutes", 15) from None
     text = done.stdout.decode("utf-8", "replace")
     if done.returncode or SAID.search(text):
         say(text[-2000:])
-        raise Failed(f"it does not start here, exit code {done.returncode}")
+        raise Failed(f"it does not start here, exit code {done.returncode}", 15)
     say(f"it answers: {(text.strip().splitlines() or [''])[0][:120]}")
 
 
@@ -212,10 +220,12 @@ def weigh(folder) -> int:
 def install(folder, recipe):
     old = installed(folder)
     if not hasattr(tarfile, "data_filter"):
-        raise Failed("this needs Python 3.10.12, 3.11.4 or a newer one")
+        raise Failed("this needs Python 3.10.12, 3.11.4 or a newer one", 11)
+    if recipe.get("requirements"):
+        pip()   # said before the download, and not after it
     free = shutil.disk_usage(folder).free
     if free < ROOM:
-        raise Failed(f"{ROOM / 2**30:.0f} GB have to be free where the desk keeps its data, and there are {free / 2**30:.1f}")
+        raise Failed(f"{ROOM / 2**30:.0f} GB have to be free where the desk keeps its data, and there are {free / 2**30:.1f}", 10)
     path = os.path.join("versions", time.strftime("%Y%m%d-%H%M%S"))
     place, archive = os.path.join(folder, path), os.path.join(folder, "archive.tar.gz")
     os.makedirs(place)
@@ -300,9 +310,12 @@ def main(argv) -> int:
                 return 0
         install(os.path.abspath(folder), recipe)
         return 0
+    except Wrong as error:
+        say(f"not installed: {'GitHub asks to wait a while before it is read again' if error.code == 'github_wait' else 'GitHub does not answer'}")
+        return 13 if error.code == "github_wait" else 12
     except (Failed, OSError, tarfile.TarError, ValueError) as error:
         say(f"not installed: {error}")
-        return 1
+        return error.code if isinstance(error, Failed) else 1
 
 
 if __name__ == "__main__":

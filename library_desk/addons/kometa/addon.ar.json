@@ -7,6 +7,7 @@
  "Names as in config.yml, with | between them. Empty means all.": "الأسماء كما في config.yml، وبينها العلامة |. وإذا تُرك فارغًا فكل المكتبات.",
  "Stopped in the middle, it can leave posters with a badge but without the label that records it.": "إيقافه في منتصف العمل قد يترك ملصقات عليها شارة دون الوسم الذي يسجّلها.",
  "Run time": "مدة التشغيل",
+ "Reason": "السبب",
  "Collections, labels and posters in Plex, as switched on in its settings.": "المجموعات والوسوم والملصقات في Plex، حسب ما تفعّله في إعداداتها.",
  "Rating badge": "شارة التقييم",
  "The rating at IMDb, on the poster of each film.": "تقييم IMDb على ملصق كل فيلم.",

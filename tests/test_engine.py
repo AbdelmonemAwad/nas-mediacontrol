@@ -12,6 +12,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -21,7 +22,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from unittest import mock
 
-from library_desk import addons, engine, kometa, store, views
+from library_desk import addons, engine, judge, kometa, store, views
 from library_desk.desk import Desk, Refused
 from tests.test_web import Site
 
@@ -35,7 +36,7 @@ print("all done")
 TOOL = {"name": "Tidy", "about": "Tidies.", "changes": "Nothing.", "run": {"in": "desk"}, "result": {"finished": "all done"},
         "install": {"repository": "someone/tidy", "requirements": "requirements.txt", "env": {"PLEX_TOKEN": "{plex_key}", "PLACE": "{data}"}},
         "actions": [{"id": "run", "command": "python main.py --say {radarr_key}", "effect": "none"}], "settings": [{"key": "WORD", "label": "Word", "type": "secret"}, {"key": "ROOM", "label": "Room", "type": "text"}]}
-A, B = "a" * 40, "b" * 40
+A, B, PIP_OF = "a" * 40, "b" * 40, engine.pip
 try:
     PIP = bool(engine.pip())
 except engine.Failed:
@@ -79,7 +80,7 @@ class Place(unittest.TestCase):
         def packages(file, code, target, folder):   # what pip does with it, without its time; two tests take pip itself
             store.write(os.path.join(target, "helper.py"), "NAME = 'a package'\n")
         self.pip = engine.packages
-        for name, other in (("download", download), ("say", self.said.append), ("packages", packages)):
+        for name, other in (("download", download), ("say", self.said.append), ("packages", packages), ("pip", engine.pip if PIP else list)):
             patch = mock.patch.object(engine, name, other)
             patch.start()
             self.addCleanup(patch.stop)
@@ -122,14 +123,14 @@ class Setting(Place):
         time.sleep(1.1)
         for text in ("raise SystemExit(3)", "print('Requirements Error: Requirements are not installed')"):
             self.files["main.py"] = text
-            self.assertEqual(self.install(B, "v2"), 1)
+            self.assertEqual(engine.WHY[self.install(B, "v2")], "setup_start")
             self.assertEqual((engine.installed(self.folder), len(os.listdir(os.path.join(self.folder, "versions")))), (before, 1))
 
     @unittest.skipUnless(PIP, "this Python has no pip")
     def test_a_package_that_cannot_be_had(self):
         engine.packages = self.pip
         self.files["requirements.txt"] = "helper @ file:///nowhere/helper-1.0-py3-none-any.whl\n"
-        self.assertEqual(self.install(), 1)
+        self.assertEqual(engine.WHY[self.install()], "setup_packages")
         self.assertIn("not installed: pip ended with 1", self.said)
         self.assertEqual((engine.installed(self.folder), os.listdir(os.path.join(self.folder, "versions"))), (None, []))
 
@@ -185,12 +186,33 @@ class Setting(Place):
 
     def test_what_stands_in_the_way_is_said_before_anything_is_fetched(self):
         with mock.patch.object(engine.shutil, "disk_usage", return_value=mock.Mock(free=2 * 2**30)):
-            self.assertEqual(self.install(), 1)
+            self.assertEqual(engine.WHY[self.install()], "setup_room")
         self.assertIn("3 GB have to be free where the desk keeps its data, and there are 2.0", self.said[-1])
         with mock.patch.object(engine, "tarfile", mock.Mock(spec=["TarError"], TarError=tarfile.TarError)):
-            self.assertEqual(self.install(), 1)
+            self.assertEqual(engine.WHY[self.install()], "setup_python")
         self.assertIn("3.11.4", self.said[-1])
+        with mock.patch.object(engine, "pip", side_effect=engine.Failed("this Python has no pip", 11)):
+            self.assertEqual(engine.WHY[self.install()], "setup_python")
+        for code, why in (("github_wait", "setup_wait"), ("github_silent", "setup_silent")):
+            with mock.patch.object(engine, "newest", side_effect=addons.Wrong("", code)):
+                self.assertEqual(engine.WHY[self.install("newest")], why)
+            self.assertRegex(self.said[-1], "^not installed: GitHub [a-z ]+$")
         self.assertEqual(self.fetched, [])
+
+    def test_where_a_system_keeps_its_pip(self):
+        folder = os.path.join(self.place, "wheels")
+        store.write(os.path.join(folder, "pip-30.0-py3-none-any.whl"), "")
+        bare = mock.Mock(__file__=os.path.join(self.place, "ensurepip", "__init__.py"))
+        with mock.patch.dict(sys.modules, ensurepip=bare), mock.patch.object(engine.sysconfig, "get_config_var", return_value=folder):
+            self.assertEqual(PIP_OF()[-1], os.path.join(folder, "pip-30.0-py3-none-any.whl", "pip"))
+
+    def test_a_list_as_powershell_writes_it(self):
+        path = os.path.join(self.place, "list.txt")
+        for raw in ("one==1\r\ntwo==2\r\n".encode("utf-16"), "one==1\ntwo==2\n".encode("utf-8-sig")):
+            with open(path, "wb") as f:
+                f.write(raw)
+            with open(engine.beside(path, self.place), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "one==1\ntwo==2\n")
 
     def test_no_way_back_to_one_for_another_python(self):
         self.install()
@@ -276,34 +298,87 @@ class Inside(Place):
         self.desk.tick(time.time() + max(3 * limit, 86400) + 60)
         self.assertEqual((self.through()["state"], self.desk.state["runs"]["tidy"][0]["why"]), ("failed", "too_long"))
 
-    @unittest.skipUnless(os.path.isdir("/proc/self"), "it looks for processes in /proc")
     def test_a_stop_reaches_what_a_program_started(self):
-        self.files["main.py"] = MAIN.replace("import helper\n", "import subprocess, time\nprint(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']).pid, flush=True)\ntime.sleep(60)\n")
+        beat = os.path.join(self.place, "beat.txt")
+        child = f"import time\\nwhile True:\\n    open({beat.replace(os.sep, '/')!r}, 'a').write('x')\\n    time.sleep(.05)"
+        self.files["main.py"] = MAIN.replace("import helper\n", f'import subprocess, time\nsubprocess.Popen([sys.executable, "-c", "{child}"])\ntime.sleep(60)\n')
         self.ready()
         self.desk.ask("tidy", "run", "you", time.time())
-        path = self.desk.folder("tidy", "output.log")
         for _ in range(200):
             self.desk.tick(time.time())
-            if os.path.exists(path) and os.path.getsize(path):
+            if os.path.exists(beat) and os.path.getsize(beat):
                 break
             time.sleep(.05)
-        with open(path, encoding="utf-8") as f:
-            child = int(f.readline())
-        self.assertTrue(os.path.exists(f"/proc/{child}"))
+        self.assertTrue(os.path.getsize(beat))
+        self.stopped(beat)
+
+    def stopped(self, beat):
         self.desk.stop("tidy", time.time())
         self.assertEqual(self.through()["state"], "stopped")
-        for _ in range(100):
-            if self.gone(child):
+        for _ in range(20):
+            size = os.path.getsize(beat)
+            time.sleep(.3)
+            if os.path.getsize(beat) == size:
                 return
-            time.sleep(.05)
         self.fail("it goes on")
 
-    def gone(self, number) -> bool:
-        try:
-            with open(f"/proc/{number}/stat") as f:
-                return f.read().rsplit(")", 1)[1].split()[0] == "Z"   # ended, and nobody has asked for its end yet
-        except OSError:
-            return True
+    @unittest.skipUnless(PIP, "this Python has no pip")
+    def test_a_stop_reaches_what_pip_is_building(self):
+        beat, slow = os.path.join(self.place, "beat.txt"), os.path.join(self.place, "slow")
+        store.write(os.path.join(slow, "pyproject.toml"), '[build-system]\nrequires = []\nbuild-backend = "maker"\nbackend-path = ["."]\n[project]\nname = "slow"\nversion = "1.0"\n')
+        store.write(os.path.join(slow, "maker.py"), f"import time\ndef build_wheel(folder, *more):\n    while True:\n        open({beat!r}, 'a').write('x')\n        time.sleep(.05)\n")
+        store.write(os.path.join(self.place, "list.txt"), slow + "\n")
+        words = [self.place, os.path.join(self.place, "list.txt"), os.path.join(self.place, "libs")]
+        start, text = subprocess.Popen, "import sys; from library_desk import engine; engine.packages(sys.argv[2], sys.argv[1], sys.argv[3], sys.argv[1])"
+        with mock.patch("library_desk.desk.subprocess.Popen", side_effect=lambda command, **more: start([sys.executable, "-c", text, *words], **more)):
+            self.desk.install("tidy", False, time.time())
+            self.desk.tick(time.time())
+        for _ in range(600):
+            if os.path.exists(beat) and os.path.getsize(beat):
+                break
+            self.assertIsNone(self.desk.children["tidy"]["process"].poll())
+            time.sleep(.05)
+        self.assertTrue(os.path.exists(beat))
+        self.stopped(beat)
+
+    def test_one_that_could_not_be_set_up_says_why(self):
+        desk = Desk(os.path.join(self.place, "other"))
+        self.assertEqual(views.card(desk, "kometa", "en", time.time())["state"], "off")
+        start = subprocess.Popen
+        with mock.patch("library_desk.desk.subprocess.Popen", side_effect=lambda command, **more: start([sys.executable, "-c", "print('not installed: 3 GB have to be free'); raise SystemExit(10)"], **more)):
+            desk.install("kometa", False, time.time())
+            for _ in range(200):
+                desk.tick(time.time())
+                if desk.state["runs"].get("kometa"):
+                    break
+                time.sleep(.05)
+        shown = views.card(desk, "kometa", "en", time.time())
+        self.assertEqual((shown["on"], shown["state"], shown["last"]["why"], desk.troubles()), (False, "failed", "setup_room", ["kometa"]))
+        self.assertEqual([t["id"] for t in views.home(desk, "en", time.time())["troubles"]], ["kometa"])
+        desk.state["runs"]["kometa"][0]["ended"] -= 90_000
+        self.assertEqual(desk.troubles(), [])   # the first page has said it for a day; that of the tool goes on
+
+    def test_what_a_description_suggests_is_there_after_setting_it_up(self):
+        self.desk.add("weekly", {**TOOL, "schedule": {"action": "run", "time": "05:00", "days": [6]}})
+        folder = self.folder = self.desk.folder("weekly", "inside")
+        os.makedirs(folder, exist_ok=True)
+        self.assertEqual(self.install(), 0, self.said)
+        self.desk._again("weekly")
+        self.assertEqual({k: self.desk.own("weekly")["schedule"][k] for k in ("action", "time", "days")}, {"action": "run", "time": "05:00", "days": [6]})
+
+    def test_a_container_keeps_its_choices_while_it_is_set_up_here(self):
+        table = {**TOOL, "run": {"in": "container", "image": "someone/tidy"}, "install": {**TOOL["install"], "actions": [{"id": "all", "label": "All", "command": "python main.py", "effect": "none"}]},
+                 "actions": [{"id": "deep", "label": "Deep", "command": "tidy --deep", "effect": "none"}], "settings": [{"key": "DEPTH", "label": "Depth", "type": "number", "min": 1, "max": 9}]}
+        self.desk.add("both", table)
+        self.desk.configure("both", time.time(), values={"DEPTH": 7}, schedule={"on": True, "action": "deep", "time": "04:00", "days": [1]})
+        self.folder = self.desk.folder("both", "inside")
+        os.makedirs(self.folder, exist_ok=True)
+        self.assertEqual(self.install(), 0, self.said)
+        self.desk._again("both")
+        self.assertEqual((self.desk.tools["both"]["kind"], self.desk.own("both")["schedule"]["on"], self.desk.own("both")["settings"]), ("program", False, {}))
+        self.desk.uninstall("both", False)
+        own = self.desk.own("both")
+        self.assertEqual((str(own["settings"]["DEPTH"]), own["schedule"]["on"], own["schedule"]["action"]), ("7", True, "deep"))
 
     def test_what_a_cut_off_installation_left_is_taken_away(self):
         self.ready()
@@ -438,6 +513,13 @@ class Recipes(unittest.TestCase):
                 addons.check({**TOOL, "install": {**TOOL["install"], **more}})
         kept = addons.check({**TOOL, "install": {**TOOL["install"], "try": ["rm"], "prepare": "library_desk.kometa"}})["install"]
         self.assertEqual((kept["try"], kept["prepare"]), ([], ""))   # those are for what ships with the desk
+
+    def test_why_kometa_ended_early(self):
+        result = addons.shipped()["kometa"]["install"]["result"]
+        for words, reason in (("TMDb Error: Invalid API key: You must be granted a valid key.", True), ("Plex Error: Plex token is invalid", True), ("Plex Error: No Items found in Plex", False)):
+            reader = judge.Reader(judge.Rules(result, True))
+            reader.feed(f"| {'Critical Summary' if reason else 'Error Summary':=^60} |\n|     1 | {words}      |\n|{'Finished Run':^60}|\n| Finished: 00:13:08 2026-12-27     Run Time: 0:00:03   |\n".encode())
+            self.assertEqual((judge.outcome(reader.rules, reader.marks, 0), reader.marks["facts"].get("Reason")), ("failed", words) if reason else ("warnings", None))
 
     def test_what_ships_is_pinned(self):
         for name in ("kometa", "imagemaid"):

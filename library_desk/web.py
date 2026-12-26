@@ -390,6 +390,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def get_work(self, given, now):
         return {"work": self.desk.shelf.jobs()}
 
+    def post_clear(self, given, now):
+        self.desk.shelf.clear()
+        return {}
+
     def post_look(self, given, now):
         """Reads the library anew, whatever its age."""
         self.desk.shelf.refresh(now, 0)
@@ -428,7 +432,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {"rows": self.desk.shelf.recognise(self._number(given, "n"))}
 
     def post_hide(self, given, now):
-        self.desk.shelf.hide(str(given.get("cause")), now)
+        rooms.hide(self.desk, str(given.get("cause")), now)
         return {}
 
     def post_decide(self, given, now):
@@ -648,7 +652,10 @@ class Server(http.server.ThreadingHTTPServer):
             if words in self.told or len(self.told) >= 50:
                 return
             self.told.add(words)
-        self.say(words)
+        try:
+            self.say(words)
+        except OSError:
+            pass   # the disk of the log is full: what goes on here has to go on all the same
 
     def handle_error(self, request, client_address):
         pass   # a visitor who went away in the middle

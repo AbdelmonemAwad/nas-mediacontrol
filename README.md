@@ -64,6 +64,7 @@ In English or Arabic, light or dark, for a phone or a desktop:
   many people love, in a poor copy, are listed too.
 - **Film series.** Which parts are missing, those with one part missing first, and a button that adds it to Radarr.
 - **Downloads.** Finished downloads that never reached the library, by their reason, and which film each one is by its name.
+  Those Radarr held back although they are sharper or in the original language stand first.
 - **Tonight.** Three films you have for the time and the mood you have. With Plex in the settings and its film
   libraries ticked there, none you have seen.
 - **Space.** What takes it, what came in each day, and how long it lasts at that pace.

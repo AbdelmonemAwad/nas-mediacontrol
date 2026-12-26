@@ -45,8 +45,8 @@ files; a person corrects it, and nothing is downloaded before somebody presses *
 *Install* gets the archive of the project from GitHub and its packages from PyPI, puts both into a folder of their own
 and starts the tool once in a way that only makes it speak, when its description says how. Only then does it count as
 installed. *Update* sets up the newest release beside the present one, which stays as the way back until the next
-update. *Uninstall* removes both and keeps the tool's settings, its schedule and its own data, unless its data is to go
-too. For a project that does not ship with the desk, the password is asked for again before anything is downloaded.
+update. *Uninstall* removes both and keeps the tool's settings, its schedule and its own data for the next time; a tick
+in the question deletes those as well, with its keys. For a project that does not ship with the desk, the password is asked for again before anything is downloaded.
 
 | Key of `install` | Meaning |
 |---|---|

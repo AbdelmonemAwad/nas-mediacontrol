@@ -24,6 +24,7 @@ CAUSES = [("unread", "Unable to determine if file is a sample"), ("title", "titl
           ("done", "already imported|been imported"), ("sample", "^Sample$"), ("packed", "archive|multi-part|all episodes in seasons|Found multiple"),
           ("unread", "Unable to parse|Invalid season|Unable to determine|No files found|Episode .* was not found|not found in the grabbed release")]
 CAUSES = [(name, re.compile(pattern, re.I | re.M)) for name, pattern in CAUSES]
+EXTRA = re.compile(r"\b(sample|trailer|featurette)\b", re.I)
 VIDEO = re.compile(r"\.(mkv|mp4|avi|m2ts|ts|m4v|mov|wmv|mpg|mpeg|webm|iso)$", re.I)
 
 
@@ -126,7 +127,7 @@ class Server:
 
     # ---- a file that arrived and was not taken
 
-    def files_of(self, path) -> list:
+    def files_of(self, path, title="") -> list:
         """The films in a download as (size, path), the largest first, without samples and extras."""
         if VIDEO.search(path):
             return [(0, path)]
@@ -134,15 +135,15 @@ class Server:
         found, folders = list(listed.get("files", ())), [d["path"] for d in listed.get("directories", ())][:20]
         for folder in folders:
             found += self.ask("filesystem", path=folder, includeFiles="true", allowFoldersWithoutTrailingSlashes="true").get("files", ())
-        films = [f for f in found if VIDEO.search(f.get("name", "")) and not re.search(r"\b(sample|trailer|featurette)\b", f["name"], re.I)]
+        films = [f for f in found if VIDEO.search(f.get("name", "")) and not extra(f["name"], title)]
         return sorted(((f.get("size") or 0, f["path"]) for f in films), key=lambda f: -f[0])
 
-    def bring(self, item, film, fits) -> int:
+    def bring(self, item, film, fits, title="") -> int:
         """Takes the file of a finished download for this film, whatever the server thought of it. It is copied, or
         linked where Radarr does so: the download itself stays as it is and goes on being shared."""
         if item["cause"] == "disc":
             raise Silent("disc")
-        found = self.files_of(item["path"]) if item["path"] else []
+        found = self.files_of(item["path"], title) if item["path"] else []
         if not found:
             raise Silent("no_file")
         how = item["how"]
@@ -155,13 +156,19 @@ class Server:
         return "" if about.get("status") in ("queued", "started") else about.get("status", "failed") if about.get("result") != "unsuccessful" else "failed"
 
 
+def extra(name, title="") -> bool:
+    """Whether a name is that of a trailer and the like, and not of a film that has such a word in its title."""
+    return any(word.lower() not in title.lower() for word in EXTRA.findall(name))
+
+
 def the_one(found, fits) -> str:
     """The file of a download that is the film. `fits` says of a name whether it is this film (True), another one (False)
     or says nothing (None). A pack has several whole films, and the largest may be any of them: what cannot be told
     apart by the names is left to whoever can look."""
     said = {path: fits(re.split(r"[/\\]", path)[-1]) for _, path in found}
     large, named = [path for size, path in found if size >= found[0][0] * .4], [path for path in said if said[path]]
-    if len(large) == 1 and (large[0] in named or not named):   # the rest are extras
+    films = sum(one is not None for one in said.values())   # those whose name has a title and a year of its own
+    if len(large) == 1 and (large[0] in named or not named and (said[large[0]] is None or films == 1)):   # the rest are extras
         return large[0]
     if len(named) == 1 and (named[0] in large or all(said[path] is False for path in large)):
         return named[0]

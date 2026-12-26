@@ -18,6 +18,8 @@ from datetime import datetime, timedelta, timezone
 
 from library_check.rules import LANGUAGE_OF, LANGUAGES
 
+from .arr import extra
+
 LOVED, LOVED_VOTES = 7.2, 60_000     # a film many people like, by its rating at IMDb
 GOOD, GOOD_VOTES = 6.8, 20_000       # one that is worth an evening
 HEAVY = 70 * 2**30
@@ -106,14 +108,16 @@ def key_of(item) -> str:
     return f"{item['server']}:{item['download']}"
 
 
-def come(library, queue, hidden=()) -> dict:
+def come(library, queue, hidden=(), sharper=False) -> dict:
     """{film number: the best download for it that is in the queue, arrived before on its way}. One of which the server
     says that it may be another film counts only when its own name says that it is this one, and one without a film in it
-    not at all."""
+    not at all. `sharper` asks only for those with a better picture than the file that is there."""
     out = {}
     for item in queue:
         f = library.all.get(item["of"]) if item["server"] == "radarr" else None
-        if not f or "file" not in f or not answers(item, f) or key_of(item) in hidden or item["cause"] in NO_FILM or item["cause"] == "title" and known(library, item["release"]) is not f:
+        if not f or "file" not in f or not answers(item, f) or key_of(item) in hidden or item["cause"] in NO_FILM or extra(item["release"], f["title"]) or item["cause"] == "title" and known(library, item["release"]) is not f:
+            continue
+        if sharper and not beside(item, f["file"])["better"]:
             continue
         rank = (item["state"] == "stuck" and item["cause"] != "soon", item["resolution"], item["size"])
         if f["id"] not in out or rank > out[f["id"]][0]:
@@ -132,10 +136,18 @@ def brief(item) -> dict:
             "rest": item["rest"]}
 
 
+def newer(library, r) -> int:
+    """Of a finding about the file of a film: 1 when the library has a newer one by now, -1 when the finding speaks of one
+    that came after the library was read, and otherwise 0. Radarr counts its files up."""
+    server, one = library.of(r["link"])
+    if not one or server != "radarr" or r["group"] != "film_files" or "file" not in one or not str(r["id"]).isdigit():
+        return 0
+    return (one["file"]["id"] > int(r["id"])) - (one["file"]["id"] < int(r["id"]))
+
+
 def stands(library, r) -> bool:
     """Whether a finding is still about the file that is there, which may have been replaced since the check."""
-    server, one = library.of(r["link"])
-    return not (one and server == "radarr" and r["group"] == "film_files" and "file" in one and str(one["file"]["id"]) != r["id"])
+    return newer(library, r) <= 0
 
 
 def repairs(library, rows, arrived) -> list:
@@ -145,10 +157,12 @@ def repairs(library, rows, arrived) -> list:
         server, one = library.of(r["link"])
         codes = [n["code"] for n in r["notes"]]
         kind = "gap" if r["group"] == "gaps" else next((c for c in codes if c in ("dub_only", "short")), codes[0] if codes else "")
+        ahead = newer(library, r) < 0   # of the file it speaks of nothing is known here yet but what the finding says
+        file, about = one["file"] if one and "file" in one and not ahead else None, card(one) if one and server == "radarr" and "file" in one else small(one) if one and server == "sonarr" else None
         out.append({**r, "server": server, "kind": kind, "votes": one["votes"] if one and "votes" in one else 0, "art": f"{'r' if server == 'radarr' else 's'}{one['id']}" if one else "",
-                    "of": one["id"] if one else None, "about": card(one) if one and server == "radarr" and "file" in one else small(one) if one and server == "sonarr" else None,
-                    "language": one.get("language", "") if one else "", "spoken": spoken(one["file"]) if one and "file" in one else [], "length": one["file"]["min"] if one and "file" in one else 0,
-                    "come": arrived.get(one["id"]) if one and server == "radarr" else None})
+                    "of": one["id"] if one else None, "about": {**about, "sharp": "", "size": 0} if ahead else about, "ahead": ahead,
+                    "language": one.get("language", "") if one else "", "spoken": spoken(file) if file else [], "length": file["min"] if file else 0,
+                    "come": arrived.get(one["id"]) if one and server == "radarr" and not ahead else None})
     return sorted(out, key=lambda r: ({"high": 0, "medium": 1}.get(r["level"], 2), not (r["come"] or {}).get("here"), -r["votes"]))
 
 
@@ -201,16 +215,20 @@ def known(library, release):
     return rows[0] if len(rows) == 1 or rows and rows[0]["year"] != rows[1]["year"] else None
 
 
-def downloads(library, queue, hidden=()) -> dict:
+def downloads(library, queue, hidden=(), begun={}, faulty=()) -> dict:
     """What comes now, what waits, and what has come and was not taken, by its reason. Of a film that the server did
-    not recognise, the name of the release is held against the films of the library."""
+    not recognise, the name of the release is held against the films of the library. `begun` has those that are being
+    taken in, and those that were and have not left the queue yet, which are not shown any more. A server calls a copy
+    no upgrade by its picture alone. One that is sharper all the same, or in the original language where the film is only
+    dubbed, or for one of the `faulty` films, stands by itself, so that it is not put away with the others."""
     active, waits, groups, best = [], 0, defaultdict(list), {}
     for item in queue:
         films = item["server"] == "radarr"
         one = (library.all if films else library.shows).get(item["of"])
         row = {**brief(item), "key": key_of(item), "art": f"{'r' if films else 's'}{one['id']}" if one else "", "title": one["title"] if one else "", "year": one["year"] if one else 0, "season": item["season"], "of": one["id"] if one else None}
         if item["state"] == "stuck":
-            if key_of(item) in hidden or item["cause"] == "soon":
+            busy = begun.get(item["n"], "") if films else ""
+            if key_of(item) in hidden or item["cause"] == "soon" or busy in ("done", "odd"):
                 continue
             by_name = known(library, item["release"]) if films else None
             sure = bool(by_name) and (not one or by_name is one)
@@ -218,11 +236,13 @@ def downloads(library, queue, hidden=()) -> dict:
                 one = by_name
                 row.update(art=f"r{one['id']}", title=one["title"], year=one["year"], of=one["id"])
             has = one["file"] if films and one and "file" in one else None
-            row.update(sure=sure, ready=False, said=item["said"][0] if item["said"] else "", languages=told(item), language=one["language"] if films and one else "", right=not films or not one or answers(item, one),
+            row.update(sure=sure, ready=False, busy=bool(busy), doubt=item["cause"] == "title" and bool(one) and not sure, said=item["said"][0] if item["said"] else "", languages=told(item), language=one["language"] if films and one else "", right=not films or not one or answers(item, one),
                        **(beside(item, has) if has else {"file": 0, "has": "", "better": True}))
-            row["better"] = row["better"] and row["right"]   # a sharper picture in another language is no better copy
-            groups[item["cause"]].append(row)
-            if sure and not has and row["right"] and item["cause"] not in NO_FILM:
+            row["better"] = row["better"] and row["right"] and not row["doubt"]   # a sharper picture in another language, or of another film, is no better copy
+            row["helps"] = "" if not has or not row["right"] or row["doubt"] else "sharper" if row["better"] else "language" if spoken(has) and one["language"] in LANGUAGES and one["language"] not in spoken(has) else "fault" if one["id"] in faulty else ""
+            cause = "sample" if films and one and extra(item["release"], one["title"]) else "better" if item["cause"] == "worse" and row["helps"] else item["cause"]
+            groups[cause].append(row)
+            if sure and not has and row["right"] and cause not in NO_FILM:
                 rank = (item["resolution"], item["size"])
                 if one["id"] not in best or rank > best[one["id"]][0]:
                     best[one["id"]] = (rank, row)
@@ -232,8 +252,8 @@ def downloads(library, queue, hidden=()) -> dict:
             waits += 1
     active.sort(key=lambda r: r["rest"])
     for _, row in best.values():   # what may go in without a question: the best download of a film that has no file
-        row["ready"] = True
-    order = ["title", "worse", "unread", "packed", "disc", "sample", "done", "other"]
+        row["ready"] = not row["busy"]
+    order = ["better", "title", "worse", "unread", "packed", "disc", "sample", "done", "other"]
     return {"active": active, "waits": waits, "stuck": [{"cause": c, "count": len(groups[c]), "size": sum(r["size"] for r in groups[c]), "ready": sum(r["ready"] for r in groups[c]),
                                                          "rows": sorted(groups[c], key=lambda r: (not r["ready"], not r["of"], -r["size"]))} for c in order if groups.get(c)]}
 
@@ -247,9 +267,9 @@ def loved(library, without=()) -> list:
 
 
 def poor(library, f, arrived) -> dict:
-    """A loved film with a poor copy, in the shape of a finding."""
+    """A loved film with a poor copy, in the shape of a finding. `arrived` has only downloads that are sharper."""
     return {"kind": "poor", "of": f["id"], "server": "radarr", "title": f["title"], "art": f"r{f['id']}", "about": card(f), "language": f["language"], "spoken": spoken(f["file"]), "length": f["file"]["min"], "notes": [],
-            "come": arrived.get(f["id"]) if arrived.get(f["id"], {}).get("better") else None, "plex": library.in_plex(f)}
+            "come": arrived.get(f["id"]), "plex": library.in_plex(f)}
 
 
 def evening(library, minutes=130, mood="any", family=False, unseen=True, without=()) -> list:
@@ -292,12 +312,13 @@ def newest(library, many=16) -> list:
 
 # ---- the plan of the day
 
-def plan(library, fixes, series, poor, many=4) -> list:
+def plan(library, fixes, series, poor, sharper={}, many=4) -> list:
     """The few decisions that are worth most today: what has arrived already comes first, then one of each kind, the
-    best loved first, and again from the start until there are enough."""
+    best loved first, and again from the start until there are enough. Of a poor copy whose better one is on its way
+    there is nothing to decide."""
     kinds = [[{"kind": "arrived", "fault": r["kind"], **_of(r)} for r in fixes if r["about"] and (r["come"] or {}).get("here")],
-             [{"kind": "poor", "about": card(f), "of": f["id"], "server": "radarr"} for f in poor],
-             [{"kind": r["kind"], **_of(r)} for r in fixes if r["about"] and r["level"] == "high" and r["server"] == "radarr" and not r["come"] and r["kind"] in ("short", "dub_only")],
+             [{"kind": "poor", "about": card(f), "of": f["id"], "server": "radarr", "language": f["language"], "come": sharper.get(f["id"])} for f in poor if sharper.get(f["id"], {"here": True})["here"]],
+             [{"kind": r["kind"], **_of(r)} for r in fixes if r["about"] and r["level"] == "high" and r["server"] == "radarr" and not r["come"] and not r["ahead"] and r["kind"] in ("short", "dub_only")],
              [{"kind": "part", "saga": s["title"], "saga_id": s["id"], "have": s["have"], "part": part, "about": {"art": part["art"] or next(p["art"] for p in s["parts"] if p["state"] == "here"), "title": part["title"], "year": part["year"]}}
               for s in series["one"] for part in s["parts"] if part["state"] == "missing" and not part["asked"] and s["have"] > 1]]
     out, used = [], set()

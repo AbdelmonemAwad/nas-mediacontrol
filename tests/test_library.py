@@ -76,9 +76,9 @@ class Names(unittest.TestCase):
             return (title, year) == ("voyage ii", 2013) if title else None
         one, two, three = (52, "d/Voyage.I.2010.mkv"), (42, "d/Voyage.II.2013.mkv"), (55, "d/Voyage.III.2016.mkv")
         for files, wished in (([(50, "d/abc.mkv"), (3, "d/extra.mkv")], "d/abc.mkv"), ([three, one, two], two[1]), ([(60, "d/Voyage.I.2010.mkv"), (10, "d/Voyage.II.2013.mkv")], "d/Voyage.II.2013.mkv"),
-                              ([(50, "d/Voyage.II.2013.mkv"), (4, "d/Voyage.II.2013.featurette.mkv")], "d/Voyage.II.2013.mkv")):
+                              ([(50, "d/Voyage.II.2013.mkv"), (4, "d/Voyage.II.2013.featurette.mkv")], "d/Voyage.II.2013.mkv"), ([(50, "d/Reise.2.2013.mkv"), (4, "d/extra.mkv")], "d/Reise.2.2013.mkv")):
             self.assertEqual(arr.the_one(files, fits), wished)
-        for files in ([three, one], [(50, "d/cd1.mkv"), (45, "d/cd2.mkv")], [(50, "d/Voyage.II.2013.CD1.mkv"), (45, "d/Voyage.II.2013.CD2.mkv")], [(60, "d/00001.mkv"), (10, "d/Voyage.II.2013.mkv")]):
+        for files in ([three, one], [(50, "d/cd1.mkv"), (45, "d/cd2.mkv")], [(50, "d/Voyage.II.2013.CD1.mkv"), (45, "d/Voyage.II.2013.CD2.mkv")], [(60, "d/00001.mkv"), (10, "d/Voyage.II.2013.mkv")], [(60, "d/Voyage.I.2010.mkv"), (10, "d/Voyage.2.2013.mkv")]):
             with self.assertRaises(arr.Silent) as said:
                 arr.the_one(files, fits)
             self.assertEqual(said.exception.code, "several")
@@ -116,7 +116,7 @@ class Reading(Place):
 
     def test_downloads_by_their_reason(self):
         found = insights.downloads(self.shelf.books(), self.shelf.queue(NOW))
-        self.assertEqual([(g["cause"], g["count"], g["ready"]) for g in found["stuck"]], [("title", 3, 1), ("worse", 1, 0), ("disc", 1, 0)])
+        self.assertEqual([(g["cause"], g["count"], g["ready"]) for g in found["stuck"]], [("better", 1, 0), ("title", 3, 1), ("disc", 1, 0)])
         rows = {r["release"][:5]: r for g in found["stuck"] for r in g["rows"] if g["cause"] != "disc"}
         self.assertEqual((rows["Etoil"]["of"], rows["Etoil"]["better"], rows["Etoil"]["has"]), (2, True, "DVD"))
         self.assertEqual((rows["Great"]["sure"], rows["Great"]["has"]), (True, ""))
@@ -137,10 +137,41 @@ class Reading(Place):
                             library.waits(3, "Etoile.and.Sons.1999.HDTV-GRP", 2, "Not an upgrade", resolution=480, quality="SDTV"), library.waits(4, "The.Dubbed.One.2004.720p-GRP", 1, "Not an upgrade", resolution=720, languages=[{"name": "Unknown"}])]
         found = insights.come(books, self.shelf.queue(NOW))
         self.assertEqual((sorted(found), found[1]["release"], found[1]["better"], found[1]["languages"], found[1]["file"]), ([1, 2], "The.Dubbed.One.2004.720p-GRP", False, [], 10))
-        self.assertIsNone(insights.poor(books, books.all[2], found)["come"])   # it is no sharper than the DVD
+        self.assertEqual(insights.come(books, self.shelf.queue(NOW), sharper=True), {})   # neither is sharper than what is there
+        self.assertIsNone(insights.poor(books, books.all[2], {})["come"])
         self.assertEqual(list(insights.come(books, self.shelf.queue(NOW), {"radarr:D4"})), [2])
         rows = {r["of"]: r for g in insights.downloads(books, self.shelf.queue(NOW))["stuck"] for r in g["rows"] if r["of"] != 1}
         self.assertEqual((rows[5]["has"], rows[5]["better"], rows[5]["right"], rows[5]["languages"], rows[5]["language"]), ("1080p", False, False, ["Italian"], "English"))
+
+        other = next(r for g in insights.downloads(books, [i for i in self.shelf.queue(NOW) if i["n"] == 1])["stuck"] for r in g["rows"])
+        self.assertEqual((other["doubt"], other["better"], other["has"]), (True, False, "1080p"))
+
+    def test_a_better_copy_on_its_way_is_seen_past_a_worse_one(self):
+        books = self.shelf.books()
+        self.house.queue = [library.waits(1, "Etoile.and.Sons.1999.HDTV-GRP", 2, "Not an upgrade", resolution=480, quality="SDTV"),
+                            library.waits(2, "Etoile.and.Sons.1999.2160p-GRP", 2, resolution=2160, status="downloading", state="downloading", sizeleft=3 * library.GB, timeleft="01:00:00")]
+        sharper = insights.come(books, self.shelf.queue(NOW), sharper=True)
+        self.assertEqual((insights.poor(books, books.all[2], sharper)["come"]["release"], sharper[2]["here"]), ("Etoile.and.Sons.1999.2160p-GRP", False))
+        self.assertEqual([p["kind"] for p in insights.plan(books, [], {"one": []}, [books.all[2]], sharper)], [])   # there is nothing to decide
+        self.assertEqual([(p["kind"], p["come"]["n"]) for p in insights.plan(books, [], {"one": []}, [books.all[2]], {2: {**sharper[2], "here": True}})], [("poor", 2)])
+
+    def test_a_finding_about_a_file_that_came_after_the_reading(self):
+        books = self.shelf.books()
+        row = {"group": "film_files", "level": "high", "title": "Night Fear", "where": "", "file": "", "link": {"server": "radarr", "path": "movie/1005"}, "notes": [{"code": "dub_only", "name": "x", "text": "x"}]}
+        self.assertEqual([insights.newer(books, {**row, "id": n}) for n in ("49", "50", "5100")], [1, 0, -1])
+        found = insights.repairs(books, [{**row, "id": n} for n in ("49", "50", "5100")], {5: {"here": True}})
+        self.assertEqual([(r["id"], r["ahead"], r["about"]["sharp"], r["spoken"], bool(r["come"])) for r in sorted(found, key=lambda r: r["id"])], [("50", False, "1080p", ["English"], True), ("5100", True, "", [], False)])
+
+    def test_a_trailer_is_no_film(self):
+        said = "Not an upgrade for existing movie file"
+        self.house.films[7] = library.film(7, "Trailer Town", 2006, spoken="rus")
+        self.house.queue = [library.waits(1, "night-fear-2015-trailer-3-4k", 5, said, resolution=2160), library.waits(2, "Trailer.Town.2006.1080p-GRP", 7, said), library.waits(3, "Great.Voyage.II.2013.Trailer.1080p-GRP", 4, "Movie title mismatch")]
+        self.read()
+        books, queue = self.shelf.books(), self.shelf.queue(NOW)
+        self.assertEqual({g["cause"]: [(r["n"], r["ready"]) for r in g["rows"]] for g in insights.downloads(books, queue)["stuck"]}, {"better": [(2, False)], "sample": [(1, False), (3, False)]})
+        self.assertEqual(list(insights.come(books, queue)), [7])
+        self.house.pack = [("Trailer.Town.2006.mkv", 60), ("Trailer.Town.2006.sample.mkv", 1)]
+        self.assertEqual([path.rsplit("/", 1)[-1] for _, path in self.shelf.server("radarr").files_of("/downloads/x", "Trailer Town")], ["Trailer.Town.2006.mkv"])
 
     def test_the_best_of_two_downloads_goes_in_without_a_question(self):
         self.house.queue = [library.waits(1, "Great.Voyage.II.2013.720p-GRP", 4, "Movie title mismatch", resolution=720), library.waits(2, "Great.Voyage.II.2013.2160p-GRP", 4, "Movie title mismatch", resolution=2160),
@@ -181,6 +212,77 @@ class Doing(Place):
         self.assertEqual(self.house.films[4]["movieFile"]["quality"]["quality"]["resolution"], 2160)
         self.assertEqual(self.shelf.books().all[4]["file"]["resolution"], 2160)
 
+    def test_two_presses_for_one_film_while_the_first_is_copied(self):
+        self.house.queue = [library.waits(11, "Great.Voyage.II.2013.2160p-GRP", 4, "Movie title mismatch", resolution=2160), library.waits(12, "Great.Voyage.II.2013.720p-GRP", 4, "Movie title mismatch", resolution=720)]
+        self.house.hold, self.house.stays = threading.Event(), True
+        self.addCleanup(self.house.hold.set)
+        self.shelf.queue(NOW)
+        first = self.shelf.bring([(11, 4, None, 0)], NOW)
+        self.assertEqual(self.shelf.bring([(11, 4, None, 0)], NOW), first)   # the same once more is the same work
+        rows = rooms.downloads(self.desk, NOW)["stuck"][0]
+        self.assertEqual((rows["ready"], [(r["n"], r["busy"]) for r in rows["rows"]]), (0, [(11, True), (12, False)]))
+        second = self.shelf.bring([(12, 4, None, 0)], NOW)
+        time.sleep(.2)
+        self.assertEqual([a[1] for a in self.house.asked], ["command"])   # the second has not asked for anything yet
+        self.house.hold.set()
+        self.assertEqual([(j["state"], j["code"]) for j in self.ended(first + second)], [("done", ""), ("failed", "another_file")])
+        self.assertEqual(self.house.films[4]["movieFile"]["quality"]["quality"]["resolution"], 2160)
+        self.shelf.asked = 0
+        shown = rooms.downloads(self.desk, time.time())
+        self.assertEqual([r["n"] for g in shown["stuck"] for r in g["rows"]], [12])   # what was taken in leaves the page before it leaves the queue
+        self.assertEqual(self.shelf.bring([(11, 4, None, 0)], NOW), first)
+
+    def test_one_that_has_left_the_queue_does_not_stop_the_others(self):
+        self.shelf.queue(NOW)
+        jobs = self.ended(self.shelf.bring([(999, 2, None, 0), (4, 4, None, 0)], NOW))
+        self.assertEqual([(j["title"], j["state"], j["code"]) for j in jobs], [("Étoile & Sons", "failed", "gone"), ("Great Voyage II", "done", "")])
+
+    def test_what_went_wrong_is_settled_by_the_next_try(self):
+        self.house.takes = False
+        n = self.item("Dubbed")["n"]
+        self.ended(self.shelf.bring([(n, 1, None, 10)], NOW))
+        self.assertEqual(len(rooms.downloads(self.desk, NOW)["failed"]), 1)
+        self.house.takes = True
+        self.ended(self.shelf.bring([(n, 1, None, 10)], NOW))
+        self.assertEqual(rooms.downloads(self.desk, NOW)["failed"], [])
+        self.house.takes = False
+        n = self.item("Great.Voyage.II")["n"]
+        job = self.ended(self.shelf.bring([(n, 4, None, 0)], NOW))[0]
+        self.assertEqual(len(rooms.downloads(self.desk, NOW)["failed"]), 1)
+        job["at"] -= 90_000
+        self.assertEqual(rooms.downloads(self.desk, NOW)["failed"], [])   # and a day later nobody asks any more
+        job["at"] += 90_000
+        self.shelf.clear()
+        self.assertEqual(rooms.downloads(self.desk, NOW)["failed"], [])
+
+    def test_a_full_disk_ends_no_work_halfway(self):
+        def full(*_):
+            raise OSError(28, "No space left on device")
+        self.shelf.queue(NOW)
+        with mock.patch("library_desk.shelf.store.write_json", side_effect=full), mock.patch.object(self.shelf, "trouble") as told:
+            jobs = self.ended(self.shelf.bring([(self.item("Dubbed")["n"], 1, None, 10), (4, 4, None, 0)], NOW))
+        self.assertEqual(([j["state"] for j in jobs], self.shelf.books().all[1]["file"]["audio"]), (["done", "done"], "eng"))
+        self.assertIn("No space left", told.call_args[0][0])
+
+    def test_a_server_that_was_entered_while_the_library_was_read(self):
+        process = mock.Mock(returncode=0, communicate=lambda timeout=0: (b"", None))
+        with mock.patch.object(self.shelf, "refresh") as again:
+            self.shelf._wait(process, self.shelf.era)
+            again.assert_not_called()
+            era = self.shelf.era
+            self.desk.set_server("sonarr", self.url, library.KEY)
+            self.shelf._wait(process, era)
+            self.assertEqual(again.call_args[0][1], 0)
+
+    def test_after_a_check_the_library_is_read_again(self):
+        now = self.shelf.books().taken + 100
+        with mock.patch("library_desk.shelf.subprocess.Popen", return_value=mock.Mock(returncode=0, communicate=lambda timeout=0: (b"", None))) as started:
+            self.shelf.refresh(now)
+            started.assert_not_called()
+            self.shelf.checked = now - 1
+            self.shelf.refresh(now)
+            started.assert_called_once()
+
     def test_one_film_out_of_a_pack(self):
         self.house.pack = [("Great.Voyage.2010.mkv", 60), ("Great.Voyage.II.2013.mkv", 40)]
         self.assertEqual(self.ended(self.shelf.bring([(4, 4, None, 0)], NOW))[0]["state"] if self.shelf.queue(NOW) else "", "done")
@@ -198,7 +300,7 @@ class Doing(Place):
         self.assertEqual(self.shelf.books().all[1]["file"]["audio"], "eng")
         store.write_json(self.shelf.path, {**old, "taken": old["taken"] + 1})   # the reading ends with what it saw before
         self.assertEqual(self.shelf.books().all[1]["file"]["audio"], "eng")
-        self.shelf._wait(self.shelf.process)
+        self.shelf._wait(self.shelf.process, self.shelf.era)
         self.assertEqual(Desk(self.desk.data).shelf.books().all[1]["file"]["audio"], "eng")
 
     def test_a_repaired_film_is_counted_nowhere(self):
@@ -209,8 +311,22 @@ class Doing(Place):
             self.assertEqual((rooms.frame(self.desk, NOW)["fix"], rooms._rows(self.desk, NOW)), (0, []))
 
     def test_a_whole_group_is_hidden_at_once(self):
-        self.shelf.hide("title", NOW)
-        self.assertEqual(([g["cause"] for g in rooms.downloads(self.desk, NOW)["stuck"]], len(self.shelf.without("hidden"))), (["worse", "disc"], 3))
+        rooms.hide(self.desk, "title", NOW)
+        self.assertEqual(([g["cause"] for g in rooms.downloads(self.desk, NOW)["stuck"]], len(self.shelf.without("hidden"))), (["better", "disc"], 3))
+
+    def test_a_copy_that_helps_is_not_put_away_with_the_others(self):
+        self.house.films[7], self.house.films[8] = library.film(7, "Cut Off", 2001, took="0:40:00"), library.film(8, "Quite Fine", 2002)
+        said = "Not an upgrade for existing movie file"
+        self.house.queue = [library.waits(1, "The.Dubbed.One.2004.1080p-GRP", 1, said), library.waits(2, "The.Dubbed.One.2004.FRENCH.1080p-GRP", 1, said, languages=[{"name": "French"}]), library.waits(3, "Night.Fear.2015.2160p-GRP", 5, said, resolution=2160),
+                            library.waits(4, "Cut.Off.2001.1080p-GRP", 7, said), library.waits(5, "Quite.Fine.2002.1080p-GRP", 8, said)]
+        self.read()
+        row = {"group": "film_files", "id": "70", "level": "high", "title": "Cut Off", "where": "", "file": "", "link": {"server": "radarr", "path": "movie/1007"}, "notes": [{"code": "short", "name": "x", "text": "x"}]}
+        with mock.patch.object(self.desk, "shown", side_effect=lambda what, name, *_, instead=None: [row] if instead == [] and name == "library-check" else instead):
+            found = {g["cause"]: {r["n"]: r["helps"] for r in g["rows"]} for g in rooms.downloads(self.desk, NOW)["stuck"]}
+            self.assertEqual(found, {"better": {1: "language", 3: "sharper", 4: "fault"}, "worse": {2: "", 5: ""}})
+            rooms.hide(self.desk, "worse", NOW)
+            self.assertEqual([(g["cause"], g["count"]) for g in rooms.downloads(self.desk, NOW)["stuck"]], [("better", 3)])
+            self.assertEqual([(r["title"], r["come"]["n"]) for r in rooms.repair(self.desk, "en", NOW, ["high"])["rows"]], [("Cut Off", 4)])
 
     def test_what_does_not_fit_in_the_new_file_is_said(self):
         self.house.brings = {"spoken": "fra", "took": "1:50:00"}

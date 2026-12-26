@@ -358,6 +358,8 @@ class Language(unittest.TestCase):
         self.assertEqual(sorted(codes - set(self.tables["en"]["errors"])), [])
         journal = set(re.findall(r'journal\("([a-z_]+)"', source))
         self.assertEqual(sorted(journal ^ set(self.tables["en"]["journal_whats"])), [])
+        from library_desk.engine import WHY
+        self.assertEqual(sorted(set(WHY.values()) - set(self.tables["en"]["why"])), [])
         from library_desk.judge import STATES
         self.assertEqual(sorted(set(STATES) - set(self.tables["en"]["states"])), [])
 

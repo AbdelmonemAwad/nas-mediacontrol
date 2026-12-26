@@ -61,7 +61,7 @@
   "unreadable": "Its log cannot be read", "unread": "Its data cannot be read", "idle": "Idle", "up": "Up", "down": "Does not answer", "unknown": "Not looked at yet", "not_installed": "Not installed"
  },
  "by": {"you": "by hand", "plan": "on schedule", "itself": "by itself"},
- "why": {"too_long": "It ran past its limit and was ended.", "not_connected": "The tool was not connected.", "setup": "What it needs in the settings is missing.", "already": "It was still running."},
+ "why": {"too_long": "It ran past its limit and was ended.", "not_connected": "The tool was not connected.", "setup": "What it needs in the settings is missing.", "already": "It was still running.", "setup_other": "The last line of the output says what was wrong.", "setup_room": "At least 3 GB have to be free where the desk keeps its data.", "setup_python": "The Python of this machine lacks something for it; the output names it.", "setup_silent": "GitHub did not answer.", "setup_wait": "GitHub asks to wait a while before it is read again.", "setup_packages": "One of the packages it needs could not be installed.", "setup_start": "It was installed, but does not start on this machine.", "setup_broke": "The download broke off several times."},
  "no_result": "No tool has brought findings yet.",
  "clean": "Nothing to show with these choices.",
  "made": "As of {time}",
@@ -310,14 +310,18 @@
  "bring_ask": "Take the new copy of {title} in place of the present one?",
  "bring_tongue": "The new copy is in {spoken}, and the film is in {language}.",
  "bring_unsaid": "The language of the new copy is not known.",
+ "bring_doubt": "By its name it may be another film.",
+ "bring_busy": "Being taken in",
  "bring_bin": "The present file goes to Radarr's recycle bin.",
  "bring_no_bin": "Radarr has no recycle bin, so the present file is gone for good.",
  "bring_yes": "Replace it",
  "bring_begun": "It is being taken in…",
  "bring_done": "{title} is in the library.",
+ "work_goes": "{done} of {all} so far.",
  "work_done": "Done: {done}.",
  "work_mixed": "Done: {done}. Not done, or worth a look: {bad}. They stand on the page Downloads.",
  "work_left": "Not done, or worth a look",
+ "clear_list": "Clear the list",
  "bring_failed": "{title} was not taken in. {why}",
  "bring_odd": "{title} is in the library, but look at it: {why}",
  "want_begun": "It is being added…",
@@ -343,6 +347,8 @@
  "nobody_knows": "Not recognised",
  "better_than": "Better than your {has}",
  "not_better": "Not better than your {has}",
+ "helps_language": "In {language}, which your copy is not",
+ "helps_fault": "The check found a fault in your {has}",
  "bring_short": "Take it in",
  "bring_as": "This is it, take it in",
  "bring_sure": "Take in the {count} sure ones",
@@ -404,6 +410,7 @@
  "give_back": "Back to {version}",
  "uninstall": "Uninstall",
  "uninstall_ask": "Uninstall {name}? Its settings and its own data stay for the next time.",
+ "uninstall_all": "Delete its settings, its keys and its own data too",
  "secret_set": "One is kept. Leave this empty to keep it.",
  "connected_title": "Its container",
  "guess_inside": "This is a Python project, so the desk can set it up itself. Correct what is wrong, and say how it is started.",
@@ -428,11 +435,11 @@
   "Science Fiction": "Science fiction", "TV Movie": "TV film"
  },
  "stuck": {
-  "title": "The film was not recognised", "worse": "Not better than your copy", "unread": "The file was not understood", "packed": "Still packed", "sample": "Only a sample", "done": "Already taken in",
+  "better": "Held back, but better than yours", "title": "The film was not recognised", "worse": "Not better than your copy", "unread": "The file was not understood", "packed": "Still packed", "sample": "Only a sample", "done": "Already taken in",
   "other": "Another reason", "disc": "A whole disc"
  },
  "stuck_text": {
-  "title": "Its name does not lead to a film in Radarr. Say which one it is.", "worse": "You have a copy as good or better. You can hide these.",
+  "better": "Radarr takes these for no upgrade. They are sharper, in the original language, or for a film with a fault.", "title": "Its name does not lead to a film in Radarr. Say which one it is.", "worse": "You have a copy as good or better. You can hide these.",
   "unread": "Radarr could not tell what is inside. Look before you take one in.", "packed": "These come as archives and have to be unpacked first.", "sample": "There is no whole film in the folder.",
   "done": "The server has taken these in; only the entry is left.", "other": "Open the server to see what it says.",
   "disc": "These are copies of a whole Blu-ray disc. The film has to be made one file first, for example with MakeMKV."

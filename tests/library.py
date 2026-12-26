@@ -61,6 +61,7 @@ class House:
         self.takes, self.brings = True, {"spoken": "eng", "took": "1:50:00"}   # whether an import works, and what is in the file
         self.pack = [("sample.mkv", 50), ("film.mkv", 40), ("film.nfo", 90)]   # what lies in the folder of a download
         self.trips = 0   # so many questions about a work are answered with an error
+        self.hold, self.later, self.stays = None, {}, False   # an import waits for this event; and whether what was taken in stays in the queue
 
     def answer(self, method, path, query, body):
         name = path.removeprefix("/api/v3/")
@@ -70,6 +71,8 @@ class House:
             return self.films[int(found[1])]
         if found := re.fullmatch(r"command/(\d+)", name):
             self.trips -= 1
+            if int(found[1]) in self.later and self.hold.is_set():
+                self.take(int(found[1]), self.later.pop(int(found[1])))
             return self.commands[int(found[1])] if self.trips < 0 else ...
         if name == "command":
             return self.command(body)
@@ -95,11 +98,19 @@ class House:
         number = next(self.numbers)
         self.commands[number] = {"id": number, "status": "completed", "result": "successful"}
         if body["name"] == "ManualImport" and self.takes:
-            for f in body["files"]:
-                made = film(f["movieId"], "x", 1, took=self.brings["took"], spoken=self.brings["spoken"])["movieFile"]
-                self.films[f["movieId"]].update(hasFile=True, movieFile={**made, "id": 9000 + number, "quality": f["quality"]})
-                self.queue = [r for r in self.queue if r["downloadId"] != f["downloadId"]]
+            if self.hold:
+                self.later[number] = body
+                self.commands[number] = {"id": number, "status": "started"}
+            else:
+                self.take(number, body)
         return self.commands[number]
+
+    def take(self, number, body):
+        self.commands[number] = {"id": number, "status": "completed", "result": "successful"}
+        for f in body["files"]:
+            made = film(f["movieId"], "x", 1, took=self.brings["took"], spoken=self.brings["spoken"])["movieFile"]
+            self.films[f["movieId"]].update(hasFile=True, movieFile={**made, "id": 9000 + number, "quality": f["quality"]})
+            self.queue = [r for r in self.queue if self.stays or r["downloadId"] != f["downloadId"]]
 
 
 def start(house, port=0):
