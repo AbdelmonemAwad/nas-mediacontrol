@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+name: Something does not work
+description: The check stops, misses a wrong file, or names a good one.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Take out addresses, host names, API keys and paths before pasting anything.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: What `python3 -m library_check --version` prints, and the Python, Radarr and Sonarr versions.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: The file, for a wrong or a missed finding
+      description: Its length, the length Radarr or Sonarr lists for it, its audio languages, and the original language. The title is not needed.

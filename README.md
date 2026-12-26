@@ -1,0 +1,103 @@
+# Library check for Plex, Radarr and Sonarr
+
+Finds the films and episodes in your library that are incomplete or have only a dubbed soundtrack, and the
+episode files that are another episode. It lists them on a page and, through Kometa, in a collection inside
+Plex.
+
+<p>
+  <a href="https://github.com/AbdelmonemAwad/plex-library-check/actions/workflows/checks.yml"><img alt="checks on main" src="https://img.shields.io/github/actions/workflow/status/AbdelmonemAwad/plex-library-check/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
+  <a href="LICENSE"><img alt="licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg?style=flat-square"></a>
+</p>
+
+A file can play well, carry the right name, and still be half of the film. Radarr and Sonarr hold what is
+needed to notice: the length each file has, the length it should have, its audio languages, the day it
+arrived and the day it was first shown. This program compares them.
+
+> [!NOTE]
+> **Official source and credit.** This program is written by Abdelmonem Awad, and this repository is its
+> official source. Use it, change it and share it under the GNU General Public License: every copy keeps
+> the copyright lines, and whoever passes on a changed version says what was changed and gives its source
+> under the same licence.
+
+## What it finds
+
+| Finding | Code | When |
+|---|---|---|
+| **Incomplete** | `short` | A film under 70 % of its listed length and at least 15 minutes short; under 86 % and 12 minutes is only *look at*, since another cut gives the same figure. An episode under 60 % and 6 minutes, or 80 % and 8 minutes for *look at*, of its listing **and** of the usual length of its season; with only one of the two known it is *look at*. |
+| **Another episode** | `other_episode` | The file name carries the title of a different episode of the same series. |
+| **Dub only** | `dub_only` | Every audio track names its language, and none is the original language. |
+| **Too early** | `before_release` | The file arrived before the first showing. Alone it is only *look at*; with a fault found in the same episode it counts as certain. |
+| **Unreadable** | `unreadable` | Radarr or Sonarr could read no length from the file. |
+| **Too long** | `long` | A film over 1.7 times its listed length and at least 40 minutes longer. |
+| **Dub first** | `dub_first` | The original language is there, but not as the first track. |
+| **Two in one file** | `two_in_one` | An episode file about as long as two. |
+| **Seasons with gaps** | | One or two aired episodes, or up to a third, missing from a season of which more than half is there. |
+
+Each file gets one of three levels: *replace*, *look at*, *good to know*.
+
+Left alone, because nothing sure can be said: the length of films listed under 40 minutes and of specials, and
+the sound of files with an unnamed track or with a language the program does not know.
+
+## What it does not do
+
+- It changes nothing: no file, and nothing in Radarr, Sonarr or Plex. It downloads and deletes nothing.
+- It does not watch the video. A wrong film of the right length, in the right language, passes.
+- A film whose listed length is wrong is named although the file is right; see [Leaving files out](#leaving-files-out).
+
+## Use
+
+Python 3.10 or newer, with nothing to install. On Linux or macOS:
+
+```sh
+git clone https://github.com/AbdelmonemAwad/plex-library-check
+cd plex-library-check
+export RADARR_URL=http://192.168.1.10:7878 RADARR_KEY_FILE=/path/to/radarr.key
+export SONARR_URL=http://192.168.1.10:8989 SONARR_KEY_FILE=/path/to/sonarr.key
+python3 -m library_check --out report
+```
+
+In PowerShell on Windows, set them with `$env:RADARR_URL = "http://192.168.1.10:7878"` and so on, and run
+`py -m library_check --out report`.
+
+Open `report/report.html`; `report/report.json` has the same findings for other programs, with the numbers and
+full paths of the files. Either server may be left out. A key file is plain text and holds the API key from
+the server's Settings, General; `RADARR_KEY` and `SONARR_KEY` take the key itself. `--lang ar` writes the page
+in Arabic, right to left.
+
+`--save DIR` keeps what was read, and `--load DIR` checks that copy again without the servers.
+
+### Inside Plex
+
+`--kometa DIR` also writes `library_check_films.yml` and `library_check_shows.yml`: one collection each, "Needs
+a look", with what is at the *replace* level. Name them under `collection_files` of the film and the series
+library in [Kometa](https://kometa.wiki)'s own configuration, and the collection is updated at each of its
+runs. When nothing is left at that level, the file tells Kometa to remove the collection.
+
+### Leaving files out
+
+What you have looked at and found right goes into a JSON file given with `--ignore`, by the number Radarr
+gives the film and Sonarr gives the episode file - `id` and `file_id` in `report.json` - with the codes of the
+findings that are not faults:
+
+```json
+{"films": {"12": ["short"]}, "files": {"345": ["short", "before_release"]}}
+```
+
+## What is tested
+
+- The tests run the program from end to end against a stand-in Radarr and Sonarr, on Python 3.10 and 3.14,
+  at every change.
+- The program was run on the answers of a real Radarr 6.4 and Sonarr 4.0 with several thousand films and
+  episodes, saved first and then served to it from the same computer, on Python 3.11.
+- 69 films of that library with a short length had been reviewed by hand before. Of the 43 that were faulty,
+  37 were put at *replace* and 6 at *look at*. Of the 26 that were right - mostly another cut, or a wrong
+  listed length - 7 were put at *replace* for their length and 19 at *look at*. So look at a file before you
+  replace it, and leave out what is right.
+- **Not tested yet:** a run against the servers themselves over a network, and the collections in a running
+  Kometa.
+
+## Licence
+
+Copyright (c) 2026 Abdelmonem Awad. GNU General Public License, version 3 or later - see [LICENSE](LICENSE);
+Radarr and Sonarr are under version 3 of the same licence. Not affiliated with Plex, Radarr, Sonarr or Kometa, whose names belong
+to their owners.

@@ -1,0 +1,20 @@
+{
+ "dir": "ltr",
+ "comma": ", ",
+ "title": "Library check",
+ "intro": "{films} films and {episodes} episode files, {made}. This page is a report: nothing was changed or removed.",
+ "gaps": "Seasons with episodes missing",
+ "gap": "Season {season}: {missing} missing, of {of}",
+ "collection": "Needs a look",
+ "more": "and {count} more, in the report.",
+ "length": "{minutes} minutes, {expected} expected",
+ "usual": "; the rest of the season runs about {usual}",
+ "audio": "made in {original}; the file has {tracks}",
+ "early": "arrived on {added}, first shown on {released}",
+ "other": "its name says season {season} episode {episode}, {title}",
+ "unreadable": "no length could be read from the file",
+ "levels": {"high": "Replace", "medium": "Look at", "info": "Good to know"},
+ "kinds": {"short": "Incomplete", "long": "Too long", "unreadable": "Unreadable", "dub_only": "Dub only", "dub_first": "Dub first",
+           "before_release": "Too early", "other_episode": "Another episode", "two_in_one": "Two in one file"},
+ "languages": {}
+}

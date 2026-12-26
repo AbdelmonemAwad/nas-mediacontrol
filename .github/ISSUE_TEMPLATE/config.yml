@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+# The choices offered by New issue. A blank issue stays possible.
+blank_issues_enabled: true
+contact_links:
+  - name: A security vulnerability
+    url: https://github.com/AbdelmonemAwad/plex-library-check/security/advisories/new
+    about: Not in a public issue - report it privately; SECURITY.md says what to include.

@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+name: checks
+
+# What a change has to survive before it can be merged. The tests run the whole program against a stand-in
+# Radarr and Sonarr on this runner. No real server and no Plex is here, so nothing is said about them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: On the oldest Python supported
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - run: python -m unittest discover -s tests -t . -v
+      - name: On a current Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python -m unittest discover -s tests -t . -v
+
+  syntax:
+    name: syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # compileall parses; pyflakes finds a name used and never defined, or an import nothing uses.
+      - run: |
+          python3 -m compileall -q library_check tests tools
+          python3 -m venv /tmp/lint
+          /tmp/lint/bin/pip install --quiet pyflakes
+          /tmp/lint/bin/python -m pyflakes library_check tests tools
+
+  privacy:
+    name: nothing private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: No real address or key, Arabic only in the translations, the licence lines in every source file
+        run: python3 tools/check.py
