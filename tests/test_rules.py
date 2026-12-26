@@ -87,6 +87,12 @@ class Series(unittest.TestCase):
     def test_listing_with_wrong_length_is_silent(self):
         self.assertEqual(rules.check_series(show(["22:00", "23:00", "22:30", "21:50", "22:10"])), [])
 
+    def test_a_whole_season_longer_than_listed_may_be_another_series(self):
+        rows = rules.check_series(show(["1:09:00", "1:10:00", "1:08:30", "1:09:20", "1:11:00"]))
+        self.assertEqual([codes(r["findings"]) for r in rows], [[("other_series", "medium")]] * 5)
+        self.assertEqual(rules.check_series(show(["1:09:00", "1:10:00", "1:08:30", "1:09:20", "56:00"])), [])
+        self.assertEqual(rules.check_series(show(["1:09:00"] * 4)), [])
+
     def test_a_small_season_is_held_against_the_whole_series(self):
         season = show(["42:00", "42:00", "42:00"])
         self.assertEqual({c for r in rules.check_series(season) for c in codes(r["findings"])}, {("short", "medium")})

@@ -134,7 +134,7 @@ def check_series(series: dict, ignore: dict | None = None) -> list[dict]:
         episodes = sorted(by_file.get(file["id"], []), key=lambda e: (e["season"], e["episode"]))
         if episodes:
             rows.append((file, episodes, seconds(file.get("length"))))
-    titles = _distinct_titles(series)
+    titles, longer = _distinct_titles(series), _longer_seasons(rows)
     out = []
     for file, episodes, length in rows:
         season, found, skip = episodes[0]["season"], [], (ignore or {}).get(str(file["id"]), ())
@@ -142,6 +142,8 @@ def check_series(series: dict, ignore: dict | None = None) -> list[dict]:
             found.append(Finding("unreadable", MEDIUM, {}))
         elif season > 0:
             found += _episode_length(length, file, episodes, rows)
+            if season in longer and len(episodes) == 1:
+                found.append(Finding("other_series", MEDIUM, longer[season]))
         found += _other_title(file, episodes, titles, series.get("title"))
         audio = check_audio(series.get("original_language"), file.get("audio"), file.get("tracks"))
         if audio:
@@ -179,6 +181,23 @@ def _episode_length(length, file, episodes, rows) -> list[Finding]:
     if len(episodes) == 1 and usual and expected and min(length / usual, length / expected) > 1.75 and length > 35 * 60:
         return [Finding("two_in_one", INFO, facts)]
     return []
+
+
+def _longer_seasons(rows) -> dict[int, dict]:
+    """Seasons where every file runs longer than listed, all by about as much: often the files of another series
+    of the same name. Shorter ones prove nothing, since many listings count the advertisements, and close to
+    double is two episodes in one file."""
+    seasons: dict[int, list] = {}
+    for _, episodes, length in rows:
+        listed = (episodes[0].get("runtime") or 0) * 60
+        if length and listed and len(episodes) == 1 and episodes[0]["season"] > 0:
+            seasons.setdefault(episodes[0]["season"], []).append((length, listed))
+    out = {}
+    for number, pairs in seasons.items():
+        ratios = [length / listed for length, listed in pairs]
+        if len(pairs) >= 5 and min(ratios) >= 1.15 and median(ratios) >= 1.2 and max(ratios) <= 1.6 and max(ratios) - min(ratios) <= 0.15:
+            out[number] = {"minutes": round(median(length for length, _ in pairs) / 60), "expected": round(median(listed for _, listed in pairs) / 60)}
+    return out
 
 
 def plain(text) -> str:
