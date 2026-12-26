@@ -43,12 +43,13 @@ deaf3a42effb551a5b140fa9afefed183a27f1341c6d1bf430d106a5e6931fc0 libffi
 38bef3d28b24f145ea293bd3b6eb4b20396982abc8303128fb493986ea5bc719 sqlite
 e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2 zlib
 END
-# What the desk has no use for: the graphical toolkit, pip, tests, headers, a second copy of the interpreter, and what is
-# for a terminal. Berkeley DB (_dbm) has to stay out: its licence asks for more than this package gives.
+# What the desk has no use for: the graphical toolkit, the installed pip, tests, headers, a second copy of the interpreter,
+# and what is for a terminal. The pip that lies in ensurepip as one file stays: it gets the packages of the projects that
+# are set up inside the desk. Berkeley DB (_dbm) has to stay out: its licence asks for more than this package gives.
 set -f
 leave_out=(include share bin/idle* bin/pip* bin/pydoc* bin/*-config bin/python lib/libtcl* lib/libtk* lib/libpython* lib/tcl* lib/tk* lib/itcl* lib/thread* lib/pkgconfig
     lib/libncurses*
-    lib/python3.*/{idlelib,tkinter,turtledemo,turtle.py,ensurepip,test,curses,config-*} lib/python3.*/site-packages/* lib/python3.*/lib-dynload/{_tkinter,_dbm,_curses,readline,_xxtestfuzz,xxsubtype}*)
+    lib/python3.*/{idlelib,tkinter,turtledemo,turtle.py,test,curses,config-*} lib/python3.*/site-packages/* lib/python3.*/lib-dynload/{_tkinter,_dbm,_curses,readline,_xxtestfuzz,xxsubtype}*)
 mapfile -t leave_out < <(printf -- '--exclude=python/%s\n' "${leave_out[@]}")
 set +f
 
@@ -78,6 +79,7 @@ done <<< "$licences"
 tar -xzf "$downloads/python-$python-$release.tar.gz" -C "$target" --exclude=__pycache__ "${leave_out[@]}"
 tar -C "$root" --exclude=__pycache__ -cf - library_check library_desk | tar -C "$target/app" -xf -
 cp "$root/LICENSE" "$root/README.md" "$target/doc/"
+cp "$root/library_desk/static/font-LICENSE.txt" "$target/doc/licences/ibm-plex.txt"
 sed "s/@PYTHON@/$python/; s/@RELEASE@/$release/" "$here/THIRD-PARTY.txt" > "$target/doc/THIRD-PARTY.txt"
 # DSM looks for the icon on its desktop and for the port under target/, and reads conf/ in the archive as well.
 cp "$here/ui/config" "$target/ui/"
@@ -100,7 +102,7 @@ version="$version"
 os_min_ver="7.2-64561"
 arch="x86_64"
 displayname="Library Desk"
-description="One page for a Plex library: finds films and episodes that are incomplete or only dubbed, and runs and watches the other tools. The check itself changes nothing in Radarr, Sonarr or Plex."
+description="One page for a Plex library: finds films and episodes that are incomplete or only dubbed, shows what is missing and what is waiting, and sets up and runs the other tools. Nothing in Radarr changes before you press a button."
 END
     cat "$here/i18n/INFO.ar"
     cat << END

@@ -1,0 +1,451 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+"""The library as it was read last, the queue as it is now, what was decided about both, and the few changes that are
+made in Radarr and Sonarr. Each of them is made because somebody pressed its button; none is made by itself. What takes
+longer than a moment goes on in a thread and has a line in `work` until its end has been seen."""
+from __future__ import annotations
+
+import itertools
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from collections import Counter, defaultdict
+
+from . import arr, insights, look, store
+
+OLD = 1800           # a library read longer ago is read again when somebody looks at it
+FRESH = 20           # and the queue after so many seconds
+MOMENT = 4           # a page waits so long for the queue; what takes longer is there at its next look
+QUIET = 60           # a server that did not answer is left alone for so long
+PAUSE = 2            # between two questions about an import
+FAINT = 300          # and one that falls silent in the middle of an import is asked again for so long
+TOO_LONG = 1800      # for one reading of the library
+PATIENCE = 3 * 3600  # a film of eighty gigabytes that has to be copied takes its time
+LEAVING = 600        # a download that was taken in is still in the queue of the server for a while
+DECIDED = {"fine": {}, "parts": {}, "hidden": {}}
+WRONG_ONE = ("wrong movie", "unknown movie", "movie mismatch", "wrong series", "unknown series", "blocklist", "sample", "wrong season", "wrong episode")
+
+
+class Shelf:
+    def __init__(self, desk, refused):
+        self.desk, self.refused = desk, refused
+        self.lock, self.asking, self.began = threading.RLock(), None, 0
+        self.library, self.stamp = insights.Library({}), None
+        self.process, self.tried, self.said = None, 0, ""
+        self.patched = {}   # films that changed here while the library was being read
+        self.checked, self.closed = 0, False   # when a check brought new findings: they may be about files that came since the reading
+        self.films = defaultdict(threading.Lock)   # of one film, one download after the other is taken in
+        self.rows, self.asked, self.silent, self.seen, self.rest, self.era = [], 0, {}, 0, {}, 0
+        self.found, self.work, self.numbers, self.made = {}, {}, itertools.count(1), {}
+        self.decided = store.kept(desk._path("decided.json"), DECIDED, desk.notes)
+        self.turn = 0
+        self.trouble = lambda words: None   # the log of the package, once the pages are served
+
+    # ---- the library
+
+    @property
+    def path(self):
+        return self.desk._path("library.json")
+
+    def books(self) -> insights.Library:
+        """What was read last. The file is looked at each time, since a program of its own writes it."""
+        try:
+            about = os.stat(self.path)
+        except OSError:
+            return self.library
+        with self.lock:
+            if (about.st_mtime_ns, about.st_size) != self.stamp:
+                try:
+                    table = store.read_json(self.path, {})
+                    if table.get("format") != look.FORMAT:
+                        raise store.Damaged(self.path)
+                    if self.patched:   # what was read is older than what was done here meanwhile
+                        table["films"] = [f for f in table.get("films", ()) if f["id"] not in self.patched] + list(self.patched.values())
+                    self.library, self.stamp = insights.Library(table), (about.st_mtime_ns, about.st_size)
+                except store.Damaged:   # it is made again in a moment
+                    os.remove(self.path)
+        return self.library
+
+    def refresh(self, now, old=OLD):
+        """Reads the library anew when what is there is old. It takes about as long as a check."""
+        uses, env = [s for s in ("radarr", "sonarr") if self.desk.has(s)], self.desk.surroundings(("radarr", "sonarr", "plex"))
+        with self.lock:
+            taken = self.books().taken
+            if self.process or self.closed or not uses or now - taken < old and taken >= self.checked or now - self.tried < 60 and old:
+                return
+            self.tried, self.said, self.patched, era = now, "", {}, self.era
+            self.process = subprocess.Popen([sys.executable, "-m", "library_desk.look", self.path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=env["PYTHONPATH"], env=env)
+        threading.Thread(target=self._wait, args=(self.process, era), daemon=True).start()
+
+    def _wait(self, process, era):
+        try:
+            said = process.communicate(timeout=TOO_LONG)[0].decode("utf-8", "replace").strip().splitlines()
+        except subprocess.TimeoutExpired:
+            process.kill()
+            said = process.communicate()[0].decode("utf-8", "replace").strip().splitlines()
+        with self.lock:
+            self.process, self.said = None, said[-1][:200] if process.returncode and said else ""
+            if self.patched:
+                store.write_json(self.path, self.books().table)
+                self.stamp, self.patched = None, {}
+        if era != self.era:   # a server was entered or changed meanwhile, and what was read does not have it
+            self.refresh(self.desk.clock(), 0)
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            if self.process:
+                self.process.terminate()
+
+    # ---- the queue
+
+    def server(self, name) -> arr.Server:
+        if name not in arr.NAMES or not self.desk.has(name):
+            raise self.refused("setup")
+        return arr.Server(name, self.desk.settings["servers"][name]["url"], self.desk.key(name))
+
+    def anew(self):
+        """A server has another address or key: whatever is known of it is asked again at once."""
+        with self.lock:
+            self.asked = self.tried = 0
+            self.rest, self.era = {}, self.era + 1
+
+    def queue(self, now, old=FRESH) -> list:
+        """The queue of both servers as they told it last. They are asked beside the request, so that one that takes a
+        call and then says nothing keeps a page waiting for a moment and not for minutes."""
+        with self.lock:
+            if not self.asking and now - self.asked >= old:
+                self.asked, self.began = now, time.monotonic()
+                self.asking = threading.Thread(target=self._ask, args=(now, self.era), daemon=True)
+                self.asking.start()
+            asking, left = self.asking, self.began + MOMENT - time.monotonic()
+        if asking and left > 0:
+            asking.join(left)
+        return self.rows
+
+    def _ask(self, now, era):
+        """Of a server that does not answer, what it said last stays."""
+        try:
+            rows, silent = self._answers(era)
+            with self.lock:
+                self.rows, self.silent, self.seen = rows, silent, self.seen + 1
+                if self.asked == now:   # otherwise somebody wants to know it anew already
+                    self.asked = self.desk.clock()
+        finally:   # whatever happened, the next page asks again
+            self.asking = None
+
+    def _answers(self, era) -> tuple:
+        rows, silent = [], {}
+        for name in arr.NAMES:
+            if not self.desk.has(name):
+                continue
+            last = [r for r in self.rows if r["server"] == name]
+            if self.desk.clock() < self.rest.get(name, 0):
+                rows, silent[name] = rows + last, self.silent.get(name, "server_silent")
+                continue
+            try:
+                rows += self.server(name).queue()
+            except Exception as error:
+                if not isinstance(error, (arr.Silent, self.refused)):
+                    self.trouble(f"queue: {store.fault(error)}")
+                rows, silent[name] = rows + last, getattr(error, "code", "server_said")
+                if era == self.era:
+                    self.rest[name] = self.desk.clock() + QUIET
+        return rows, silent
+
+    def once(self, name, make, *also):
+        """A calculation is made once for each state of the library, the queue and the decisions, and of what else it uses."""
+        version = (self.stamp, self.seen, self.turn, self.library.taken, *also)
+        with self.lock:
+            kept = self.made.get(name)
+        if not kept or kept[0] != version:
+            kept = version, make()
+            with self.lock:
+                self.made[name] = kept
+        return kept[1]
+
+    # ---- what was decided
+
+    def without(self, what) -> set:
+        return set(self.decided[what])
+
+    def decide(self, what, key, title, now, back=False):
+        """`fine`: this copy is good enough. `parts`: this part of a series is not wanted. `hidden`: not this download."""
+        with self.lock:
+            if back:
+                self.decided[what].pop(key, None)
+            else:
+                self.decided[what][key] = {"title": str(title)[:200], "at": now}
+            self._keep()
+        self.desk.journal("decided", back=back)
+
+    def hide(self, rows, now):
+        """Many downloads at once, as the page has them."""
+        with self.lock:
+            for row in rows:
+                self.decided["hidden"][row["key"]] = {"title": (row["title"] or row["release"])[:200], "at": now}
+            self._keep()
+        self.desk.journal("decided", back=False)
+
+    def _keep(self):
+        store.write_json(self.desk._path("decided.json"), self.decided)
+        self.turn += 1
+
+    # ---- work in the servers
+
+    def _job(self, what, title, now, film, n=None) -> dict:
+        """`film` is its number at TMDb and `n` the download. What was said about the same film before is settled by it."""
+        with self.lock:
+            for number in [number for number, job in self.work.items() if job["state"] != "runs" and (self._old(job, now) or job["state"] != "done" and (job["what"], job["film"]) == (what, film))]:
+                del self.work[number]
+            job = {"id": next(self.numbers), "what": what, "title": title, "state": "runs", "code": "", "detail": "", "at": now, "film": film, "n": n, "read": False}
+            self.work[job["id"]] = job
+        return job
+
+    @staticmethod
+    def _old(job, now) -> bool:
+        return job["state"] != "runs" and now - job["at"] > (LEAVING if job["state"] == "done" else 86400)
+
+    def jobs(self) -> list:
+        with self.lock:
+            return [dict(job) for job in self.work.values() if not self._old(job, self.desk.clock())]
+
+    def clear(self):
+        """What somebody has read about works that ended badly is not shown again."""
+        with self.lock:
+            for job in self.work.values():
+                job["read"] = job["read"] or job["state"] != "runs"
+
+    def under_way(self) -> dict:
+        """{number of a download: the state of its work} for those that are being taken in, or were a moment ago."""
+        return {job["n"]: job["state"] for job in self.jobs() if job["what"] == "bring" and (job["state"] == "runs" or job["state"] in ("done", "odd") and self.desk.clock() - job["at"] < LEAVING)}
+
+    def _do(self, jobs):
+        """Runs the works one after the other, away from the request that asked for them."""
+        def run():
+            for job, act in jobs:
+                fault = None
+                try:
+                    code, detail = act() or ("", "")
+                    end = {"state": "odd" if code else "done", "code": code, "detail": detail}
+                except (arr.Silent, self.refused) as error:
+                    end = {"state": "failed", "code": error.code, "detail": error.detail}
+                except Exception as error:   # a line that would run for ever helps nobody
+                    fault, end = error, {"state": "failed", "code": "inside", "detail": type(error).__name__}
+                job.update(end, at=self.desk.clock())
+                self.asked = 0
+                if fault:
+                    self.trouble(f"{job['what']}: {store.fault(fault)}")
+        threading.Thread(target=run, daemon=True).start()
+        return [job["id"] for job, _ in jobs]
+
+    def item(self, server, number):
+        found = next((i for i in self.rows if i["server"] == server and i["n"] == number), None)
+        if not found:
+            raise self.refused("gone")
+        return found
+
+    def bring(self, wanted, now) -> list:
+        """`wanted`: for each a download of Radarr, the film it is taken for, by its number here or at TMDb, and the file
+        that somebody agreed to replace with it, or 0. One that has left the queue meanwhile does not keep the others
+        from their films, and one that is being taken for the same film already is not begun again."""
+        books, items = self.books(), {i["n"]: i for i in self.rows if i["server"] == "radarr"}
+        wanted = [(number, tmdb or (books.all.get(film) or {}).get("tmdb"), file) for number, film, tmdb, file in wanted]
+        if not any(number in items and tmdb for number, tmdb, _ in wanted):
+            raise self.refused("gone")
+        jobs, numbers = [], []
+        with self.lock:
+            begun = {(job["n"], job["film"]): number for number, job in self.work.items() if job["what"] == "bring" and job["n"] in self.under_way()}
+            for number, tmdb, file in dict.fromkeys(wanted):
+                item, known = items.get(number), books.by_tmdb.get(tmdb)
+                if (number, tmdb) in begun:
+                    numbers.append(begun[number, tmdb])
+                    continue
+                title = known["title"] if known else item["release"] if item else str(number)
+                jobs.append((self._job("bring", title, now, tmdb, number), lambda item=item, tmdb=tmdb, file=file: self._take(item, tmdb, file)))
+        self.desk.journal("bring", count=len(jobs))
+        return numbers + self._do(jobs)
+
+    def _take(self, item, tmdb, file):
+        """Of two downloads for one film, the second waits until the first has ended: only then the file that is there is
+        the one it would replace."""
+        if not item or not tmdb:
+            raise self.refused("gone")
+        with self.films[tmdb]:
+            known = self.books().by_tmdb.get(tmdb)
+            return self._bring(item, known["id"] if known else self._add(tmdb, search=False)["id"], file)
+
+    def _bring(self, item, film, file):
+        server = self.server("radarr")
+        about = server.ask(f"movie/{film}")
+        before = (about.get("movieFile") or {}).get("id")
+        if before and before != file:   # it came after the page was read, and nobody was asked about it
+            self._patch(about)
+            raise arr.Silent("another_file")
+        titles, trouble = {insights.plain(about.get(t)) for t in ("title", "originalTitle")}, None
+
+        def fits(name):
+            title, year = insights.named(name)
+            return title in titles and abs(year - (about.get("year") or 0)) <= 1 if title else None
+        command = server.bring(item, film, fits, about.get("title") or "")
+        try:
+            self._until_done(server, command)
+        except arr.Silent as error:   # what the film has now decides, not what was said about the way there
+            trouble = error
+        about = server.ask(f"movie/{film}")
+        if not about.get("hasFile") or about["movieFile"]["id"] == before:
+            raise trouble or arr.Silent("not_taken")
+        self._patch(about)
+        return self._odd(about)
+
+    @staticmethod
+    def _until_done(server, command):
+        """Asks until the end. A server that is busy with a large file may miss an answer or two."""
+        end, heard = time.monotonic() + PATIENCE, time.monotonic()
+        while True:
+            try:
+                state, heard = server.done(command), time.monotonic()
+            except arr.Silent as error:
+                if error.code == "key_refused" or time.monotonic() - heard > FAINT:
+                    raise
+                state = ""
+            if state:
+                break
+            if time.monotonic() > end:
+                raise arr.Silent("server_slow", arr.NAMES[server.name])
+            time.sleep(PAUSE)
+        if state != "completed":
+            raise arr.Silent("not_taken")
+
+    @staticmethod
+    def _odd(about):
+        """What does not fit in the file that came in, by the same measures as the check: its length and its languages."""
+        f = look.film(about)
+        spoken = insights.spoken(f["file"])
+        if f["min"] >= 40 and f["file"]["min"] and f["file"]["min"] < f["min"] * .85:
+            return "odd_short", f"{f['file']['min']} / {f['min']}"
+        if spoken and f["language"] not in spoken and f["language"] in insights.LANGUAGES:
+            return "odd_language", ", ".join(spoken)
+        return None
+
+    def _patch(self, about):
+        """One film as it is now goes into what was read, so that the pages agree before the next reading. While that
+        goes on, only the program that reads writes the file, and the film is put into it afterwards."""
+        one = look.film(about)
+        with self.lock:
+            table = {**self.books().table}
+            table["films"] = [f for f in table.get("films", ()) if f["id"] != one["id"]] + [one]
+            self.library = insights.Library(table)
+            self.turn += 1
+            if self.process:
+                self.patched[one["id"]] = one
+                return
+            try:
+                store.write_json(self.path, table)
+                self.stamp = None
+                return
+            except OSError as error:   # a full disk: the pages have it until the desk is started again
+                fault = error
+        self.trouble(f"library: {store.fault(fault)}")
+
+    # ---- another copy
+
+    def candidates(self, name, of, file) -> tuple:
+        """What the indexers have for a film, or for the episode of a file, as the server puts them in order, and a word
+        for this search. The address of each stays here: with some trackers a key of the account is part of it."""
+        server = self.server(name)
+        if name == "radarr":
+            rows, one = server.ask("release", movieId=int(of), timeout=280), self.books().all.get(of) or {}
+        else:
+            episode = next((e["id"] for e in server.ask("episode", seriesId=int(of)) if str(e.get("episodeFileId")) == str(file)), None)
+            if not episode:
+                raise self.refused("gone")
+            rows, one = server.ask("release", episodeId=episode, timeout=280), self.books().series.get(of) or {}
+        rows = [r for r in rows if not any(w in str(r.get("rejections", "")).lower() for w in WRONG_ONE)]
+        out = []
+        for r in sorted(rows, key=lambda r: r.get("releaseWeight") or 0):
+            quality = (r.get("quality") or {}).get("quality") or {}
+            said = [x["name"] for x in r.get("languages") or [] if x.get("name") and x["name"] not in ("Unknown", "Original")]
+            peers = r.get("seeders")
+            right = not said or not one.get("language") or one["language"] in said
+            out.append({"release": r.get("title") or "", "sharp": insights.sharp({"resolution": quality.get("resolution"), "quality": quality.get("name") or ""}), "quality": quality.get("name") or "", "size": r.get("size") or 0,
+                        "peers": peers, "from": r.get("indexer") or "", "languages": said, "right": right, "fits": right and (peers is None or peers >= 5), "why": str((r.get("rejections") or [""])[0])[:160],
+                        "address": (r.get("guid"), r.get("indexerId"))})
+        out.sort(key=lambda r: (not r["fits"], not r["right"]))
+        search = secrets.token_urlsafe(9)
+        with self.lock:
+            self.found[search] = {"server": name, "rows": out, "has": name == "sonarr" or "file" in one}
+            for old in list(self.found)[:-30]:
+                del self.found[old]
+        return search, [{**{k: v for k, v in r.items() if k != "address"}, "n": n} for n, r in enumerate(out[:40])]
+
+    def grab(self, search, number, agreed):
+        """Has one of them downloaded. When it has come, the server puts it in the place of the file that is there."""
+        try:
+            found = self.found[search]
+            one = found["rows"][number]
+        except (KeyError, IndexError):
+            raise self.refused("gone") from None
+        if found["has"] and not agreed:
+            raise self.refused("confirm")
+        self.server(found["server"]).ask("release", {"guid": one["address"][0], "indexerId": one["address"][1]}, timeout=120)
+        self.asked = 0
+        self.desk.journal("grab", server=found["server"])
+
+    # ---- a missing part, and a film nobody recognised
+
+    def want(self, saga, parts, now) -> list:
+        """Adds the missing parts of a series of films, with the settings Radarr has for that series, and looks for them."""
+        table = next((c for c in self.books().table.get("sagas", ()) if c["id"] == saga), None)
+        titles = {p["tmdb"]: p["title"] for p in table["parts"]} if table else {}
+        if not table or not parts or not set(parts) <= set(titles):
+            raise self.refused("gone")
+        self.desk.journal("want", count=len(parts))
+        return self._do([(self._job("want", titles[tmdb], now, tmdb), lambda tmdb=tmdb: self._want(tmdb, table)) for tmdb in parts])
+
+    def _want(self, tmdb, table):
+        server, known = self.server("radarr"), self.books().by_tmdb.get(tmdb)
+        if known:
+            server.ask("movie/editor", {"movieIds": [known["id"]], "monitored": True}, "PUT")
+            server.command("MoviesSearch", movieIds=[known["id"]])
+            self._patch(server.ask(f"movie/{known['id']}"))
+        else:
+            self._add(tmdb, table, search=True)
+
+    def _add(self, tmdb, table=None, search=False) -> dict:
+        server, table = self.server("radarr"), table or {}
+        most = Counter((c["profile"], c["root"]) for c in self.books().table.get("sagas", ()) if c.get("profile") and c.get("root")).most_common(1)
+        profile, root = table.get("profile") or (most[0][0][0] if most else None), table.get("root") or (most[0][0][1] if most else None)
+        profile, root = profile or server.ask("qualityprofile")[0]["id"], root or server.ask("rootfolder")[0]["path"]
+        about = server.ask("movie/lookup/tmdb", tmdbId=int(tmdb))
+        made = server.ask("movie", {**about, "qualityProfileId": profile, "rootFolderPath": root, "monitored": True, "minimumAvailability": "released", "addOptions": {"searchForMovie": search}})
+        self._patch(made)
+        return made
+
+    def recognise(self, number) -> list:
+        """The films a download may be, by the name of its release: what Radarr finds for its title and year."""
+        item = self.item("radarr", number)
+        title, year = insights.named(item["release"])
+        if not title:
+            return []
+        rows = self.server("radarr").ask("movie/lookup", term=f"{title} {year}")
+        near = [m for m in rows if m.get("tmdbId") and abs((m.get("year") or 0) - year) <= 1][:6]
+        out = []
+        for m in near:
+            one = self.books().by_tmdb.get(m["tmdbId"]) or {}
+            has = insights.beside(item, one["file"]) if "file" in one else {"file": 0, "has": "", "better": True}
+            out.append({"tmdb": m["tmdbId"], "title": m["title"], "year": m.get("year") or 0, "min": m.get("runtime") or 0, "same": insights.plain(m["title"]) == title, **has,
+                        "right": not one or insights.answers(item, one), "languages": insights.told(item), "language": one.get("language", "")})
+        return out
+
+
+__all__ = ["Shelf"]

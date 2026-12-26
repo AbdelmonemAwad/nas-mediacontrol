@@ -30,12 +30,12 @@ class Rules:
     typed in or read from a repository is plain text: a pattern can be made to take for ever, and it would stop
     the whole program while it does."""
 
-    def __init__(self, result: dict, patterns: bool):
+    def __init__(self, result: dict, patterns: bool, secrets=()):
         def one(text):
             return re.compile(text if patterns else re.escape(text)) if text else None
         self.started, self.finished, self.failed, self.warning = (one(result.get(k)) for k in ("started", "finished", "failed", "warning"))
         self.facts = [(f["label"], re.compile(f["find"]) if patterns else f["find"]) for f in result.get("facts", ())]
-        self.ok_codes = result.get("ok_codes", [0])
+        self.ok_codes, self.secrets = result.get("ok_codes", [0]), secrets
         self.stamp = one(result.get("stamp")) if patterns and result.get("stamp") else STAMP
 
 
@@ -86,7 +86,7 @@ class Reader:
                 found = find.search(line)
                 value = found.group(1) if found else ""
             if found and value.strip():
-                marks["facts"][label] = value.strip()[:80]
+                marks["facts"][label] = blank(value.strip(), rules.secrets)[:80]
         if found := rules.stamp.search(line):
             marks["last"] = found.group(1).replace("T", " ")
             marks["first"] = marks["first"] or marks["last"]

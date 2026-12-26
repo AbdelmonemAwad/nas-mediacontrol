@@ -49,12 +49,12 @@ def fetch(env=os.environ, workers=2, say=lambda line: None):
     and not an empty library: what was found before would be taken back, and the collections in Plex with it."""
     films, series = [], []
     if env.get("RADARR_URL"):
-        films = [_film(m) for m in _get(env, "RADARR", "movie") if m.get("hasFile")]
+        films = [_film(m) for m in get(env, "RADARR", "movie") if m.get("hasFile")]
         if not films:
             raise SystemExit("RADARR_URL answered, but with no film that has a file")
         say(f"films read: {len(films)}")
     if env.get("SONARR_URL"):
-        shows = [s for s in _get(env, "SONARR", "series") if (s.get("statistics") or {}).get("episodeFileCount")]
+        shows = [s for s in get(env, "SONARR", "series") if (s.get("statistics") or {}).get("episodeFileCount")]
         if not shows:
             raise SystemExit("SONARR_URL answered, but with no series that has a file")
         with ThreadPoolExecutor(workers) as pool:
@@ -86,7 +86,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _get(env, name, path):
+def get(env, name, path):
     request = urllib.request.Request(env[name + "_URL"].rstrip("/") + "/api/v3/" + path,
                                      headers={"X-Api-Key": _key(env, name), "Accept": "application/json"})
     try:
@@ -131,8 +131,8 @@ def _film(m):
 
 
 def _show(env, s):
-    episodes = _get(env, "SONARR", f"episode?seriesId={s['id']}")
-    files = _get(env, "SONARR", f"episodefile?seriesId={s['id']}")
+    episodes = get(env, "SONARR", f"episode?seriesId={s['id']}")
+    files = get(env, "SONARR", f"episodefile?seriesId={s['id']}")
     return {"id": s["id"], "title": s["title"], "year": s.get("year"), "tvdb": s.get("tvdbId"), "slug": s.get("titleSlug"),
             "original_language": _name(s.get("originalLanguage")), "files": [_file(f) for f in files],
             "episodes": [{"id": e["id"], "season": e["seasonNumber"], "episode": e["episodeNumber"], "title": e.get("title"),

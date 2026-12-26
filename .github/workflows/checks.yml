@@ -51,7 +51,7 @@ jobs:
           /tmp/lint/bin/python -m pyflakes library_check library_desk tests tools packaging
       - name: The page and the shell scripts
         run: |
-          node --check library_desk/static/app.js
+          for script in library_desk/static/*.js; do node --check "$script"; done
           for script in library_desk/runner.sh packaging/synology/scripts/*; do dash -n "$script" && bash -n "$script"; done
           bash -n packaging/synology/build.sh
           shellcheck --severity=warning library_desk/runner.sh packaging/synology/build.sh packaging/synology/scripts/*

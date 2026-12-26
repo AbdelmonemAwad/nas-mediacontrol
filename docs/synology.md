@@ -15,6 +15,9 @@ own, `librarydesk`, which can read none of your shared folders.
    `http://127.0.0.1:<port>`, and give the address your browser uses in the last field.
 5. Start the first check, and set its schedule.
 
+**A newer version** is installed the same way, over the one that is there. Settings, findings, history and the tools set up
+inside the desk stay.
+
 If the page does not open, the firewall of DSM may be closed for it: Control Panel, Security, Firewall. Allow port 8780
 for your home network only. The page speaks plain HTTP and is made for the network at home; do not forward the port on
 the router.
@@ -39,7 +42,21 @@ libraries:
 If you used the check from the command line before, bring in its ignore file first (on the same page). Otherwise what
 you had found right comes back into the collection.
 
-## Running Kometa and other tools from the page
+## Tools set up inside the desk
+
+*Tools*, then *Install* on one that is ready, or the address of a Python project on GitHub. It needs a connection to
+the internet, 3 GB of free space to begin with (Kometa takes up to 1 GB while it is set up and about 400 MB
+afterwards), and some patience: on a line of 250 Mbit/s Kometa took most of an hour, because GitHub sends such an
+archive slowly and one of its packages is large. What such a program may do is written in
+[addons.md](addons.md#a-project-inside-the-desk); read it before you add one that does not ship with the desk.
+
+ImageMaid looks into the folder Plex keeps its pictures in. Let the account read it: Control Panel, Shared Folder,
+`PlexMediaServer`, Edit, Permissions, **System internal user**, `librarydesk`, read only.
+
+Two Kometas at one Plex undo each other's posters. When yours runs in a container, leave it there and connect it, or stop
+it for good before you set up another one here.
+
+## Running Kometa and other tools in containers from the page
 
 A tool in a container is connected with a few lines in its own compose.yaml, which its page shows. To take it back,
 remove them. How the desk and a tool work together is in [addons.md](addons.md).
@@ -53,6 +70,7 @@ Shared Folder, Edit, Permissions, **System internal user**, `librarydesk`, read 
 |---|---|
 | Settings, findings, history | `/var/packages/LibraryDesk/var/data` |
 | Keys and the hash of the password, readable by the account only | `/var/packages/LibraryDesk/var/data/keys` |
+| Tools set up inside the desk, each with what it keeps | `/var/packages/LibraryDesk/var/data/addons/<tool>/inside` |
 | Log of the package | `/var/packages/LibraryDesk/var/desk.log` |
 
 **Forgotten password:** stop the package, delete `keys/password.json` there as an administrator, start it again.
@@ -65,4 +83,5 @@ finds its settings and what was found; an administrator can delete it once it is
 At every change the package is built on Linux, taken apart, and started with its own scripts as an ordinary account: it
 starts, checks a stand-in Radarr and Sonarr, keeps what it found over a restart, says so when its port is taken, and
 leaves no process behind.
-**Not tested yet:** the installation on DSM itself.
+By hand: version 0.2.0 was installed on DSM 7.2.1 and checked a library of several thousand films there.
+**Not tested yet:** an update of the package on DSM, and a tool set up inside the desk on DSM.

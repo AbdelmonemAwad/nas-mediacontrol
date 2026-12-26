@@ -5,6 +5,17 @@
  "home": "https://github.com/Kometa-Team/ImageMaid",
  "written_for": "1.3.0",
  "run": {"in": "container", "image": "kometateam/imagemaid"},
+ "install": {
+  "repository": "Kometa-Team/ImageMaid", "version": "v1.3.0", "commit": "fae0f502458152e63404471cde32372cf356b74b", "requirements": "requirements.txt", "keep": ["config"],
+  "try": ["{python}", "imagemaid.py", "--help"],
+  "env": {"PLEX_URL": "{plex_url}", "PLEX_TOKEN": "{plex_key}", "MODE": "report"},
+  "actions": [{"id": "report", "label": "Count", "command": ["{python}", "imagemaid.py", "--mode", "report"], "effect": "none"}],
+  "settings": [
+   {"key": "PLEX_PATH", "label": "Folder of Plex", "type": "text", "default": "/volume1/PlexMediaServer/AppData/Plex Media Server", "help": "The one with Cache, Metadata and Plug-in Support in it. The account librarydesk has to be allowed to read it."},
+   {"key": "OVERLAYS_ONLY", "label": "Only posters made by Kometa", "type": "switch", "default": true, "help": "Pictures somebody put there by hand are not counted."}
+  ],
+  "schedule": {"action": "report", "time": "09:00", "days": [6]}
+ },
  "actions": [{"id": "report", "label": "Count", "command": "python3 imagemaid.py --mode report", "effect": "none"}],
  "schedule": {"action": "report", "time": "09:00", "days": [6]},
  "limit_minutes": 240,
@@ -14,7 +25,8 @@
   "failed": "\\|[\\s=]+(?:Critical|Error) Report[\\s=]+\\|",
   "facts": [
    {"label": "Unused pictures", "find": "\\b(\\d+) Bloat Images Found"},
-   {"label": "Could be freed", "find": "Potential Recovery: ([0-9.]+ ?[A-Za-z]+)"}
+   {"label": "Could be freed", "find": "Potential Recovery: ([0-9.]+ ?[A-Za-z]+)"},
+   {"label": "Reason", "find": "\\| ((?:\\w+ )?Error: [^|]+?)\\s*\\|"}
   ]
  }
 }

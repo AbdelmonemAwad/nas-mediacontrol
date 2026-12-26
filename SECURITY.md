@@ -18,10 +18,10 @@ The newest version on `main`, and the newest release where there are releases.
 ## Worth knowing
 
 - The check holds an API key of Radarr and one of Sonarr while it runs. Such a key can do everything in
-  that server. It sends GET requests only, prints no key, and writes none; a way to make it do
+  that server. The check sends GET requests only, prints no key, and writes none; a way to make it do
   otherwise is a vulnerability.
-- **Library Desk keeps the two keys** in files only its own account can read, because it starts the check at
-  night. They are as readable as that account's files are: an administrator of the machine can read them. The
+- **Library Desk keeps the keys** of Radarr, Sonarr and, when it is given one, Plex, in files only its own account can
+  read, because it works at night. They are as readable as that account's files are: an administrator of the machine can read them. The
   page never shows a key again, and a new address needs its key again.
 - Library Desk is made for the network at home and speaks plain HTTP: who can listen there can read the password
   as it is typed. Do not open its port to the internet. The password is kept as a scrypt hash; until one is
@@ -29,12 +29,22 @@ The newest version on `main`, and the newest release where there are releases.
   addresses do not.
 - What a tool or a repository says about itself is not trusted: no text of it becomes a line in a compose file, a
   pattern or a part of the page. A way to make it one is a vulnerability.
-- It never downloads or runs the code of a tool. A tool in a container runs the commands of its own compose file;
-  the desk sends the name of one of them. A tool's token lets it report its own runs and nothing else. It stands in
+- **A project set up inside the desk runs as the desk itself** and can read what the desk keeps, the keys among it.
+  Nothing separates the two. So nothing is downloaded before somebody who is signed in asks for it, and for a project
+  that does not ship with the desk the password is asked for again. What ships is pinned to one commit; its packages come
+  from PyPI in the versions the project names, without a checksum. *Update* takes the newest release as it is.
+- The desk changes something in Radarr or Sonarr only when a button is pressed, and asks before anything that replaces a file:
+  before a download is taken in, and before another copy is chosen, which the server puts in the place of the present
+  one when it has come. A file that came after the page was read is not replaced. A way to
+  bring that about from another page, or without a session, is a vulnerability.
+- Posters come through the desk, from an address that holds a secret word only the page is told. It is another one
+  after *Sign out every device* and after a new password.
+- A tool in a container runs the commands of its own compose file; the desk sends the name of one of them. A tool's token lets it report its own runs and nothing else. It stands in
   that compose file, so whoever can read the file has it; the tool's page makes a new one.
 - The files for Kometa are given to whoever knows their address, which holds a secret word, since Kometa cannot
   sign in. They name titles.
-- The keys are sent to the addresses in `RADARR_URL` and `SONARR_URL` and to no other: a redirect is refused.
+- The desk and the check send the keys to the addresses that were entered for them and to no other: a redirect is refused.
+  A tool inside the desk does with the keys it is given what its authors wrote.
   They go over plain HTTP when the address says `http`; keep that on a network you trust.
 - The page lists titles and file names of your library. `report.json` also has the full paths of the files it
   names, and what `--save` keeps has those of the whole library. They are written where you say and sent

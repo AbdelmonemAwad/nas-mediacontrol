@@ -4,7 +4,7 @@ What this package carries besides Library Desk itself
 Library Desk and the library check are under the GNU General Public License, version 3 or later; the text is in
 LICENSE. Their source is at https://github.com/AbdelmonemAwad/plex-library-check
 
-Python @PYTHON@, unchanged but for parts that are left out (the graphical toolkit, pip, tests, headers, and the modules
+Python @PYTHON@, unchanged but for parts that are left out (the graphical toolkit, tests, headers, and the modules
 curses, readline and dbm.gnu/dbm.ndbm). Copyright (c) 2001 Python Software Foundation. All rights reserved.
 Its licence is in licences/python.txt, and the licences of the code it has taken in are in licences/python-parts.txt.
 Source: https://www.python.org/downloads/source/
@@ -22,3 +22,13 @@ That Python contains these libraries. The text of each licence is in the folder 
   Expat          MIT licence             expat.txt
   libmpdec       BSD 2-clause licence    mpdecimal.txt
   libuuid        BSD 3-clause licence    libuuid.txt
+
+pip, as it comes with that Python: one file, python/lib/python3.*/ensurepip/_bundled/pip-*.whl, unchanged. MIT licence,
+Copyright (c) 2008-present The pip developers. Its licence and those of the libraries in it are inside that file, which is
+a zip archive, in the folder pip-*.dist-info/licenses. Source: https://github.com/pypa/pip
+
+The typeface of the pages is IBM Plex Sans Arabic, unchanged: app/library_desk/static/font-*.woff2. Copyright (c) 2017 IBM
+Corp. with Reserved Font Name "Plex", SIL Open Font License 1.1, licences/ibm-plex.txt. Source: https://github.com/IBM/plex
+
+A project that is set up inside the desk is not part of this package. The desk gets it from GitHub, and its packages from
+PyPI, when that is asked for on its page; each is under the licence of its own authors.

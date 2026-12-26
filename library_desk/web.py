@@ -26,20 +26,25 @@ import urllib.request
 
 from library_check.words import Words, available
 
-from . import __version__, addons, judge, notify, store, views
+from . import __version__, addons, arr, insights, judge, notify, rooms, store, views
 from .access import host_name, known_host
 from .desk import Refused
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS = os.path.join(HERE, "i18n")
-FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"),
+FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "tools", "app")},
+         **{f"/font-{n}.woff2": (f"font-{n}.woff2", "font/woff2") for n in ("400", "500", "600", "700")},
          "/icon.svg": ("icon.svg", "image/svg+xml"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
          "/icon-512.png": ("icon-512.png", "image/png")}
-POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
+POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
           "frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
 OPEN = {("GET", "health"), ("GET", "session"), ("POST", "setup"), ("POST", "login")}
 SMALL, USUAL, LARGE = 20_000, 1_000_000, 20_000_000   # what a request may bring, before and after it said who it is
 CROWD, ONE = 150, 50   # connections at a time, of all visitors and of one: each takes a thread and an open file
+
+
+PICTURES = {"poster": "poster-250.jpg", "large": "poster-500.jpg", "wide": "fanart-360.jpg", "fan": "fanart.jpg"}
+SERVERS = ("radarr", "sonarr", "plex")
 
 
 class Answer(Exception):
@@ -56,7 +61,9 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 
 
 def test_server(server, url, key) -> dict:
-    """Whether a Radarr or Sonarr answers there with this key, by a question that reads no library."""
+    """Whether a Radarr, Sonarr or Plex answers there with this key, by a question that reads no library."""
+    if server == "plex":
+        return test_plex(url, key)
     try:
         request = urllib.request.Request(judge.web_address(url).rstrip("/") + "/api/v3/system/status", headers={"X-Api-Key": key})
         with urllib.request.build_opener(_Stay).open(request, timeout=10) as answer:
@@ -72,6 +79,23 @@ def test_server(server, url, key) -> dict:
         return {"code": "not_this_server", "detail": ""}
 
 
+def test_plex(url, key) -> dict:
+    """The same for Plex, with the names of its film libraries: which of them the desk may read is chosen on the page."""
+    def ask(path):
+        request = urllib.request.Request(judge.web_address(url).rstrip("/") + path, headers={"X-Plex-Token": key, "Accept": "application/json"})
+        with urllib.request.build_opener(_Stay).open(request, timeout=10) as answer:
+            return json.loads(answer.read(2_000_000))["MediaContainer"]
+    try:
+        version = str(ask("/identity").get("version", ""))[:20]
+        return {"code": "ok", "detail": version.split("-")[0], "films": [{"id": str(d["key"]), "name": str(d["title"])[:80]} for d in ask("/library/sections").get("Directory", ()) if d.get("type") == "movie"]}
+    except urllib.error.HTTPError as error:
+        return {"code": "key_refused" if error.code in (401, 403) else "redirects" if 300 <= error.code < 400 else "not_this_server", "detail": str(error.code)}
+    except (OSError, http.client.HTTPException):
+        return {"code": "no_answer", "detail": ""}
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return {"code": "not_this_server", "detail": ""}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     timeout = 40
@@ -82,13 +106,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass   # addresses hold the names of tools and runs; what was done is in the journal
 
-    def _send(self, status, body=b"", kind="application/json; charset=utf-8", more=()):
+    def _send(self, status, body=b"", kind="application/json; charset=utf-8", more=(), keep="no-store"):
         if not self.body_read and (self.command == "POST" or self.headers.get("Content-Length") or self.headers.get("Transfer-Encoding")):
             self._leave_body()
         body = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8") if not isinstance(body, bytes) else body
         self.send_response(status)
         for name, value in [("Content-Type", kind), ("Content-Length", str(len(body))), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"),
-                            ("Content-Security-Policy", POLICY), ("Cross-Origin-Opener-Policy", "same-origin"), ("Cache-Control", "no-store"),
+                            ("Content-Security-Policy", POLICY), ("Cross-Origin-Opener-Policy", "same-origin"), ("Cache-Control", keep),
                             *([("Connection", "close")] if self.close_connection else []), *more]:
             self.send_header(name, value)
         self.end_headers()
@@ -143,13 +167,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(answer.status, {"error": answer.code, "detail": answer.detail})
         except Refused as refused:
             self._send(409, {"error": refused.code, "detail": refused.detail})
+        except arr.Silent as silent:
+            self._send(502, {"error": silent.code, "detail": silent.detail})
         except addons.Wrong as wrong:
             self._send(400, {"error": wrong.code, "detail": str(wrong)})
         except (ConnectionError, TimeoutError):
             self.close_connection = True
         except Exception as error:   # the page gets a sentence, the log of the package the place
             self.close_connection = True
-            self.server.trouble(f"{self.command} {self.path.split('?')[0][:100]}: {type(error).__name__}: {error}")
+            self.server.trouble(f"{self.command} {self.path.split('?')[0][:100]}: {store.fault(error)}")
             self._send(500, {"error": "inside", "detail": type(error).__name__})
 
     do_GET = do_POST = _handle
@@ -163,6 +189,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 name, kind = FILES[path]
                 with open(os.path.join(HERE, "static", name), "rb") as f:
                     return self._send(200, f.read(), kind)
+            if found := re.fullmatch(r"/art/([A-Za-z0-9_-]+)/([rs])([0-9]{1,9})/([a-z]+)", path):
+                return self._picture(*found.groups())
             if path == "/app.webmanifest":
                 return self._send(200, self._manifest(), "application/manifest+json")
             if path == "/runner.sh":
@@ -210,6 +238,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {"name": say("name"), "short_name": say("name"), "lang": self.server.desk.settings["language"], "dir": say("dir"), "start_url": "./", "display": "standalone",
                 "background_color": "#eef1ef", "theme_color": "#0d5f52",
                 "icons": [{"src": f"icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)]}
+
+    def _picture(self, word, server, number, kind):
+        """A poster as Radarr or Sonarr keeps it. An <img> cannot say who asks, so its address holds a word that only the
+        page was told, and the browser keeps the picture."""
+        desk = self.server.desk
+        if kind not in PICTURES or not secrets.compare_digest(word.encode(), desk.settings["art"].encode()):
+            raise Answer(404, "no_page")
+        try:
+            data = desk.shelf.server({"r": "radarr", "s": "sonarr"}[server]).picture(number, PICTURES[kind])
+        except (arr.Silent, Refused):
+            raise Answer(404, "no_page") from None
+        self._send(200, data, "image/jpeg", keep="private, max-age=604800")
 
     # ---- the tools
 
@@ -259,8 +299,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {"ok": True}
 
     def get_session(self, given, now):
-        return {"set_up": self.server.access.set_up(), "signed_in": self.server.access.signed_in(self.headers.get("X-Desk-Session", ""), now),
+        inside = self.server.access.signed_in(self.headers.get("X-Desk-Session", ""), now)
+        return {"set_up": self.server.access.set_up(), "signed_in": inside, **({"art": self.desk.settings["art"]} if inside else {}),
                 "language": self.desk.settings["language"], "languages": {n: Words(n, WORDS)("language_name") for n in available(WORDS)}, "version": __version__}
+
+    def _let_in(self, now) -> dict:
+        return {"session": self.server.access.open(now), "art": self.desk.settings["art"]}
 
     def post_setup(self, given, now):
         if self.server.access.set_up():
@@ -273,9 +317,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with self.desk.lock:
             self.desk.settings["language"] = language
             self.desk.settings["collection_language"] = self.desk.settings["collection_language"] or language
-            self.desk.save_settings()
+            self.desk.other_art()   # it saves the settings
             self.desk.journal("password")
-        return {"session": self.server.access.open(now)}
+        return self._let_in(now)
 
     def _check(self, password, now, who):
         try:
@@ -292,10 +336,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.desk.journal("wrong_password")
             raise Answer(403, "wrong_password")
         self.desk.journal("signed_in")
-        return {"session": self.server.access.open(now)}
+        return self._let_in(now)
 
     def post_logout(self, given, now):
         self.server.access.close(self.headers.get("X-Desk-Session", ""), now, bool(given.get("everyone")))
+        if given.get("everyone"):
+            with self.desk.lock:
+                self.desk.other_art()
         return {}
 
     def post_password(self, given, now):
@@ -305,12 +352,115 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.access.choose(given.get("new"), now)
         except ValueError as error:
             raise Answer(400, str(error)) from None
-        self.desk.journal("password")
-        return {"session": self.server.access.open(now)}
+        with self.desk.lock:
+            self.desk.journal("password")
+            self.desk.other_art()
+        return self._let_in(now)
 
     def get_home(self, given, now):
         with self.desk.lock:
             return views.home(self.desk, self._language(given), now)
+
+    # ---- the library; its servers are asked outside the lock, since they take their time
+
+    def get_frame(self, given, now):
+        self.desk.shelf.refresh(now)
+        return rooms.frame(self.desk, now)
+
+    def get_today(self, given, now):
+        self.desk.shelf.refresh(now)
+        return rooms.today(self.desk, self._language(given), now)
+
+    def get_repair(self, given, now):
+        return rooms.repair(self.desk, self._language(given), now, given.get("levels", "high").split(","), given.get("aside") == "1", given.get("poor") == "1")
+
+    def get_sagas(self, given, now):
+        return rooms.sagas(self.desk, given.get("kind", "one"), now)
+
+    def get_downloads(self, given, now):
+        return rooms.downloads(self.desk, now)
+
+    def get_tonight(self, given, now):
+        minutes = int(given["minutes"]) if re.fullmatch(r"[0-9]{2,3}", given.get("minutes", "")) else 130
+        return rooms.tonight(self.desk, now, minutes, given.get("mood", "any") if given.get("mood") in insights.MOODS else "any", given.get("family") == "1", given.get("unseen") != "0")
+
+    def get_space(self, given, now):
+        return rooms.space(self.desk, now)
+
+    def get_work(self, given, now):
+        return {"work": self.desk.shelf.jobs()}
+
+    def post_clear(self, given, now):
+        self.desk.shelf.clear()
+        return {}
+
+    def post_look(self, given, now):
+        """Reads the library anew, whatever its age."""
+        self.desk.shelf.refresh(now, 0)
+        return {}
+
+    def _number(self, given, key):
+        if type(given.get(key)) is not int or given[key] < 0:
+            raise Answer(400, "not_json")
+        return given[key]
+
+    def post_candidates(self, given, now):
+        search, rows = self.desk.shelf.candidates(str(given.get("server")), self._number(given, "of"), str(given.get("file", "")))
+        return {"search": search, "rows": rows}
+
+    def post_grab(self, given, now):
+        self.desk.shelf.grab(str(given.get("search")), self._number(given, "n"), bool(given.get("confirm")))
+        return {}
+
+    def post_bring(self, given, now):
+        """Takes finished downloads for the films they are said to be. A file that is there is replaced, so it is confirmed,
+        and each row names the file that was spoken of: one that came meanwhile is left alone."""
+        rows = given.get("rows")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= rooms.LISTED or not all(isinstance(r, dict) and type(r.get("n")) is int and type(r.get("of") or r.get("tmdb")) is int for r in rows):
+            raise Answer(400, "not_json")
+        if not given.get("confirm"):
+            raise Answer(409, "confirm")
+        return {"work": self.desk.shelf.bring([(r["n"], r.get("of"), r.get("tmdb"), r["file"] if type(r.get("file")) is int else 0) for r in rows], now)}
+
+    def post_want(self, given, now):
+        parts = given.get("parts")
+        if not isinstance(parts, list) or not 1 <= len(parts) <= 40 or not all(type(p) is int for p in parts):
+            raise Answer(400, "not_json")
+        return {"work": self.desk.shelf.want(self._number(given, "saga"), parts, now)}
+
+    def post_recognise(self, given, now):
+        return {"rows": self.desk.shelf.recognise(self._number(given, "n"))}
+
+    def post_hide(self, given, now):
+        rooms.hide(self.desk, str(given.get("cause")), now)
+        return {}
+
+    def post_decide(self, given, now):
+        key = str(given.get("key", ""))
+        if given.get("what") not in ("fine", "parts", "hidden") or not 1 <= len(key) <= 200:
+            raise Answer(400, "not_json")
+        self.desk.shelf.decide(given["what"], key, given.get("title", ""), now, bool(given.get("back")))
+        return {}
+
+    # ---- projects inside the desk
+
+    def post_install(self, given, now):
+        """What ships with the desk was looked at. Anything else is somebody's program, so whoever sets it up says again who they are."""
+        name = self._name(given)
+        if not self.desk.tools[name]["shipped"] and not self._check(given.get("password", ""), now, "signed in"):
+            raise Answer(403, "wrong_password")
+        with self.desk.lock:
+            return {"run": self.desk.install(name, bool(given.get("newest")), now)["id"]}
+
+    def post_give_back(self, given, now):
+        with self.desk.lock:
+            self.desk.give_back(self._name(given))
+        return {}
+
+    def post_uninstall(self, given, now):
+        with self.desk.lock:
+            self.desk.uninstall(self._name(given), bool(given.get("everything")))
+        return {}
 
     def get_tool(self, given, now):
         with self.desk.lock:
@@ -318,8 +468,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def get_output(self, given, now):
         with self.desk.lock:
-            known = [self.desk.key("radarr"), self.desk.key("sonarr"), self.desk.settings["out"]]
-            return views.output(self.desk, self._name(given), known)
+            name = self._name(given)
+            return views.output(self.desk, name, self.desk.hidden(name))
 
     def post_run(self, given, now):
         with self.desk.lock:
@@ -407,15 +557,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def post_settings(self, given, now):
         desk = self.desk
         with desk.lock:
-            for server in ("radarr", "sonarr"):
+            for server in SERVERS:
                 if isinstance(part := given.get(server), dict):
                     try:
-                        desk.set_server(server, str(part.get("url", "")).strip(), str(part.get("key", "")).strip(), str(part.get("page", "")).strip())
+                        desk.set_server(server, str(part.get("url", "")).strip(), str(part.get("key", "")).strip(), str(part.get("page", "")).strip(), part.get("films") if isinstance(part.get("films"), list) else None)
                     except ValueError:
                         raise Answer(400, "address") from None
             for key in ("language", "collection_language"):
                 if given.get(key) in available(WORDS):
                     desk.settings[key] = given[key]
+            if type(given.get("limit")) is int and 50 <= given["limit"] <= 99:
+                desk.settings["limit"] = given["limit"]
             if isinstance(given.get("names"), list):
                 names = [str(n).strip().lower() for n in given["names"][:20] if str(n).strip()]
                 if any(host_name(n) != n for n in names):
@@ -437,7 +589,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def post_test(self, given, now):
         """The kept key goes only to the address it was kept for."""
         server, url, key = given.get("server"), str(given.get("url", "")).strip().rstrip("/"), str(given.get("key", "")).strip()
-        if server not in ("radarr", "sonarr"):
+        if server not in SERVERS:
             raise Answer(400, "not_json")
         if not key:
             if self.desk.settings["servers"].get(server, {}).get("url") != url:
@@ -461,6 +613,7 @@ class Server(http.server.ThreadingHTTPServer):
     def __init__(self, address, desk, access, say=print):
         self.desk, self.access, self.say = desk, access, say
         self.counting, self.guests, self.hour, self.told = threading.Lock(), {}, 0, set()
+        desk.shelf.trouble = self.trouble
         super().__init__(address, Handler)
 
     def process_request(self, request, client_address):
@@ -499,7 +652,10 @@ class Server(http.server.ThreadingHTTPServer):
             if words in self.told or len(self.told) >= 50:
                 return
             self.told.add(words)
-        self.say(words)
+        try:
+            self.say(words)
+        except OSError:
+            pass   # the disk of the log is full: what goes on here has to go on all the same
 
     def handle_error(self, request, client_address):
         pass   # a visitor who went away in the middle
@@ -515,7 +671,7 @@ def beat(desk, stop, say):
         try:
             desk.tick(time.time())
         except Exception as error:   # the next second may be better
-            say(f"{type(error).__name__}: {error}")
+            say(store.fault(error))
 
 
 __all__ = ["Server", "beat", "store", "test_server"]

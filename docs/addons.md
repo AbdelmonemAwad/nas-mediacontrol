@@ -1,23 +1,72 @@
 # Describing a tool: addon.json
 
-Library Desk runs, watches or links other tools. What it needs to know about one stands in a short file, `addon.json`.
+Library Desk sets up, runs, watches or links other tools. What it needs to know about one stands in a short file, `addon.json`.
 Put it into the repository of the tool, and the repository's address is enough to add it. For a tool of somebody else,
 fill in the same things on the page *Add a tool*; the page then shows the file, for its author.
 
 A repository cannot be run by its address alone. Nothing in it says for certain which command does the work, what that
-command changes, and how it says that it failed; and running unknown code from the internet on the machine that holds
-your library is not something a page should do because somebody pasted a link. So the desk never downloads or runs
-code. The tool has its own container, which you make, and the desk tells it when to start.
+command changes, and how it says that it failed. For a Python project the page proposes what it could read from the
+files; a person corrects it, and nothing is downloaded before somebody presses *Install*.
 
-## Three ways to join
+## Four ways to join
 
 | | What it needs | What you get |
 |---|---|---|
+| **Set up inside the desk** (`"run": {"in": "desk"}` and `install`) | a Python project on GitHub | the same as below, without a container; updates and the way back |
 | **Run from here** (`"run": {"in": "container", ...}`) | its own container, and a few lines in its compose.yaml | start, stop, schedule, output, history, findings |
 | **Watched** (`"watch": {...}` and no `run`) | a log file the account `librarydesk` may read | when it ran, how it ended, its output |
 | **Link** (`"page"` alone) | the address of its page | whether it is up, and the way to it |
 
-## An example
+## A project inside the desk
+
+```json
+{
+  "name": "Sweeper",
+  "about": "Finds folders with nothing in them.",
+  "changes": "It only counts.",
+  "home": "https://github.com/someone/sweeper",
+  "run": {"in": "desk"},
+  "install": {
+    "repository": "someone/sweeper", "requirements": "requirements.txt", "keep": ["config"],
+    "env": {"PLEX_URL": "{plex_url}", "PLEX_TOKEN": "{plex_key}", "SWEEPER_DATA": "{data}"}
+  },
+  "actions": [{"id": "look", "label": "Look", "command": "python sweep.py --dry-run", "effect": "none"}],
+  "settings": [{"key": "SWEEPER_TOKEN", "label": "Its own key", "type": "secret"}],
+  "result": {"finished": "folders looked at"}
+}
+```
+
+> [!WARNING]
+> **What is set up here runs as the desk itself.** On the NAS that is the account `librarydesk`, and there is no wall
+> between the two: such a program can read everything the desk keeps, the keys of Radarr, Sonarr and Plex among it, and
+> everything that account may read. It is handed only the values its description names, but that is order, not
+> protection. Set up what you trust. For the rest use a container.
+
+*Install* gets the archive of the project from GitHub and its packages from PyPI, puts both into a folder of their own
+and starts the tool once in a way that only makes it speak, when its description says how. Only then does it count as
+installed. *Update* sets up the newest release beside the present one, which stays as the way back until the next
+update. *Uninstall* removes both and keeps the tool's settings, its schedule and its own data for the next time; a tick
+in the question deletes those as well, with its keys. For a project that does not ship with the desk, the password is asked for again before anything is downloaded.
+
+| Key of `install` | Meaning |
+|---|---|
+| `repository` | `owner/name` on GitHub. |
+| `commit`, `version` | The full number of a commit, and the name shown for it. Without `commit` the newest release is taken, or the newest commit when there are no releases. |
+| `requirements` | The place of its requirements file, if it has one. Other lists it names with `-r` or `-c` are read too. |
+| `keep` | Folders in the project that the tool writes into. They outlive its updates. |
+| `env` | Environment variables for each run. `{radarr_url}`, `{radarr_key}`, the same for `sonarr` and `plex`, and `{data}`, a folder of its own, are filled in. |
+
+`command` begins with `python`. A setting may be a `secret` here: it is kept with the keys of the desk and shown nowhere.
+
+What cannot be set up: a project that is not Python, one that needs other programs beside it (`ffmpeg`, `git`), and one
+with a package that has to be compiled, since there is no compiler on a NAS. Packages come as they are ready made for
+the Python of the desk; when a new version of the desk brings another Python, the page asks to install the tool again.
+
+*Kometa* and *ImageMaid* are described already, each at the release it was tried with. For Kometa the page writes the
+configuration itself: badges for the rating, the genres and the resolution, and the collection with the findings of the
+check. With a `config.yml` of your own, leave Kometa in its container and connect that.
+
+## A tool in a container
 
 ```json
 {
@@ -42,10 +91,10 @@ code. The tool has its own container, which you make, and the desk tells it when
 | `changes` | What it changes, in one sentence. It is shown before a start; needed for a tool that is run from here. |
 | `home`, `page` | The project's address; the address of the tool's own page. |
 | `actions` | Up to 12. `id`: small letters, digits, `_`. `command`: split at its spaces and started without a shell, so quotes, pipes and `$` are refused; put those into a script in the tool's folder. `effect`: `none`, `changes` or `deletes`. |
-| `settings` | Environment variables the page may set for a run. `type`: `text`, `number`, `choice` (with `choices`) or `switch`. A `default` (`true` or `false` for a switch) is what the page shows and what a run is given until something else is saved; without one, or when the field is emptied, the variable is not set and the tool uses its own. A name with KEY, TOKEN, PASS or SECRET in it is refused: secrets stay in the tool's own container. |
+| `settings` | Environment variables the page may set for a run. `type`: `text`, `number`, `choice` (with `choices`) or `switch`, and `secret` for a tool inside the desk. A `default` (`true` or `false` for a switch) is what the page shows and what a run is given until something else is saved; without one, or when the field is emptied, the variable is not set and the tool uses its own. For a container, a name with KEY, TOKEN, PASS or SECRET in it is refused: secrets stay in it. |
 | `schedule` | What is suggested: `action`, `time`, `days` (0 is Monday). Nothing starts by itself until it is switched on. |
 | `alone` | `false` when it may run beside another tool. Otherwise it waits: two tools that change posters in Plex at once undo each other. |
-| `limit_minutes` | After this long the page says that it takes longer than usual. |
+| `limit_minutes` | After this long the page says that it takes longer than usual. A tool inside the desk is ended after three times as long, and not before a day has passed, since one that hangs would keep the others waiting. A container is never stopped for its time. |
 | `stop_warning` | One line shown before it is stopped. |
 | `watch` | `file`: where its log is, inside its own folder. `quiet_minutes`: after so long without a new line a run is over; 60 when `finished` is given in `result`, otherwise 10. |
 | `result` | See below. |
