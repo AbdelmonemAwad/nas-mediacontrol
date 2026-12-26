@@ -4,6 +4,10 @@ Finds the films and episodes in your library that are incomplete or have only a 
 episode files that are another episode. It lists them on a page and, through Kometa, in a collection inside
 Plex.
 
+Two programs are here: the **library check**, for the command line, and **Library Desk**, a page that runs the
+check every night, keeps what you decided about each finding, and starts and watches the other tools around
+Plex. Library Desk is also a package for Synology.
+
 <p>
   <a href="https://github.com/AbdelmonemAwad/plex-library-check/actions/workflows/checks.yml"><img alt="checks on main" src="https://img.shields.io/github/actions/workflow/status/AbdelmonemAwad/plex-library-check/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
   <a href="LICENSE"><img alt="licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg?style=flat-square"></a>
@@ -42,11 +46,33 @@ the sound of files with an unnamed track or with a language the program does not
 
 ## What it does not do
 
-- It changes nothing: no file, and nothing in Radarr, Sonarr or Plex. It downloads and deletes nothing.
+- The check changes nothing: no file, and nothing in Radarr, Sonarr or Plex. It downloads and deletes nothing.
+  Other tools you connect to Library Desk do what they do; it says so before it starts one.
 - It does not watch the video. A wrong film of the right length, in the right language, passes.
 - A film whose listed length is wrong is named although the file is right; see [Leaving files out](#leaving-files-out).
 
-## Use
+## Library Desk
+
+One page, in English or Arabic, for a phone or a desktop:
+
+- **The check**, by hand or on a schedule, and its findings with a search. *It is right* leaves a file out until it
+  changes, *Not now* for 30 days. What was not there last time is marked as new.
+- **Other tools.** Kometa and ImageMaid are described already. Any other joins with a short description, which the
+  page can start from its address on GitHub: [docs/addons.md](docs/addons.md). Tools that change something run one
+  after another.
+- **What went wrong.** A tool that says it failed and still ends with code 0 is shown as failed. A run that missed its
+  time, never finished or went silent is named. If you like, one message in the morning, with counts and no titles.
+- **A disk that is missing** makes a library look small and clean: when the number of films or episodes falls by more
+  than a fifth, the new findings wait until you say that it is right.
+
+Plex has no place for pages of other programs, so it is a page of its own. On a Synology NAS it is a package:
+[docs/synology.md](docs/synology.md). Anywhere else with Python 3.10 or newer:
+
+```sh
+python3 -m library_desk --data /path/to/a/private/folder     # then http://localhost:8780
+```
+
+## The check from the command line
 
 Python 3.10 or newer, with nothing to install. On Linux or macOS:
 
@@ -105,8 +131,13 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
   37 were put at *replace* and 6 at *look at*. Of the 26 that were right - mostly another cut, or a wrong
   listed length - 7 were put at *replace* for their length and 19 at *look at*. So look at a file before you
   replace it, and leave out what is right.
-- **Not tested yet:** a run against the servers themselves over a network, and the collections in a running
-  Kometa.
+- Library Desk: its schedules with a clock moved by hand, its requests, the script that joins a tool with dash, bash and
+  BusyBox, and the finished Synology package, at every change. By hand: the pages in a current browser, in both
+  languages and at the width of a phone, with the findings of the library named above; and the images of Kometa and
+  ImageMaid with an empty configuration.
+- The two collection files, read by Kometa 2.5.5 from a folder, made their collections in a real Plex.
+- **Not tested yet:** the package on DSM itself, the collection files read by Kometa from their address, and a whole run
+  of Kometa started from the page.
 
 ## Licence
 

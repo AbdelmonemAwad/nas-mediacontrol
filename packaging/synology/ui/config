@@ -1,0 +1,16 @@
+{
+  ".url": {
+    "SYNO.SDS._ThirdParty.App.LibraryDesk": {
+      "type": "url",
+      "title": "Library Desk",
+      "desc": "The library check and the tools around Plex",
+      "icon": "images/library_desk_{0}.png",
+      "protocol": "http",
+      "port": "8780",
+      "url": "/",
+      "allUsers": false,
+      "allowMultiInstance": false,
+      "grantPrivilege": "local"
+    }
+  }
+}

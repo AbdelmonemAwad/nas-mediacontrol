@@ -1,0 +1,3 @@
+#!/bin/sh
+# Nothing to do here: DSM keeps the data in var/ over an upgrade, and start makes what is missing.
+exit 0

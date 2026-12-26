@@ -1,0 +1,20 @@
+{
+ "name": "ImageMaid",
+ "about": "Counts the poster pictures Plex keeps and no longer uses.",
+ "changes": "It counts only: nothing is moved or deleted.",
+ "home": "https://github.com/Kometa-Team/ImageMaid",
+ "written_for": "1.3.0",
+ "run": {"in": "container", "image": "kometateam/imagemaid"},
+ "actions": [{"id": "report", "label": "Count", "command": "python3 imagemaid.py --mode report", "effect": "none"}],
+ "schedule": {"action": "report", "time": "09:00", "days": [6]},
+ "limit_minutes": 240,
+ "result": {
+  "ok_codes": [0],
+  "finished": "\\|[\\s=]+ImageMaid Summary[\\s=]+\\|",
+  "failed": "\\|[\\s=]+(?:Critical|Error) Report[\\s=]+\\|",
+  "facts": [
+   {"label": "Unused pictures", "find": "\\b(\\d+) Bloat Images Found"},
+   {"label": "Could be freed", "find": "Potential Recovery: ([0-9.]+ ?[A-Za-z]+)"}
+  ]
+ }
+}

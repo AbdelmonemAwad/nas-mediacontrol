@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+name: package
+
+# Builds the Synology package, takes it apart and starts it as DSM would. The file is kept with the run for whoever
+# wants to try it; a release is made by hand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synology:
+    name: synology
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: packaging/synology/build.sh
+      - run: packaging/synology/check.py dist/*.spk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LibraryDesk-synology-x86_64
+          path: dist/
+          if-no-files-found: error

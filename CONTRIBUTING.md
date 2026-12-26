@@ -1,17 +1,21 @@
 # Working on this
 
-A check of a film and series library kept by Radarr and Sonarr, whose result can be shown inside Plex.
+A check of a film and series library kept by Radarr and Sonarr, whose result can be shown inside Plex, and a page
+that runs it and other tools.
 
 ## House rules
 
 - **Pull requests, never a direct push to `main`**, and the checks green before a merge.
-- **English** in code and documentation. The words of the page and the collections are in
-  `library_check/i18n/`, one file for each language; Arabic belongs there only. If you do not write Arabic, leave it out: the English is shown
+- **English** in code and documentation. The words of the pages and the collections are in
+  `library_check/i18n/` and `library_desk/i18n/`, one file for each language, those of a tool in its
+  `addon.ar.json`; Arabic belongs there only. If you do not write Arabic, leave it out: the English is shown
   until it follows.
 - **Claim only what has been run.** A page says what was tested and with what, and says plainly what was
   not. "Should work" is not a state this project records.
 - **Withdraw a wrong claim in the change that disproves it.**
-- **It only reads.** The program changes nothing in Radarr, Sonarr, Plex or the library.
+- **The check only reads.** It changes nothing in Radarr, Sonarr, Plex or the library.
+- **The desk sends names, not commands.** What a tool's container runs stands in its own compose file.
+- **A page is built from elements, never from markup in a text.** Titles and file names come from anywhere.
 - **The standard library only.** It runs where Python is, with nothing to install.
 - **A new check comes with a test of a file it must name and of a good file it must leave alone.**
 
@@ -20,6 +24,7 @@ Before a pull request:
 ```sh
 python3 -m unittest discover -s tests -t .
 python3 tools/check.py          # --write puts the licence and copyright lines into a new file
+packaging/synology/build.sh && packaging/synology/check.py dist/*.spk     # on Linux, when the package changed
 ```
 
 ## Copyright, and what a contribution agrees to
