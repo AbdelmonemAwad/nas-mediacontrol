@@ -1,0 +1,6 @@
+{
+ "Library check": "فحص المكتبة",
+ "Finds films and episodes that are incomplete, are another episode, or have only a dub.": "يجد الأفلام والحلقات الناقصة، والحلقات التي هي في الحقيقة حلقة أخرى، وما ليس فيه إلا الدبلجة.",
+ "It reads Radarr and Sonarr and changes nothing in them.": "يقرأ من Radarr وSonarr ولا يغيّر فيهما شيئًا.",
+ "Check now": "افحص الآن"
+}

@@ -14,7 +14,8 @@
 
   * a source file opens with the licence and copyright lines, as at the top of this one;
   * no address but those kept for examples, no hardware address, no key or token;
-  * Arabic only in the translation files, so that the code can be read, and changed, by everyone.
+  * Arabic only in the translation files, so that the code can be read, and changed, by everyone;
+  * a page builds no markup out of text, since the text comes from file names and from other programs.
 """
 import ipaddress
 import pathlib
@@ -23,7 +24,8 @@ import subprocess
 import sys
 
 SOURCE = {".py", ".yml", ".yaml", ".sh"}
-TRANSLATIONS = "library_check/i18n/"
+PAGES = {".js", ".css"}   # the same lines in a comment of their own kind
+TRANSLATIONS = re.compile(r"/i18n/|/addon\.ar\.json$")
 EXAMPLES = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "127.0.0.0/8", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "192.168.1.0/24", "10.0.0.0/24")]
 ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 SECRETS = {
@@ -32,6 +34,7 @@ SECRETS = {
     "a token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
     "a key as Radarr and Sonarr make them": re.compile(r"\b[0-9a-f]{32}\b", re.I),
 }
+MARKUP = re.compile(r"\b(innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|document\.write|DOMParser|srcdoc|eval|new Function|setHTMLUnsafe)\b")
 ARABIC = ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFE))
 
 
@@ -43,6 +46,10 @@ def files():
 def lines_at_the_top():
     lines = pathlib.Path(__file__).read_text(encoding="utf-8").split("\n")
     return "\n".join(lines[1:lines.index("#", 5) + 1]) + "\n"
+
+
+def in_a_comment(lines):
+    return "/*\n" + "\n".join(" *" + line[1:] for line in lines.splitlines()[:-1]) + "\n */\n"
 
 
 def private(line):
@@ -66,13 +73,16 @@ def main(argv):
         name = path.as_posix()
         for number, line in enumerate(text.splitlines(), 1):
             wrong += [f"{name}:{number}: {what}" for what in private(line)]
-            if not name.startswith(TRANSLATIONS) and any(low <= ord(c) <= high for c in line for low, high in ARABIC):
+            if not TRANSLATIONS.search(name) and any(low <= ord(c) <= high for c in line for low, high in ARABIC):
                 wrong.append(f"{name}:{number}: Arabic outside the translation files")
-        if path.suffix in SOURCE:
+        if path.suffix in PAGES:
+            wrong += [f"{name}:{number}: markup made from text" for number, line in enumerate(text.splitlines(), 1) if MARKUP.search(line)]
+        if path.suffix in SOURCE | PAGES:
+            lead = top if path.suffix in SOURCE else in_a_comment(top)
             first, body = text.split("\n", 1) if text.startswith("#!") else ("", text)
-            if not body.startswith(top):
+            if not body.startswith(lead):
                 if "--write" in argv:
-                    path.write_text((first + "\n" if first else "") + top + body, encoding="utf-8", newline="\n")
+                    path.write_text((first + "\n" if first else "") + lead + body, encoding="utf-8", newline="\n")
                     print(f"{name}: the lines are in")
                 else:
                     wrong.append(f"{name}: no licence and copyright lines at the top")

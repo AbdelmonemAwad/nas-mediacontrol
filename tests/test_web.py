@@ -1,0 +1,345 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+"""The web side as a browser and as a tool would use it, and that no word is missing from the pages."""
+import contextlib
+import http.client
+import json
+import os
+import re
+import socket
+import tempfile
+import threading
+import time
+import unittest
+
+from library_check.words import Words, available
+from library_desk import access, store, web
+from library_desk.desk import Desk
+from tests import standin
+from tests.test_desk import TOOL, result
+
+HERE = os.path.dirname(os.path.abspath(web.__file__))
+
+
+def text_of(*path):
+    with open(os.path.join(*path), encoding="utf-8") as f:
+        return f.read()
+
+
+class Site(unittest.TestCase):
+    def setUp(self):
+        place = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(place.cleanup)
+        self.said = []
+        self.desk = Desk(place.name)
+        self.server = web.Server(("127.0.0.1", 0), self.desk, access.Access(place.name), self.said.append)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.session = ""
+
+    def ask(self, method, path, body=None, raw=None, **headers):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=20)
+        self.addCleanup(connection.close)
+        headers = {"X-Desk-Session": self.session, **({"Content-Type": "application/json"} if body is not None else {}), **{k.replace("_", "-"): v for k, v in headers.items()}}
+        connection.request(method, path, json.dumps(body) if body is not None else raw, headers)
+        answer = connection.getresponse()
+        data = answer.read()
+        self.headers = answer.headers
+        return answer.status, json.loads(data) if answer.headers["Content-Type"].startswith("application/json") else data.decode("utf-8", "replace")
+
+    def sign_in(self):
+        status, answer = self.ask("POST", "/api/setup", {"password": "correct horse", "language": "ar"})
+        self.assertEqual(status, 200)
+        self.session = answer["session"]
+
+
+class SignIn(Site):
+    def test_nothing_without_a_session(self):
+        names = [n for n in dir(web.Handler) if re.match(r"(get|post)_", n)]
+        self.assertGreater(len(names), 20)
+        for name in names:
+            method, path = name.split("_", 1)
+            path = path.replace("_", "-")
+            if (method.upper(), path) not in web.OPEN:
+                self.assertEqual(self.ask(method.upper(), f"/api/{path}", {} if method == "post" else None)[0], 401, name)
+
+    def test_the_first_visitor_chooses_the_password_and_nobody_after(self):
+        self.assertEqual(self.ask("POST", "/api/setup", {"password": "short"})[1]["error"], "password_short")
+        self.sign_in()
+        self.assertEqual(self.ask("GET", "/api/home")[0], 200)
+        self.assertEqual(self.ask("POST", "/api/setup", {"password": "another word"})[1]["error"], "set_up_already")
+        with open(os.path.join(self.desk.data, "keys", "password.json"), "w") as f:
+            f.write("{")
+        self.assertEqual(self.ask("POST", "/api/setup", {"password": "another word"})[1]["error"], "set_up_already")
+        self.assertEqual(self.ask("POST", "/api/login", {"password": "correct horse"})[1]["error"], "password_damaged")
+
+    def test_wrong_passwords_slow_down(self):
+        self.sign_in()
+        for _ in range(3):
+            self.assertEqual(self.ask("POST", "/api/login", {"password": "wrong word"})[1]["error"], "wrong_password")
+        self.assertEqual(self.ask("POST", "/api/login", {"password": "correct horse"})[0], 429)
+        self.assertEqual(self.ask("GET", "/api/home")[0], 200, "who is signed in is not held up")
+        self.assertEqual(self.ask("POST", "/api/password", {"old": "correct horse", "new": "battery staple"})[0], 200)
+
+    def test_a_stranger_who_guesses_does_not_keep_the_owner_out(self):
+        self.sign_in()
+        way, now = self.server.access, time.time()
+        for _ in range(12):
+            try:
+                way.right("wrong word", now, "192.168.1.66")
+            except PermissionError as wait:
+                now += int(str(wait))
+        self.assertFalse(way.right("wrong word", now + 300, "192.168.1.66"))
+        now += 300
+        with self.assertRaises(PermissionError):
+            way.right("correct horse", now, "192.168.1.66")
+        self.assertTrue(way.right("correct horse", now, "192.168.1.20"))
+        self.assertTrue(way.right("correct horse", now + 3700, "192.168.1.66"), "after an hour it starts anew")
+
+    def test_a_new_password_ends_the_other_sessions(self):
+        self.sign_in()
+        old = self.session
+        self.session = self.ask("POST", "/api/password", {"old": "correct horse", "new": "battery staple"})[1]["session"]
+        self.assertEqual(self.ask("GET", "/api/home")[0], 200)
+        self.assertEqual(self.ask("GET", "/api/home", X_Desk_Session=old)[0], 401)
+        self.ask("POST", "/api/logout", {})
+        self.assertEqual(self.ask("GET", "/api/home")[0], 401)
+
+    def test_nothing_that_was_typed_is_kept_as_it_is(self):
+        self.sign_in()
+        keys = os.path.join(self.desk.data, "keys")
+        kept = "".join(text_of(keys, n) for n in os.listdir(keys))
+        self.assertNotIn("correct horse", kept)
+        self.assertNotIn(self.session, kept)
+
+
+class Doors(Site):
+    def test_only_names_of_the_home_network(self):
+        for host, known in (("192.168.1.10:8780", True), ("[::1]:8780", True), ("nas", True), ("nas.local:8780", True), ("nas.example.com", False), ("192.168.1.10.example.com", False), ("", False), ("a b", False)):
+            self.assertEqual(self.ask("GET", "/api/health", Host=host)[0], 200 if known else 421, host)
+        self.desk.settings["names"] = ["nas.example.com"]
+        self.assertEqual(self.ask("GET", "/api/health", Host="nas.example.com:8780")[0], 200)
+
+    def test_another_site_cannot_ask(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/seen", {}, Origin="http://example.com")[1]["error"], "other_site")
+        self.assertEqual(self.ask("POST", "/api/seen", raw="{}", Content_Type="text/plain")[1]["error"], "not_json")
+        self.assertEqual(self.ask("POST", "/api/seen", {}, Origin=f"http://127.0.0.1:{self.server.server_port}")[0], 200)
+
+    def test_what_is_not_there(self):
+        self.sign_in()
+        for path in ("/../store.py", "/static/app.js", "/api/words/../en", "/api/words/xx", "/api/__class__", "/out/x/library-check/library_check_films.yml", "/runner/library-check/hello"):
+            self.assertIn(self.ask("GET", path)[0], (404, 405), path)
+        self.assertEqual(self.ask("GET", "/api/tool?id=none")[1]["error"], "no_tool")
+
+    def test_pages_come_with_their_rules(self):
+        for path in web.FILES:
+            self.assertEqual(self.ask("GET", path)[0], 200, path)
+            self.assertIn("script-src 'self'", self.headers["Content-Security-Policy"])
+            self.assertEqual(self.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(self.ask("GET", "/app.webmanifest")[0], 200)
+        self.assertEqual(re.findall(r"<style|\sstyle=|\son\w+=|<script>", text_of(HERE, "static", "index.html")), [])
+
+
+class Strangers(Site):
+    """What somebody on the network without the password can do to the desk."""
+
+    def raw(self, head, body=b""):
+        s = socket.create_connection(("127.0.0.1", self.server.server_port), timeout=20)
+        self.addCleanup(s.close)
+        s.sendall(head.encode("latin-1") + b"\r\nHost: 127.0.0.1\r\n\r\n" + body)
+        return s
+
+    def test_who_it_is_comes_before_what_it_brings(self):
+        begun = time.monotonic()
+        for path in ("/runner/x/result", "/api/import"):
+            answer = self.raw(f"POST {path} HTTP/1.1\r\nContent-Length: 19000000").recv(1000)
+            self.assertIn(answer.split()[1], (b"401", b"403"))
+        self.assertLess(time.monotonic() - begun, 10)
+        self.assertEqual(self.ask("POST", "/api/login", {"password": "x" * 30_000})[0], 413)
+        self.assertEqual(self.ask("POST", "/api/import", {"table": "x" * 900_000}), (401, {"error": "sign_in", "detail": ""}))
+        self.desk.add("sweeper", TOOL)
+        self.assertEqual(self.ask("POST", "/runner/sweeper/result?run=x", raw=b"x" * 21_000_000, X_Desk_Tool=self.desk.token("sweeper"))[0], 413)
+
+    def test_a_visitor_no_thread_was_to_be_had_for_is_not_counted(self):
+        start, self.server.handle_error = threading.Thread.start, lambda *a: None
+
+        def none(thread):
+            raise RuntimeError("can't start new thread")
+        self.addCleanup(setattr, threading.Thread, "start", start)
+        threading.Thread.start = none
+        for _ in range(web.ONE + 5):
+            with self.raw("GET /api/health HTTP/1.1") as s, contextlib.suppress(ConnectionError):
+                s.recv(100)
+        threading.Thread.start = start
+        self.assertEqual((dict(self.server.guests), self.ask("GET", "/api/health")[0]), ({}, 200))
+
+    def test_a_file_of_sessions_that_cannot_be_opened(self):
+        self.sign_in()
+        read, path = store.read, os.path.join("keys", "sessions.json")
+        self.addCleanup(setattr, store, "read", read)
+        store.read = lambda p, *a, **b: (_ for _ in ()).throw(PermissionError(13, "Permission denied")) if p.endswith(path) else read(p, *a, **b)
+        self.assertEqual((self.ask("GET", "/api/home")[0], self.ask("GET", "/api/session")[1]["signed_in"]), (401, False))
+        self.assertEqual(self.ask("POST", "/api/login", {"password": "correct horse"})[0], 200)
+
+    def test_slow_visitors_do_not_shut_the_door(self):
+        self.sign_in()
+        slow = [self.raw("POST /api/login HTTP/1.1\r\nContent-Length: 1000", b"{") for _ in range(web.ONE - 5)]
+        self.assertEqual(self.ask("GET", "/api/home")[0], 200)
+        more = [self.raw("POST /api/login HTTP/1.1\r\nContent-Length: 1000", b"{") for _ in range(10)]
+        self.assertEqual(more[-1].recv(100), b"", "one visitor has only so many connections")
+        for s in slow + more:
+            s.close()
+        for _ in range(100):
+            if len(self.server.guests) == 0 or sum(self.server.guests.values()) < 5:
+                break
+            time.sleep(0.05)
+        self.assertEqual(self.ask("GET", "/api/home")[0], 200)
+
+    def test_a_body_has_one_time_for_all_of_it(self):
+        handler = web.Handler.__new__(web.Handler)
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        handler.headers, handler.connection, handler.rfile, handler.body_read = {"Content-Length": "100"}, ours, ours.makefile("rb"), False
+        self.addCleanup(handler.rfile.close)
+        stop = threading.Event()
+
+        def drip():
+            while not stop.wait(0.05):
+                theirs.send(b"x")
+        threading.Thread(target=drip, daemon=True).start()
+        with self.assertRaises(TimeoutError):
+            handler._body(1000, 0.5)
+        stop.set()
+
+    def test_the_log_does_not_grow_with_every_request(self):
+        for _ in range(20):
+            self.assertEqual(self.raw("POST /runner/" + "a" * 5000 + "/hello HTTP/1.1\r\nContent-Length: \xb2").recv(1000).split()[1], b"403")
+            self.assertEqual(self.raw("POST /api/login HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: \xb2").recv(1000).split()[1], b"411")
+        self.assertEqual(self.said, [])
+        for n in range(200):
+            self.server.trouble("the same")
+            self.server.trouble(f"another {n} " + "x" * 5000)
+        self.assertEqual((len(self.said), max(map(len, self.said))), (50, 400))
+
+    def test_what_nobody_can_read_is_not_sent(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/add", raw=b'{"id": "x", "description": {"name": "\\ud800"}}', Content_Type="application/json")[0], 400)
+        self.assertEqual(self.ask("POST", "/api/seen", raw=b"[" * 5000, Content_Type="application/json")[0], 400)
+
+
+class Work(Site):
+    def test_from_the_servers_to_the_findings(self):
+        server, url = standin.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/test", {"server": "radarr", "url": url, "key": standin.KEY})[1], {"code": "ok", "detail": "6.0.0"})
+        for given, code in (({"url": url, "key": "wrong"}, "key_refused"), ({"url": url + "moved", "key": standin.KEY}, "redirects"), ({"url": "http://127.0.0.1:1", "key": "x"}, "no_answer"), ({"url": "file:///etc/passwd", "key": "x"}, "not_this_server")):
+            self.assertEqual(self.ask("POST", "/api/test", {"server": "radarr", **given})[1]["code"], code)
+        self.assertEqual(self.ask("POST", "/api/test", {"server": "radarr", "url": url})[1]["error"], "key_needed")
+        status, kept = self.ask("POST", "/api/settings", {name: {"url": url, "key": standin.KEY} for name in ("radarr", "sonarr")})
+        self.assertEqual((status, kept["servers"]["radarr"]["key_set"]), (200, True))
+        self.assertNotIn(standin.KEY, json.dumps(kept))
+        self.ask("POST", "/api/run", {"id": "library-check", "action": "check"})
+        for _ in range(100):
+            self.desk.tick(time.time())
+            card = self.ask("GET", "/api/home")[1]["tools"][0]
+            if card["state"] not in ("waiting", "starting", "running"):
+                break
+            time.sleep(0.1)
+        self.assertEqual((card["state"], card["open"], card["new"]), ("finished", 2, 0))
+        found = self.ask("GET", "/api/findings?levels=high&l=ar")[1]
+        self.assertEqual([r["title"] for r in found["rows"]], ["Two <Discs>", "A Show"])
+        self.assertEqual(found["rows"][0]["link"], url + "movie/11")
+        row = found["rows"][0]
+        self.assertEqual(self.ask("POST", "/api/aside", {"tool": row["tool"], "group": row["group"], "id": row["id"], "days": 30}), (200, {"before": {}}))
+        for before in ([1], {"short": "x"}, {"short": True}):
+            self.assertEqual(self.ask("POST", "/api/back", {"tool": row["tool"], "group": row["group"], "id": row["id"], "before": before})[0], 400)
+        self.assertEqual(self.ask("POST", "/api/back", raw=json.dumps({"tool": row["tool"], "group": row["group"], "id": row["id"], "before": {"short": float("nan")}}).encode(), Content_Type="application/json")[0], 400)
+        self.assertEqual(len(self.ask("GET", "/api/findings?levels=high")[1]["rows"]), 1)
+        self.assertEqual(self.ask("GET", "/api/findings?aside=1")[1]["rows"][0]["title"], "Two <Discs>")
+        address = self.ask("GET", "/api/tool?id=library-check")[1]["files"][0]
+        self.session = ""
+        status, text = self.ask("GET", address.split(str(self.server.server_port), 1)[1])
+        self.assertEqual((status, "- 11" in text), (200, True))
+        self.assertEqual(self.said, [])
+
+    def test_a_tool_reports_with_its_own_word_only(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/add", {"id": "sweeper", "description": TOOL})[0], 200)
+        word = self.desk.token("sweeper")
+
+        def tool(what, raw=b"", token=word, name="sweeper"):
+            return self.ask("POST", f"/runner/{name}/{what}", raw=raw, X_Desk_Tool=token)
+        for token, name in (("", "sweeper"), ("wrong", "sweeper"), (word, "library-check"), (word, "kometa")):
+            self.assertEqual(tool("hello", token=token, name=name)[0], 403)
+        self.assertEqual(tool("hello", b"actions=run wipe\n"), (200, ""))
+        self.assertEqual(self.ask("POST", "/api/run", {"id": "sweeper", "action": "run"})[1]["error"], "confirm")
+        self.assertEqual(self.ask("POST", "/api/run", {"id": "sweeper", "action": "wipe", "confirm": True})[1]["error"], "confirm")
+        run = self.ask("POST", "/api/run", {"id": "sweeper", "action": "wipe", "confirm": "sweeper"})[1]["run"]
+        self.desk.tick(time.time())
+        self.assertIn(f"id={run}\naction=wipe\n", tool("hello", b"actions=run wipe\n")[1])
+        tool(f"output?run={run}&at=0", b"X-Plex-Token=abcdef1234567\nall done\n")
+        tool(f"result?run={run}", result(100, (1, "high")))
+        tool(f"done?run={run}&exit=0")
+        self.assertEqual(self.ask("GET", "/api/output?id=sweeper")[1]["text"], "X-Plex-Token=[hidden]\nall done")
+        self.assertEqual([r["title"] for r in self.ask("GET", "/api/findings")[1]["rows"]], ["Film 1"])
+        self.ask("POST", "/api/token", {"id": "sweeper"})
+        self.assertEqual(tool("hello")[0], 403)
+
+    def test_bad_settings_change_nothing(self):
+        self.sign_in()
+        before = self.ask("GET", "/api/settings")[1]
+        for given in ({"names": ["a b"]}, {"address": "ftp://x"}, {"message": {"on": True, "time": "8"}}, {"message": {"url": "x", "time": "08:00"}}, {"radarr": {"url": "javascript:1", "key": "0123456789"}}, {"radarr": {"url": "http://192.168.1.10", "key": ""}}):
+            self.assertIn(self.ask("POST", "/api/settings", given)[0], (400, 409), given)
+        self.assertEqual(self.ask("GET", "/api/settings")[1], before)
+
+
+class Language(unittest.TestCase):
+    """A sentence that is missing shows as its key, which only a visitor would see."""
+
+    def setUp(self):
+        self.tables = {n: Words(n, web.WORDS).table for n in available(web.WORDS)}
+        self.page = text_of(HERE, "static", "app.js")
+
+    def test_the_languages_say_the_same_things(self):
+        def shape(value):
+            return {k: shape(v) for k, v in value.items()} if isinstance(value, dict) else sorted(re.findall(r"\{\w+\}", value))
+        for name in available(web.WORDS):
+            self.assertEqual(shape(json.loads(text_of(web.WORDS, f"{name}.json"))), shape(json.loads(text_of(web.WORDS, "en.json"))), name)
+
+    def test_no_sentence_stands_there_twice(self):
+        def once(pairs):
+            self.assertEqual(sorted(k for k, _ in pairs), sorted({k for k, _ in pairs}))
+            return dict(pairs)
+        for name in available(web.WORDS):
+            json.loads(text_of(web.WORDS, f"{name}.json"), object_pairs_hook=once)
+
+    def test_every_word_the_page_asks_for_is_there(self):
+        table = self.tables["en"]
+        used = set(re.findall(r"\b(?:t|sentence)\('(\w+)'", self.page)) - {"note_", "connect_"}
+        self.assertGreater(len(used), 100)
+        self.assertEqual(sorted(k for k in used if not isinstance(table.get(k), str)), [])
+        self.assertEqual(sorted(k for k in set(re.findall(r"\bof\('(\w+)'", self.page)) if not isinstance(table.get(k), dict)), [])
+
+    def test_every_error_and_state_has_its_sentence(self):
+        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py"))
+        codes = set(re.findall(r'(?:Answer\(\d+, |Refused\(|ValueError\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
+        self.assertEqual(sorted(codes - set(self.tables["en"]["errors"])), [])
+        journal = set(re.findall(r'journal\("([a-z_]+)"', source))
+        self.assertEqual(sorted(journal ^ set(self.tables["en"]["journal_whats"])), [])
+        from library_desk.judge import STATES
+        self.assertEqual(sorted(set(STATES) - set(self.tables["en"]["states"])), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,27 @@
+{
+ "name": "Kometa",
+ "about": "Makes the collections in Plex and the badges on its posters.",
+ "changes": "Collections, labels and posters in Plex, as its own config.yml says.",
+ "home": "https://github.com/Kometa-Team/Kometa",
+ "written_for": "2.5.5",
+ "run": {"in": "container", "image": "kometateam/kometa"},
+ "actions": [
+  {"id": "run", "label": "Run now", "command": "/.venv/bin/python3 kometa.py --run", "effect": "changes"},
+  {"id": "validate", "label": "Check its files", "command": "/.venv/bin/python3 kometa.py --validate", "effect": "none", "judged": false}
+ ],
+ "settings": [
+  {"key": "KOMETA_RUN_LIBRARIES", "label": "Only these libraries", "type": "text", "help": "Names as in config.yml, with | between them. Empty means all."}
+ ],
+ "schedule": {"action": "run", "time": "04:00", "days": [0, 1, 2, 3, 4, 5, 6]},
+ "watch": {"file": "config/logs/meta.log", "quiet_minutes": 60},
+ "limit_minutes": 480,
+ "stop_warning": "Stopped in the middle, it can leave posters with a badge but without the label that records it.",
+ "result": {
+  "ok_codes": [0],
+  "finished": "\\|\\s+Finished (?:\\S+ )?Run\\s+\\|",
+  "failed": "\\|[\\s=]+Critical Summary[\\s=]+\\|",
+  "warning": "\\|[\\s=]+Error Summary[\\s=]+\\|",
+  "stamp": "^\\[(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)",
+  "facts": [{"label": "Run time", "find": "Finished: .+ Run Time: ([^|]+?)\\s*\\|"}]
+ }
+}

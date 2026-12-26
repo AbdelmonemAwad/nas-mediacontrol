@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+"""Looks through a finished package as DSM would, and starts what is in it. On Linux:
+
+    packaging/synology/check.py dist/LibraryDesk-0.2.0-0001-x86_64.spk
+
+It does what DSM does with the scripts, in a folder of its own and as whoever calls it: not as root. What only DSM
+can show - the notice about an unknown publisher, the icon on its desktop, the firewall - is not seen here."""
+import hashlib
+import io
+import json
+import os
+import pathlib
+import re
+import socket
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
+from tests import standin   # noqa: E402
+
+LICENCES = {"python", "python-parts", "openssl-3", "sqlite", "zlib", "bzip2", "liblzma", "libffi", "expat", "mpdecimal", "libuuid"}
+SCRIPTS = {"start-stop-status", "preinst", "postinst", "preuninst", "postuninst", "preupgrade", "postupgrade"}
+
+
+def picture(data):
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    return struct.unpack(">II", data[16:24])
+
+
+def layout(path):
+    """What is in the archive, and the unpacked INFO."""
+    with tarfile.open(path, "r:") as spk:
+        members = {m.name: m for m in spk}
+        files = {n: spk.extractfile(m).read() for n, m in members.items() if m.isfile()}
+    assert next(iter(members)) == "INFO", "INFO comes first"
+    info = dict(re.findall(r'^(\w+)="(.*)"$', files["INFO"].decode("utf-8"), re.M))
+    assert len(info) == len(files["INFO"].decode("utf-8").splitlines()), "a line of INFO is not one"
+    assert re.fullmatch(r"\d+\.\d+\.\d+-\d{4}", info["version"]), info["version"]
+    assert info["package"] == "LibraryDesk" and info["arch"] == "x86_64" and info["os_min_ver"].startswith("7.2-")
+    assert info["checksum"] == hashlib.md5(files["package.tgz"]).hexdigest(), "the checksum in INFO"
+    assert {n.split("/")[1] for n in files if n.startswith("scripts/")} == SCRIPTS
+    for name in SCRIPTS:
+        assert members[f"scripts/{name}"].mode & 0o111 and b"\r" not in files[f"scripts/{name}"] and files[f"scripts/{name}"].startswith(b"#!/bin/sh\n"), name
+    assert json.loads(files["conf/privilege"])["defaults"] == {"run-as": "package"}, "it must not ask for root"
+    assert (picture(files["PACKAGE_ICON.PNG"]), picture(files["PACKAGE_ICON_256.PNG"])) == ((64, 64), (256, 256))
+    with tarfile.open(fileobj=io.BytesIO(files["package.tgz"]), mode="r:gz") as target:
+        inside = {m.name.removeprefix("./"): m for m in target}
+        read = {n: target.extractfile(inside[n]).read() for n in inside if inside[n].isfile() and n.startswith(("ui/", "conf/"))}
+    for needed in ("app/library_desk/__main__.py", "app/library_desk/static/app.js", "app/library_desk/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
+                   "doc/LICENSE", "doc/THIRD-PARTY.txt", *(f"doc/licences/{n}.txt" for n in LICENCES), json.loads(files["conf/resource"])["port-config"]["protocol-file"]):
+        assert needed in inside, needed
+    for name, member in inside.items():
+        assert not name.startswith(("/", "..")) and "__pycache__" not in name and member.uid == 0, name
+        assert not member.issym() or not member.linkname.startswith(("/", "..")), f"{name} leads out"
+    assert not [n for n in inside if re.search(r"/lib-dynload/(_dbm|_gdbm|_curses|readline|_tkinter)|/lib(ncurses|tcl|tk|gdbm|db)[^/]*\.so", n)], "a library whose licence is not here"
+    (app, tile), = json.loads(read["ui/config"])[".url"].items()
+    assert app == info["dsmappname"] and tile["port"] == info["adminport"]
+    assert f'dst.ports="{info["adminport"]}/tcp"'.encode() in read["conf/library-desk.sc"]
+    for size in (16, 24, 32, 48, 64, 72, 256):
+        assert picture(read["ui/" + tile["icon"].format(size)]) == (size, size)
+    return info
+
+
+def ask(port, path, body=None, session=""):
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/{path}", None if body is None else json.dumps(body).encode(), {"X-Desk-Session": session, "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=20) as answer:
+        return json.loads(answer.read())
+
+
+def life(path, info):
+    """Installed, started, used, upgraded, stopped."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    with tempfile.TemporaryDirectory() as place:
+        place = pathlib.Path(place)
+        for folder in ("spk", "target", "var"):
+            (place / folder).mkdir()
+        subprocess.run(["tar", "-xf", path, "-C", place / "spk"], check=True)
+        subprocess.run(["tar", "-xzf", place / "spk/package.tgz", "-C", place / "target"], check=True)
+        env = {"PATH": os.environ["PATH"], "SYNOPKG_PKGNAME": info["package"], "SYNOPKG_PKGDEST": str(place / "target"), "SYNOPKG_PKGVAR": str(place / "var"), "SYNOPKG_TEMP_LOGFILE": str(place / "told"),
+               "LIBRARY_DESK_PORT": str(port)}
+
+        (place / "link").symlink_to(place / "target")
+
+        def script(name, *words, **other):
+            return subprocess.run([place / "spk/scripts" / name, *words], env={**env, **other}, stdout=subprocess.DEVNULL, timeout=60).returncode
+
+        def left():
+            mine = []
+            for folder in pathlib.Path("/proc").glob("[0-9]*"):
+                try:
+                    if str(place).encode() in (folder / "cmdline").read_bytes():
+                        mine.append(folder.name)
+                except OSError:
+                    pass
+            return mine
+        assert [script(n) for n in ("preinst", "postinst")] == [0, 0]
+        assert (script("start-stop-status", "prestart"), script("start-stop-status", "status")) == (0, 3)
+        assert script("start-stop-status", "start") == 0, (place / "var/desk.log").read_text()
+        try:
+            assert (script("start-stop-status", "status"), script("start-stop-status", "start"), len(left())) == (0, 0, 1)
+            assert script("start-stop-status", "status", SYNOPKG_PKGDEST=str(place / "link")) == 0, "it is the same desk by the link DSM has for it"
+            assert (place / "var/data").stat().st_mode & 0o777 == 0o700
+            session = ask(port, "api/setup", {"password": "correct horse", "language": "ar"})["session"]
+            server, url = standin.start()
+            ask(port, "api/settings", {name: {"url": url, "key": standin.KEY} for name in ("radarr", "sonarr")}, session)
+            ask(port, "api/run", {"id": "library-check", "action": "check"}, session)
+            for _ in range(40):
+                time.sleep(0.5)
+                card = ask(port, "api/home", session=session)["tools"][0]
+                if card["state"] not in ("waiting", "starting", "running"):
+                    break
+            server.shutdown()
+            assert (card["state"], card["open"]) == ("finished", 2), card
+            assert script("start-stop-status", "stop", SYNOPKG_PKGDEST=str(place / "link")) == 0 and script("start-stop-status", "status") == 3 and left() == []
+            assert script("start-stop-status", "start") == 0
+            assert ask(port, "api/home", session=session)["tools"][0]["open"] == 2, "what was found is there after a restart"
+            os.kill(int((place / "var/desk.pid").read_text()), 9)
+            time.sleep(0.5)
+            assert script("start-stop-status", "status") == 3, "a desk that died is not called running"
+            with socket.socket() as taken:
+                taken.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # the last desk left its connections behind
+                taken.bind(("0.0.0.0", port))
+                taken.listen()
+                assert script("start-stop-status", "start") == 1
+            assert "cannot be used" in (place / "told").read_text(), "why it did not start is told"
+        finally:
+            script("start-stop-status", "stop")
+        assert left() == []
+        assert not list((place / "target").rglob("__pycache__")), "nothing is written beside the program"
+        assert script("postuninst", SYNOPKG_PKG_STATUS="UPGRADE") == 0 and (place / "var/data/keys/password.json").is_file(), "an upgrade keeps the password"
+        assert script("postuninst", SYNOPKG_PKG_STATUS="UNINSTALL") == 0 and not (place / "var/data/keys").exists(), "no key stays behind"
+        assert (place / "var/data/settings.json").is_file()
+
+
+if __name__ == "__main__":
+    known = layout(sys.argv[1])
+    print(f"{known['package']} {known['version']}: everything is in its place")
+    life(sys.argv[1], known)
+    print("it starts, checks, keeps what it found, stops, and leaves nothing running")

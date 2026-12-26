@@ -1,0 +1,24 @@
+What this package carries besides Library Desk itself
+=====================================================
+
+Library Desk and the library check are under the GNU General Public License, version 3 or later; the text is in
+LICENSE. Their source is at https://github.com/AbdelmonemAwad/plex-library-check
+
+Python @PYTHON@, unchanged but for parts that are left out (the graphical toolkit, pip, tests, headers, and the modules
+curses, readline and dbm.gnu/dbm.ndbm). Copyright (c) 2001 Python Software Foundation. All rights reserved.
+Its licence is in licences/python.txt, and the licences of the code it has taken in are in licences/python-parts.txt.
+Source: https://www.python.org/downloads/source/
+Built by the project python-build-standalone, release @RELEASE@:
+https://github.com/astral-sh/python-build-standalone
+
+That Python contains these libraries. The text of each licence is in the folder licences.
+
+  OpenSSL        Apache License 2.0      openssl-3.txt
+  SQLite         public domain           sqlite.txt
+  zlib           zlib licence            zlib.txt
+  bzip2          bzip2 licence           bzip2.txt
+  liblzma (xz)   0BSD                    liblzma.txt
+  libffi         MIT licence             libffi.txt
+  Expat          MIT licence             expat.txt
+  libmpdec       BSD 2-clause licence    mpdecimal.txt
+  libuuid        BSD 3-clause licence    libuuid.txt

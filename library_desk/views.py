@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU
+# General Public License as published by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version. It comes without any warranty; see the LICENSE file.
+#
+"""What the pages show, put together from the desk in one language."""
+from __future__ import annotations
+
+import json
+import os
+
+from . import addons, judge, store
+from .desk import GOOD, Refused
+
+
+def _facts(desk, name, language):
+    """The counts of the last result, and otherwise what the last good run printed."""
+    kept = desk.shown(desk.result, name, instead={}).get("facts")
+    if kept:
+        return [{"label": judge.in_language(f["label"], language), "value": f["value"]} for f in kept]
+    for run in desk.state["runs"].get(name, ()):
+        if run["state"] in GOOD and run["facts"]:
+            return [{"label": addons.say(desk.tools[name], k, language), "value": v} for k, v in run["facts"].items()]
+    return []
+
+
+def _next(desk, name, now):
+    plan = desk.own(name)["schedule"]
+    if not plan["on"] or not desk.own(name)["on"]:
+        return None
+    today = desk.local(now)
+    for ahead in range(8):
+        day = desk.local(now + ahead * 86400)
+        if day.weekday() in plan["days"] and (ahead or today.strftime("%H:%M") < plan["time"]):
+            return {"day": ahead, "weekday": day.weekday(), "time": plan["time"]}
+    return None
+
+
+def _state(desk, name, now):
+    """One word for a tool, for the colour and the word on its card."""
+    tool, own = desk.tools[name], desk.own(name)
+    if not own["on"]:
+        return "off"
+    if name in desk.state["running"]:
+        return desk.state["running"][name]["state"]
+    if any(r["addon"] == name for r in desk.state["queue"]):
+        return "waiting"
+    if not desk.ready(name):
+        return "setup"
+    if tool["kind"] == "link":
+        return {True: "up", False: "down"}.get(desk.up.get(name), "unknown")
+    watched = desk.watched.get(name, {})
+    connected = tool["kind"] == "program" or desk.connected(name, now)
+    if not connected and watched.get("state") in ("running", "unreadable"):
+        return watched["state"]
+    if desk.shown(desk.held, name, instead=None):
+        return "look"
+    if not connected and not own["log"]:
+        return "not_connected"
+    runs = desk.state["runs"].get(name)
+    return runs[0]["state"] if runs else "new"
+
+
+def _run(run, desk, language):
+    tool = desk.tools[run["addon"]]
+    label = next((addons.say(tool, a["label"], language) for a in tool["actions"] if a["id"] == run["action"]), "")
+    return {**{k: run.get(k) for k in ("id", "by", "asked", "started", "ended", "state", "exit", "why")}, "action": label,
+            "facts": [{"label": addons.say(tool, k, language), "value": v} for k, v in (run.get("facts") or {}).items()]}
+
+
+def card(desk, name, language, now):
+    desk.unread.pop(name, None)
+    tool, runs = desk.tools[name], desk.state["runs"].get(name, [])
+    running = desk.state["running"].get(name) or {}
+    watched = desk.watched.get(name, {})
+    offers = [a for a in desk.offers(name, now) if a["effect"] != "deletes"]
+    waits = desk.busy() if any(r["addon"] == name for r in desk.state["queue"]) else ""
+    out = {"id": name, "name": addons.say(tool, tool["name"], language), "about": addons.say(tool, tool["about"], language),
+            "changes": addons.say(tool, tool.get("changes", ""), language), "stop_warning": addons.say(tool, tool.get("stop_warning", ""), language), "kind": tool["kind"], "on": desk.own(name)["on"],
+            "state": _state(desk, name, now), "last": _run(runs[0], desk, language) if runs else None, "next": _next(desk, name, now), "facts": _facts(desk, name, language),
+            "since": running.get("started") or (watched.get("started") if watched.get("state") == "running" else None), "page": tool.get("page", ""),
+            "main": {"id": offers[0]["id"], "label": addons.say(tool, offers[0]["label"], language), "effect": offers[0]["effect"]} if offers else None,
+            "waits_for": addons.say(desk.tools[waits], desk.tools[waits]["name"], language) if waits else "",
+            "slow": bool(running.get("started") and now - running["started"] > tool["limit_minutes"] * 60),
+            "new": desk.shown(desk.new, name, now, instead=0), "open": sum(r["level"] == "high" for r in desk.shown(desk.findings, name, now, instead=[]))}
+    if name in desk.unread and not running:
+        out["state"] = "unread"
+    return out
+
+
+def home(desk, language, now):
+    cards = [card(desk, name, language, now) for name in desk.tools]
+    order = {"program": 0, "container": 1, "watch": 2, "link": 3}
+    cards.sort(key=lambda c: (not c["on"], order[c["kind"]], c["name"].lower()))
+    return {"now": now, "clock": desk.local(now).strftime("%H:%M"), "new": sum(c["new"] for c in cards if c["on"]), "open": sum(c["open"] for c in cards if c["on"]),
+            "troubles": [{"id": c["id"], "name": c["name"], "state": c["state"]} for c in cards if c["on"] and c["id"] in desk.troubles()], "tools": cards, "notes": desk.notes + list(desk.unread.values())}
+
+
+def tool(desk, name, language, now, address):
+    description, own = desk.tools[name], desk.own(name)
+
+    def say(text):
+        return addons.say(description, text, language)
+    offered = [a["id"] for a in desk.offers(name, now)]
+    out = {**card(desk, name, language, now), "home": description.get("home", ""), "written_for": description.get("written_for", ""),
+           "shipped": description["shipped"], "connected": description["kind"] == "program" or desk.connected(name, now),
+           "actions": [{"id": a["id"], "label": say(a["label"]), "effect": a["effect"], "offered": a["id"] in offered,
+                        "command": a["command"] if isinstance(a["command"], str) else ""} for a in description["actions"]],
+           "settings": [{**s, "label": say(s["label"]), "help": say(s["help"]), "value": own["settings"].get(s["key"], s["default"])} for s in description["settings"]],
+           "schedule": {k: own["schedule"][k] for k in ("on", "action", "time", "days")}, "clock": desk.local(now).strftime("%H:%M"),
+           "watch": bool(description.get("watch")), "log": own["log"], "ignore": bool(description.get("ignore")),
+           "runs": [_run(r, desk, language) for r in desk.state["runs"].get(name, ())]}
+    if description["kind"] == "container":
+        out["compose"] = addons.compose(name, description, desk.settings["address"] or address, desk.token(name))
+        if not description["shipped"]:
+            out["published"] = addons.published(description)
+    if description.get("files"):
+        out["files"] = [f"{desk.settings['address'] or address}/out/{desk.settings['out']}/{name}/{file}" for file in description["files"]]
+    if held := desk.shown(desk.held, name, instead=None):
+        out["fell"] = [{**f, "label": judge.in_language(f["label"], language)} for f in held["fell"]]
+    return out
+
+
+def output(desk, name, secrets_known):
+    """The last two hundred lines, with what looks like a key taken out."""
+    own = desk.own(name)
+    path = desk.folder(name, "output.log")
+    if own["log"] and not (name in desk.state["running"] or desk.connected(name, desk.clock())):
+        path = own["log"]
+    try:
+        text = store.read(path, 200_000, end=True).decode("utf-8", "replace")
+    except OSError:
+        text = ""
+    lines = [line.rstrip("\r").rsplit("\r", 1)[-1][:1000] for line in text.split("\n")][-201:]
+    return {"text": judge.blank("\n".join(lines), secrets_known).strip("\n"), "running": name in desk.state["running"]}
+
+
+def findings(desk, language, now, only="", levels=("high", "medium"), aside=False):
+    rows, counts = [], {level: 0 for level in judge.LEVELS}
+    for name, description in desk.tools.items():
+        if only and name != only or not desk.own(name)["on"]:
+            continue
+        if aside:
+            for group, part in desk.shown(desk.aside, name, now, instead={}).items():
+                rows += [{"tool": name, "group": group, "id": number, "title": judge.in_language(e["title"], language), "where": judge.in_language(e["where"], language),
+                          "until": min(filter(None, e["codes"].values()), default=None), "at": e["at"], "codes": list(e["codes"])} for number, e in part.items()]
+            continue
+        fresh, order = desk.shown(desk.fresh, name, instead=set()), {"high": 0, "medium": 1, "info": 2}
+        for row in desk.shown(desk.findings, name, now, instead=[]):
+            counts[row["level"]] += 1
+            if row["level"] in levels:
+                rows.append({"tool": name, "group": row["group"], "id": row["id"], "level": row["level"], "title": judge.in_language(row["title"], language), "where": judge.in_language(row["where"], language),
+                             "file": judge.in_language(row["file"], language), "link": _address(desk, row["link"]), "server": (row["link"] or {}).get("server", "").capitalize(), "new": desk.mark(row) in fresh,
+                             "notes": [{"name": judge.in_language(n["name"], language), "text": judge.in_language(n["text"], language), "code": n["code"]} for n in row["notes"]]})
+        rows.sort(key=lambda r: (order[r["level"]], not r["new"]))
+    if aside:
+        rows.sort(key=lambda r: -r["at"])
+    results = {n: desk.shown(desk.result, n, instead={}) for n in desk.tools}
+    return {"rows": rows, "counts": counts, "new": sum(desk.shown(desk.new, n, now, instead=0) for n in desk.tools if desk.own(n)["on"]),
+            "made": max(filter(None, (r.get("taken") for r in results.values())), default=None), "sources": [{"id": n, "name": addons.say(d, d["name"], language)} for n, d in desk.tools.items() if results[n]]}
+
+
+def _address(desk, link):
+    if not link:
+        return ""
+    if "url" in link:
+        return link["url"]
+    server = desk.settings["servers"].get(link["server"])
+    return (server["page"] or server["url"]) + link["path"] if server else ""
+
+
+def settings(desk):
+    return {"language": desk.settings["language"], "collection_language": desk.settings["collection_language"] or desk.settings["language"], "names": desk.settings["names"], "address": desk.settings["address"],
+            "servers": {s: {**desk.settings["servers"].get(s, {"url": "", "page": ""}), "key_set": bool(desk.key(s))} for s in ("radarr", "sonarr")}, "message": desk.settings["message"]}
+
+
+def journal(desk):
+    try:
+        lines = store.read(os.path.join(desk.data, "journal.log"), 60_000, end=True).decode("utf-8", "replace").splitlines()[-150:]
+    except OSError:
+        return []
+    out = []
+    for line in reversed(lines):
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue   # the first line may be cut
+    return out
+
+
+__all__ = ["Refused", "card", "findings", "home", "journal", "output", "settings", "tool"]

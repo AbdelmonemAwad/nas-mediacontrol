@@ -1,0 +1,78 @@
+#!/bin/sh
+# What DSM calls to start and stop the package and to ask whether it runs. It is run as the package's own account.
+#
+#   status answers 0 when it runs and 3 when it does not. A word this script does not know is answered with 0: DSM
+#   also asks "prestart" and "prestop", and takes anything else for a refusal.
+set -u
+name=${SYNOPKG_PKGNAME:-LibraryDesk}
+home=${SYNOPKG_PKGDEST:-/var/packages/$name/target}
+home=$(readlink -f "$home" || echo "$home")   # DSM names it by its link or by its place; the desk is known by one of them
+var=${SYNOPKG_PKGVAR:-/var/packages/$name/var}
+port=${LIBRARY_DESK_PORT:-8780}   # only the check of the package sets another one: DSM knows this one from conf and ui
+python="$home/python/bin/python3"
+pid_file="$var/desk.pid"
+log="$var/desk.log"
+
+tell() {   # DSM shows this file when a start fails
+    echo "$1"
+    [ -z "${SYNOPKG_TEMP_LOGFILE:-}" ] || echo "$1" >> "$SYNOPKG_TEMP_LOGFILE"
+}
+
+ours() {   # whether this process number is the desk: after a restart of the machine it may be anyone
+    [ -n "$1" ] && [ -r "/proc/$1/cmdline" ] || return 1
+    case $(tr '\0' ' ' < "/proc/$1/cmdline" 2> /dev/null) in "$python "*library_desk*) return 0 ;; esac
+    return 1
+}
+
+number() { cat "$pid_file" 2> /dev/null; }
+
+answers() {
+    "$python" -I -B -c 'import sys, urllib.request as u; u.build_opener(u.ProxyHandler({})).open(f"http://127.0.0.1:{sys.argv[1]}/api/health", timeout=3)' "$port" > /dev/null 2>&1
+}
+
+start() {
+    if ours "$(number)"; then return 0; fi
+    mkdir -p "$var/data" && chmod 700 "$var/data" || { tell "The data folder $var/data cannot be made."; return 1; }
+    if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 1000000 ]; then mv -f "$log" "$log.1"; fi
+    cd "$home/app" || { tell "The package is not complete: $home/app is missing."; return 1; }
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 "$python" -m library_desk --data "$var/data" --port "$port" >> "$log" 2>&1 < /dev/null &
+    echo $! > "$pid_file"
+    i=0
+    while [ $i -lt 30 ]; do
+        sleep 1
+        if ! ours "$(number)"; then break; fi
+        if answers; then return 0; fi
+        i=$((i + 1))
+    done
+    tell "Library Desk did not start: $(tail -n 1 "$log")"
+    stop
+    return 1
+}
+
+stop() {
+    pid=$(number)
+    if ours "$pid"; then
+        kill "$pid" 2> /dev/null
+        i=0
+        while ours "$pid" && [ $i -lt 25 ]; do sleep 1; i=$((i + 1)); done
+        if ours "$pid"; then kill -9 "$pid" 2> /dev/null; fi
+    fi
+    # A check it had started ends with it. Should one be left, DSM could not replace the files it was started from.
+    for place in /proc/[0-9]*; do
+        # shellcheck disable=SC3067  # not in POSIX, but in the shell of DSM (bash) and in dash and busybox
+        [ -O "$place" ] || continue
+        case $(tr '\0' ' ' < "$place/cmdline" 2> /dev/null) in "$python "*) kill -9 "${place#/proc/}" 2> /dev/null ;; esac
+    done
+    if ours "$pid"; then sleep 1; fi
+    if ours "$pid"; then return 1; fi   # its number stays, so that status goes on telling the truth
+    rm -f "$pid_file"
+    return 0
+}
+
+case ${1:-} in
+    start) start ;;
+    stop) stop ;;
+    status) if ours "$(number)"; then exit 0; else exit 3; fi ;;
+    log) echo "$log" ;;
+    *) exit 0 ;;
+esac
