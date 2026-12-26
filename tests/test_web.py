@@ -39,7 +39,7 @@ class Site(unittest.TestCase):
         self.said = []
         self.desk = Desk(place.name)
         self.server = web.Server(("127.0.0.1", 0), self.desk, access.Access(place.name), self.said.append)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(.05,), daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.session = ""
@@ -111,6 +111,17 @@ class SignIn(Site):
         self.assertEqual(self.ask("GET", "/api/home", X_Desk_Session=old)[0], 401)
         self.ask("POST", "/api/logout", {})
         self.assertEqual(self.ask("GET", "/api/home")[0], 401)
+
+    def test_who_is_sent_away_sees_no_pictures_either(self):
+        self.sign_in()
+        words = [self.desk.settings["art"]]
+        self.session = self.ask("POST", "/api/password", {"old": "correct horse", "new": "another horse"})[1]["session"]
+        words.append(self.desk.settings["art"])
+        self.ask("POST", "/api/logout", {})
+        self.assertEqual(self.desk.settings["art"], words[-1])
+        self.session = self.ask("POST", "/api/login", {"password": "another horse"})[1]["session"]
+        self.ask("POST", "/api/logout", {"everyone": True})
+        self.assertEqual(len({*words, self.desk.settings["art"]}), 3)
 
     def test_nothing_that_was_typed_is_kept_as_it_is(self):
         self.sign_in()
@@ -194,7 +205,11 @@ class Strangers(Site):
         slow = [self.raw("POST /api/login HTTP/1.1\r\nContent-Length: 1000", b"{") for _ in range(web.ONE - 5)]
         self.assertEqual(self.ask("GET", "/api/home")[0], 200)
         more = [self.raw("POST /api/login HTTP/1.1\r\nContent-Length: 1000", b"{") for _ in range(10)]
-        self.assertEqual(more[-1].recv(100), b"", "one visitor has only so many connections")
+        try:
+            said = more[-1].recv(100)
+        except ConnectionError:   # Windows says so when something that was sent is still unread
+            said = b""
+        self.assertEqual(said, b"", "one visitor has only so many connections")
         for s in slow + more:
             s.close()
         for _ in range(100):
@@ -304,16 +319,19 @@ class Work(Site):
         self.assertEqual(self.ask("GET", "/api/settings")[1], before)
 
 
+FORMS = {"zero", "one", "two", "few", "many", "other"}   # a language has as many of them as it needs
+
+
 class Language(unittest.TestCase):
     """A sentence that is missing shows as its key, which only a visitor would see."""
 
     def setUp(self):
         self.tables = {n: Words(n, web.WORDS).table for n in available(web.WORDS)}
-        self.page = text_of(HERE, "static", "app.js")
+        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "tools", "app"))
 
     def test_the_languages_say_the_same_things(self):
         def shape(value):
-            return {k: shape(v) for k, v in value.items()} if isinstance(value, dict) else sorted(re.findall(r"\{\w+\}", value))
+            return {k: "other" in v and "one" in v if set(v) <= FORMS else shape(v) for k, v in value.items()} if isinstance(value, dict) else sorted(re.findall(r"\{\w+\}", value))
         for name in available(web.WORDS):
             self.assertEqual(shape(json.loads(text_of(web.WORDS, f"{name}.json"))), shape(json.loads(text_of(web.WORDS, "en.json"))), name)
 
@@ -326,14 +344,17 @@ class Language(unittest.TestCase):
 
     def test_every_word_the_page_asks_for_is_there(self):
         table = self.tables["en"]
-        used = set(re.findall(r"\b(?:t|sentence)\('(\w+)'", self.page)) - {"note_", "connect_"}
+        used = set(re.findall(r"\b(?:t|sentence)\('(\w+)'", self.page))
         self.assertGreater(len(used), 100)
-        self.assertEqual(sorted(k for k in used if not isinstance(table.get(k), str)), [])
-        self.assertEqual(sorted(k for k in set(re.findall(r"\bof\('(\w+)'", self.page)) if not isinstance(table.get(k), dict)), [])
+        begun = {k for k in used if k.endswith("_")}   # the rest of these is chosen while the page is drawn
+        self.assertEqual(sorted(k for k in begun if not any(name.startswith(k) for name in table)), [])
+        self.assertEqual(sorted(k for k in used - begun if not isinstance(table.get(k), str)), [])
+        self.assertEqual(sorted(k for k in set(re.findall(r"\bof\('(\w+)'", self.page)) if not any(isinstance(v, dict) and (name == k or k.endswith("_") and name.startswith(k)) for name, v in table.items())), [])
+        self.assertEqual(sorted(k for k in set(re.findall(r"\bmany\('(\w+)'", self.page)) if not any(name == k or k.endswith("_") and name.startswith(k) for name in table["counted"])), [])
 
     def test_every_error_and_state_has_its_sentence(self):
-        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py"))
-        codes = set(re.findall(r'(?:Answer\(\d+, |Refused\(|ValueError\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
+        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py"))
+        codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
         self.assertEqual(sorted(codes - set(self.tables["en"]["errors"])), [])
         journal = set(re.findall(r'journal\("([a-z_]+)"', source))
         self.assertEqual(sorted(journal ^ set(self.tables["en"]["journal_whats"])), [])

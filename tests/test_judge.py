@@ -136,6 +136,13 @@ class Hostile(unittest.TestCase):
         self.assertLess(time.monotonic() - begun, 2)
         self.assertEqual(reader.marks["facts"], {})
 
+    def test_a_key_in_a_figure(self):
+        reader = judge.Reader(judge.Rules({"facts": [{"label": "Reason", "find": "Error"}]}, False, ["plex-key-1234"]))
+        reader.feed(b"Error: 500 http://192.0.2.1:32400/library?X-Plex-Token=abcdefghijklmnop and plex-key-1234\n")
+        said = reader.marks["facts"]["Reason"]
+        self.assertIn("500", said)
+        self.assertFalse(any(key in said for key in ("abcdefghijklmnop", "plex-key-1234")), said)
+
     def test_what_follows_a_text(self):
         reader = judge.Reader(judge.Rules({"facts": [{"label": "Empty", "find": "empty folders"}]}, False))
         for line, value in ((b"empty folders: 12 of 40 | in 3 s\n", "12 of 40"), (b"| empty folders == 7 |\n", "7"), (b"empty folders\n", "7")):

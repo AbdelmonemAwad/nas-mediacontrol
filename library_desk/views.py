@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 
-from . import addons, judge, store
+from . import addons, engine, judge, store
 from .desk import GOOD, Refused
 
 
@@ -48,6 +48,8 @@ def _state(desk, name, now):
         return desk.state["running"][name]["state"]
     if any(r["addon"] == name for r in desk.state["queue"]):
         return "waiting"
+    if tool["kind"] == "desk":
+        return "not_installed"
     if not desk.ready(name):
         return "setup"
     if tool["kind"] == "link":
@@ -66,7 +68,7 @@ def _state(desk, name, now):
 
 def _run(run, desk, language):
     tool = desk.tools[run["addon"]]
-    label = next((addons.say(tool, a["label"], language) for a in tool["actions"] if a["id"] == run["action"]), "")
+    label = "install" if run["action"] == "install" else next((addons.say(tool, a["label"], language) for a in tool["actions"] if a["id"] == run["action"]), "")
     return {**{k: run.get(k) for k in ("id", "by", "asked", "started", "ended", "state", "exit", "why")}, "action": label,
             "facts": [{"label": addons.say(tool, k, language), "value": v} for k, v in (run.get("facts") or {}).items()]}
 
@@ -79,7 +81,7 @@ def card(desk, name, language, now):
     offers = [a for a in desk.offers(name, now) if a["effect"] != "deletes"]
     waits = desk.busy() if any(r["addon"] == name for r in desk.state["queue"]) else ""
     out = {"id": name, "name": addons.say(tool, tool["name"], language), "about": addons.say(tool, tool["about"], language),
-            "changes": addons.say(tool, tool.get("changes", ""), language), "stop_warning": addons.say(tool, tool.get("stop_warning", ""), language), "kind": tool["kind"], "on": desk.own(name)["on"],
+            "changes": addons.say(tool, tool.get("changes", ""), language), "stop_warning": addons.say(tool, tool.get("stop_warning", ""), language), "kind": tool["kind"], "inside": _inside(tool), "project": tool["install"]["repository"] if tool.get("install") else "", "installing": _step(desk, name, running), "on": desk.own(name)["on"],
             "state": _state(desk, name, now), "last": _run(runs[0], desk, language) if runs else None, "next": _next(desk, name, now), "facts": _facts(desk, name, language),
             "since": running.get("started") or (watched.get("started") if watched.get("state") == "running" else None), "page": tool.get("page", ""),
             "main": {"id": offers[0]["id"], "label": addons.say(tool, offers[0]["label"], language), "effect": offers[0]["effect"]} if offers else None,
@@ -91,9 +93,26 @@ def card(desk, name, language, now):
     return out
 
 
+def _inside(tool):
+    about = tool.get("inside")
+    return about and {"version": about["version"], "at": about["at"], "size": about["size"], "before": about["before"]["version"] if about.get("before") and engine.fits(about["before"]) else "", "fits": engine.fits(about)}
+
+
+def _step(desk, name, running):
+    """How far a tool is that is being set up: the step, and the last line it said."""
+    if running.get("action") != "install":
+        return None
+    try:
+        lines = store.read(desk.folder(name, "output.log"), 20_000, end=True).decode("utf-8", "replace").strip().splitlines()
+    except OSError:
+        lines = []
+    steps = [line[5] for line in lines if line.startswith("step ")]
+    return {"step": int(steps[-1]) if steps else 1, "line": judge.blank(lines[-1][:160]) if lines else ""}
+
+
 def home(desk, language, now):
     cards = [card(desk, name, language, now) for name in desk.tools]
-    order = {"program": 0, "container": 1, "watch": 2, "link": 3}
+    order = {"program": 0, "container": 1, "desk": 1, "watch": 2, "link": 3}
     cards.sort(key=lambda c: (not c["on"], order[c["kind"]], c["name"].lower()))
     return {"now": now, "clock": desk.local(now).strftime("%H:%M"), "new": sum(c["new"] for c in cards if c["on"]), "open": sum(c["open"] for c in cards if c["on"]),
             "troubles": [{"id": c["id"], "name": c["name"], "state": c["state"]} for c in cards if c["on"] and c["id"] in desk.troubles()], "tools": cards, "notes": desk.notes + list(desk.unread.values())}
@@ -109,14 +128,16 @@ def tool(desk, name, language, now, address):
            "shipped": description["shipped"], "connected": description["kind"] == "program" or desk.connected(name, now),
            "actions": [{"id": a["id"], "label": say(a["label"]), "effect": a["effect"], "offered": a["id"] in offered,
                         "command": a["command"] if isinstance(a["command"], str) else ""} for a in description["actions"]],
-           "settings": [{**s, "label": say(s["label"]), "help": say(s["help"]), "value": own["settings"].get(s["key"], s["default"])} for s in description["settings"]],
+           "settings": [{**s, "label": say(s["label"]), "help": say(s["help"]), **({"value": "", "set": s["key"] in desk.secrets_of(name)} if s["type"] == "secret" else {"value": own["settings"].get(s["key"], s["default"])})} for s in description["settings"]],
            "schedule": {k: own["schedule"][k] for k in ("on", "action", "time", "days")}, "clock": desk.local(now).strftime("%H:%M"),
            "watch": bool(description.get("watch")), "log": own["log"], "ignore": bool(description.get("ignore")),
            "runs": [_run(r, desk, language) for r in desk.state["runs"].get(name, ())]}
     if description["kind"] == "container":
         out["compose"] = addons.compose(name, description, desk.settings["address"] or address, desk.token(name))
-        if not description["shipped"]:
-            out["published"] = addons.published(description)
+    if not description["shipped"] and (description["kind"] == "container" or description.get("install")):
+        out["published"] = addons.published(description) if description["kind"] == "container" else addons.written(desk.settings["tools"][name])
+    if recipe := description.get("install"):
+        out["recipe"] = {**{k: recipe[k] for k in ("repository", "version", "uses", "requirements")}, "lacks": [s for s in recipe["uses"] if not desk.has(s)], "changes": say(recipe.get("changes") or description.get("changes", ""))}
     if description.get("files"):
         out["files"] = [f"{desk.settings['address'] or address}/out/{desk.settings['out']}/{name}/{file}" for file in description["files"]]
     if held := desk.shown(desk.held, name, instead=None):
@@ -126,9 +147,11 @@ def tool(desk, name, language, now, address):
 
 def output(desk, name, secrets_known):
     """The last two hundred lines, with what looks like a key taken out."""
-    own = desk.own(name)
+    own, runs = desk.own(name), desk.state["runs"].get(name)
     path = desk.folder(name, "output.log")
-    if own["log"] and not (name in desk.state["running"] or desk.connected(name, desk.clock())):
+    # The log that is watched belongs to the tool in its container, and not to what was done with it in the desk.
+    watched = own["log"] and desk.tools[name].get("watch") and (not runs or runs[0]["by"] == "itself" or desk.watched.get(name, {}).get("state") == "running")
+    if watched and not (name in desk.state["running"] or desk.connected(name, desk.clock())):
         path = own["log"]
     try:
         text = store.read(path, 200_000, end=True).decode("utf-8", "replace")
@@ -174,7 +197,8 @@ def _address(desk, link):
 
 def settings(desk):
     return {"language": desk.settings["language"], "collection_language": desk.settings["collection_language"] or desk.settings["language"], "names": desk.settings["names"], "address": desk.settings["address"],
-            "servers": {s: {**desk.settings["servers"].get(s, {"url": "", "page": ""}), "key_set": bool(desk.key(s))} for s in ("radarr", "sonarr")}, "message": desk.settings["message"]}
+            "limit": desk.settings["limit"],
+            "servers": {s: {**desk.settings["servers"].get(s, {"url": "", "page": ""}), "key_set": bool(desk.key(s))} for s in ("radarr", "sonarr", "plex")}, "message": desk.settings["message"]}
 
 
 def journal(desk):

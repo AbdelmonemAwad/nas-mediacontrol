@@ -13,6 +13,7 @@ import json
 import os
 import stat
 import time
+import traceback
 
 FORMAT = 1
 
@@ -103,3 +104,9 @@ def kept(path, default: dict, notes: list) -> dict:
         notes.append({"code": "damaged", "file": os.path.basename(aside), "detail": str(error)})
         table = {}
     return {**json.loads(json.dumps(default)), **table, "format": FORMAT}
+
+
+def fault(error) -> str:
+    """An error nobody expected, with the last place of the desk's own code it came through."""
+    mine = [f for f in traceback.extract_tb(error.__traceback__) if os.path.basename(os.path.dirname(f.filename)) in ("library_desk", "library_check")]
+    return f"{type(error).__name__}: {error}" + (f" ({os.path.basename(mine[-1].filename)}:{mine[-1].lineno})" if mine else "")

@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -24,7 +25,8 @@ from datetime import datetime, timedelta
 
 from library_check.__main__ import GROUPS
 
-from . import addons, judge, notify, store
+from . import addons, engine, judge, notify, store
+from .shelf import Shelf
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTACT = 60          # a tool that has said nothing for so long is not connected
@@ -36,7 +38,7 @@ TAIL = 2_000_000      # so much of the end of a log is read
 KEEP = 30             # runs kept for each tool
 OUTPUT = 4_000_000    # an output file is cut to half of this when it grows past it
 GOOD = ("finished", "warnings")
-SETTINGS = {"language": "en", "collection_language": "", "servers": {}, "tools": {}, "addons": {}, "names": [], "out": "",
+SETTINGS = {"language": "en", "collection_language": "", "servers": {}, "tools": {}, "addons": {}, "names": [], "out": "", "art": "", "limit": 90,
             "message": {"on": False, "url": "", "time": "08:00"}, "address": ""}
 STATE = {"running": {}, "queue": [], "planned": {}, "runs": {}, "message_day": "", "logs": {}}
 
@@ -49,6 +51,19 @@ class Refused(Exception):
         self.code, self.detail = code, detail
 
 
+def _end(process, hard=False):
+    """A program with everything it started itself: what sets up a tool has pip at work, and a tool may have others."""
+    if os.name == "posix":
+        try:
+            os.killpg(process.pid, signal.SIGKILL if hard else signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+    elif hard:
+        process.kill()
+    else:
+        process.terminate()
+
+
 class Desk:
     def __init__(self, data, local=datetime.fromtimestamp, shipped=None, clock=time.time):
         self.data, self.local, self.clock = os.path.abspath(data), local, clock
@@ -57,18 +72,27 @@ class Desk:
         os.makedirs(self.data, exist_ok=True)
         self.settings = store.kept(self._path("settings.json"), SETTINGS, self.notes)
         self.state = store.kept(self._path("state.json"), STATE, self.notes)
-        if not self.settings["out"]:
-            self.settings["out"] = secrets.token_urlsafe(18)
-            self.save_settings()
+        for word in ("out", "art"):   # part of an address: that of the files for other programs, and that of the pictures
+            if not self.settings[word]:
+                self.settings[word] = secrets.token_urlsafe(18)
+                self.save_settings()
         self.shipped = addons.shipped() if shipped is None else shipped
         self.tools = {}
         self._load_tools()
         self.contact, self.watched, self.up, self.unread = {}, {}, {}, {}
         self.children, self.readers, self.results = {}, {}, {}
         self.dirty = False
+        self.shelf = Shelf(self, Refused)
         now = clock()
+        for name in self.tools:
+            self._fit(name)
+        # An installation may have been cut off, at any point of it. A gigabyte takes its time to go.
+        rest = [name for name in self.tools if self.tools[name].get("install") and engine.rests(self.folder(name, "inside"))]
+        self.cleaning = threading.Thread(target=lambda: [self._tidy(name) for name in rest], daemon=True)
+        if rest:
+            self.cleaning.start()
         for name, run in list(self.state["running"].items()):
-            if name not in self.tools or self.tools[name]["kind"] != "container":
+            if name not in self.tools or self.ours(run):
                 self._finish(run, "interrupted", now)   # a program of ours ended with us
             else:
                 self.contact[name] = {"at": now, "actions": [], "words": False}
@@ -90,14 +114,91 @@ class Desk:
         self.dirty = False
 
     def _load_tools(self):
-        self.tools = dict(self.shipped)
+        self.tools = {name: self._here(name, table) for name, table in self.shipped.items()}
         for name, table in self.settings["tools"].items():
             try:
                 if name in self.shipped or not addons.number_of(name):
                     raise addons.Wrong("the name is taken or not a name")
-                self.tools[name] = addons.check(table)
+                self.tools[name] = self._here(name, addons.check(table))
             except addons.Wrong as error:
                 self.notes.append({"code": "tool", "file": str(name), "detail": str(error)})
+
+    # ---- projects that were set up inside the desk
+
+    def _here(self, name, table) -> dict:
+        """The description of a tool as it stands: one that was set up in the desk is a program of the desk from then on."""
+        about = engine.installed(self.folder(name, "inside")) if table.get("install") else None
+        return addons.inside(table, about) if about else table
+
+    def _again(self, name):
+        """After something was set up or taken away."""
+        table = self.shipped.get(name) or addons.check(self.settings["tools"][name])
+        self.tools[name] = self._here(name, table)
+        self._fit(name)
+
+    def _fit(self, name):
+        """A tool has other actions and settings in the desk than in its container. What was chosen for one way of
+        running it is put aside while it runs the other way, and is there again afterwards."""
+        own, kind = self.settings["addons"].setdefault(name, {}), self.tools[name]["kind"]
+        was = own.get("kind") or (self.shipped.get(name) or self.tools[name])["kind"]
+        if was != kind:
+            parts = ("settings", "schedule", "on")
+            own.setdefault("kept", {})[was] = {part: own.pop(part) for part in parts if part in own}
+            own.update({"on": kind == "program" or name not in self.shipped, **own["kept"].pop(kind, {})})
+            if "schedule" in own:
+                own["schedule"]["since"] = self.clock()   # a time that passed meanwhile is not made up
+            self.state["planned"].pop(name, None)
+        if own.get("kind") != kind:
+            own["kind"] = kind
+            self.save_settings()
+
+    def _tidy(self, name):
+        try:
+            engine.tidy(self.folder(name, "inside"))
+        except OSError:
+            pass   # what cannot be taken away now is taken away at the next start
+
+    def install(self, name, newest, now):
+        """Sets a tool up, or its newest version beside the one that is there. It is a run like any other."""
+        recipe = self.tools[name].get("install")
+        if not recipe:
+            raise Refused("no_action")
+        store.write_json(self.folder(name, "recipe.json"), {**{k: recipe[k] for k in ("repository", "version", "commit", "requirements", "keep", "try")}, **({"commit": "newest"} if newest else {})})
+        return self._queue(name, "install", "you", now, {})
+
+    def give_back(self, name):
+        """The version before takes the place of the one that is there."""
+        self._rests(name)
+        if not engine.back(self.folder(name, "inside")):
+            raise Refused("no_before")
+        self._again(name)
+        self.journal("tool_back", tool=name)
+
+    def uninstall(self, name, everything):
+        self._rests(name)
+        engine.remove(self.folder(name, "inside"), everything)
+        if everything and os.path.exists(self._path("keys", f"tool-{name}.json")):
+            os.remove(self._path("keys", f"tool-{name}.json"))
+        self._again(name)
+        if everything:
+            self.settings["addons"][name].get("kept", {}).pop("program", None)
+            self.save_settings()
+        self.journal("tool_removed", tool=name)
+
+    def _rests(self, name):
+        if name in self.state["running"] or any(r["addon"] == name for r in self.state["queue"]):
+            raise Refused("running")
+
+    def ours(self, run) -> bool:
+        """Whether a run is a program of the desk; otherwise it is one of a container that asks for its work."""
+        return run["action"] == "install" or self.tools[run["addon"]]["kind"] == "program"
+
+    def secrets_of(self, name) -> dict:
+        """What was entered for a tool and is shown nowhere: a key it needs for another service."""
+        try:
+            return store.read_json(self._path("keys", f"tool-{name}.json"), {})
+        except store.Damaged:
+            return {}
 
     def journal(self, what, **about):
         """One line for whatever was started, stopped or changed, without titles and without keys."""
@@ -125,7 +226,27 @@ class Desk:
         except (OSError, ValueError):
             return ""
 
-    def set_server(self, server, url, key, page=""):
+    def has(self, server) -> bool:
+        return server in self.settings["servers"] and bool(self.key(server))
+
+    def surroundings(self, uses=()) -> dict:
+        """What a program of the desk is given to see, with the addresses of the servers it reads and the files their
+        keys lie in."""
+        kept = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "TZ", "LANG", "LD_LIBRARY_PATH", "PYTHONHOME")
+        env = {**{k: v for k, v in os.environ.items() if k.upper() in kept}, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": APP}
+        for server in filter(self.has, uses):
+            env[server.upper() + "_URL"] = self.settings["servers"][server]["url"]
+            env[server.upper() + "_KEY_FILE"] = self._path("keys", server)
+        if "PLEX_URL" in env:
+            env["PLEX_FILMS"] = ",".join(self.settings["servers"]["plex"].get("films", ()))
+        return env
+
+    def other_art(self):
+        """The word in the addresses of the pictures is another one from now on, for whoever was sent away."""
+        self.settings["art"] = secrets.token_urlsafe(18)
+        self.save_settings()
+
+    def set_server(self, server, url, key, page="", films=None):
         """A changed address needs its key again: the one that is kept could otherwise be sent to a stranger."""
         old = self.settings["servers"].get(server, {})
         if not url:
@@ -141,13 +262,18 @@ class Desk:
             elif old.get("url") != url or not self.key(server):
                 raise Refused("key_needed")
             self.settings["servers"][server] = {"url": url, "page": judge.web_address(page).rstrip("/") if page else ""}
+            if server == "plex":
+                self.settings["servers"][server]["films"] = [str(f) for f in (old.get("films", ()) if films is None else films) if re.fullmatch(r"[0-9]{1,6}", str(f))][:20]
         self.save_settings()
+        self.shelf.anew()
         self.journal("server", server=server, set=bool(url))
 
     def ready(self, name) -> bool:
-        """A program that reads servers needs one of them."""
-        uses = self.tools[name]["uses"]
-        return not uses or any(s in self.settings["servers"] and self.key(s) for s in uses)
+        """The check reads the servers there are, so one is enough for it; another project needs each that it names."""
+        uses, about = self.tools[name]["uses"], self.tools[name].get("inside")
+        if about and not engine.fits(about):
+            return False
+        return not uses or (all if about else any)(map(self.has, uses))
 
     def token(self, name) -> str:
         """The word a tool shows when it reports; made when it is first asked for."""
@@ -190,6 +316,8 @@ class Desk:
         for part in (self.contact, self.watched, self.up, self.results, self.unread):
             part.pop(name, None)
         self.new_token(name)
+        if os.path.exists(self._path("keys", f"tool-{name}.json")):
+            os.remove(self._path("keys", f"tool-{name}.json"))
         shutil.rmtree(self.folder(name), ignore_errors=True)
         self.save_settings()
         self.save_state()
@@ -198,7 +326,11 @@ class Desk:
     def configure(self, name, now, on=None, schedule=None, values=None, log=None):
         tool, own = self.tools[name], self.own(name)
         if values is not None:
-            own["settings"] = addons.settings(tool, values)
+            hidden = {s["key"] for s in tool["settings"] if s["type"] == "secret"}
+            own["settings"] = addons.settings(tool, {k: v for k, v in values.items() if k not in hidden})
+            given = addons.settings(tool, {k: v for k, v in values.items() if k in hidden and v})
+            if given:
+                store.write_json(self._path("keys", f"tool-{name}.json"), {**self.secrets_of(name), **given}, private=True)
         if schedule is not None:
             own["schedule"] = {**addons.schedule(schedule, tool["actions"]), "on": bool(schedule.get("on")), "since": now}
             self.state["planned"].pop(name, None)
@@ -240,17 +372,20 @@ class Desk:
         chosen = next((a for a in tool["actions"] if a["id"] == action), None) if tool else None
         if not chosen:
             raise Refused("no_action")
-        if name in self.state["running"] or any(r["addon"] == name for r in self.state["queue"]):
-            raise Refused("already")
         if not self.ready(name):
             raise Refused("setup")
         if by == "you" and chosen not in self.offers(name, now):
             raise Refused("not_connected")
+        return self._queue(name, action, by, now, self._values(name, values))
+
+    def _queue(self, name, action, by, now, values):
+        if name in self.state["running"] or any(r["addon"] == name for r in self.state["queue"]):
+            raise Refused("already")
         stamp = self.local(now).strftime("%Y%m%d-%H%M%S")
         used = {r["id"] for r in self.state["runs"].get(name, ())}
         run_id = next(i for i in (f"{stamp}-{name}{n}" for n in ("", *(f"-{k}" for k in range(2, 99)))) if i not in used)
         run = {"id": run_id, "addon": name, "action": action, "by": by, "asked": now, "started": None, "ended": None, "state": "waiting", "exit": None, "received": 0,
-               "marks": None, "settings": self._values(name, values), "stop": False}
+               "marks": None, "settings": values, "stop": False}
         self.state["queue"].append(run)
         self.save_state()
         self.journal("asked", tool=name, action=action, by=by)
@@ -259,7 +394,8 @@ class Desk:
     def _values(self, name, values=None) -> dict:
         """What a run is given: what was saved, and the default of what was not, since that is what the page shows."""
         tool = self.tools[name]
-        saved = addons.settings(tool, values if values is not None else self.own(name)["settings"])
+        known = {s["key"] for s in tool["settings"]}   # a newer version may have dropped one
+        saved = addons.settings(tool, values if values is not None else {k: v for k, v in self.own(name)["settings"].items() if k in known})
         return {k: v for k, v in {**{s["key"]: s["default"] for s in tool["settings"]}, **saved}.items() if v != ""}
 
     def stop(self, name, now):
@@ -271,7 +407,7 @@ class Desk:
         elif run:
             run["stop"], run["stop_at"] = True, now
             if name in self.children:
-                self.children[name]["process"].terminate()
+                _end(self.children[name]["process"])
             self.save_state()
         else:
             raise Refused("not_running")
@@ -333,8 +469,8 @@ class Desk:
     def busy(self) -> str:
         """The tool that stands in the way of others: only one that changes things runs at a time, and one that is
         only watched counts too, since it cannot be asked to wait."""
-        for name in self.state["running"]:
-            if self.tools[name]["alone"]:
+        for name, run in self.state["running"].items():
+            if self.tools[name]["alone"] and run["action"] != "install":
                 return name
         return next((n for n, w in self.watched.items() if w.get("state") == "running" and self.tools[n]["alone"]), "")
 
@@ -342,9 +478,12 @@ class Desk:
         for run in list(self.state["queue"]):
             name = run["addon"]
             tool = self.tools[name]
-            if name in self.state["running"] or tool["alone"] and self.busy():   # one that was given up may have come back
+            ours = self.ours(run)
+            if self.cleaning.is_alive() and (run["action"] == "install" or tool.get("inside")):
                 continue
-            if tool["kind"] == "container" and not self.connected(name, now):
+            if name in self.state["running"] or tool["alone"] and run["action"] != "install" and self.busy():   # one that was given up may have come back
+                continue
+            if not ours and not self.connected(name, now):
                 if now - run["asked"] > PATIENCE:
                     self.state["queue"].remove(run)
                     self._finish(run, "skipped", now, "not_connected")
@@ -354,7 +493,7 @@ class Desk:
             run["state"], run["handed"] = "starting", now
             try:
                 store.write(self.folder(name, "output.log"), b"")
-                if tool["kind"] == "program":
+                if ours:
                     self._start(run, now)
             except OSError as error:   # a full disk, most of all
                 self._finish(run, "failed", now, str(error))
@@ -362,9 +501,9 @@ class Desk:
 
     def _lost(self, now):
         for name, run in list(self.state["running"].items()):
-            if self.tools[name]["kind"] == "program" and name not in self.children:
+            if self.ours(run) and name not in self.children:
                 self._finish(run, "failed", now)
-            elif self.tools[name]["kind"] == "container" and now - max(self.contact.get(name, {"at": 0})["at"], run.get("handed", 0)) > LOST:
+            elif not self.ours(run) and now - max(self.contact.get(name, {"at": 0})["at"], run.get("handed", 0)) > LOST:
                 self._finish(run, "lost", now)
 
     # ---- programs that come with the desk
@@ -374,29 +513,43 @@ class Desk:
         tool, work = self.tools[name], self.folder(name, "work")
         shutil.rmtree(work, ignore_errors=True)
         os.makedirs(work, exist_ok=True)
-        if tool["ignore"]:
+        if tool.get("ignore"):
             store.write_json(os.path.join(work, "ignore.json"), {"unknown_codes": "skip", **self.put_aside(name, now)})
         words = {"python": sys.executable, "work": work, "language": self.settings["language"], "collection_language": self.settings["collection_language"] or self.settings["language"]}
-        command = [part.format(**words) for part in next(a for a in tool["actions"] if a["id"] == run["action"])["command"]]
-        kept = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "TZ", "LANG", "LD_LIBRARY_PATH", "PYTHONHOME")
-        env = {k: v for k, v in os.environ.items() if k.upper() in kept}
-        env.update(run["settings"], PYTHONUNBUFFERED="1", PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=APP)
-        for server in tool["uses"]:
-            if server in self.settings["servers"] and self.key(server):
-                env[server.upper() + "_URL"] = self.settings["servers"][server]["url"]
-                env[server.upper() + "_KEY_FILE"] = self._path("keys", server)
+        inside, env, place = self.folder(name, "inside"), self.surroundings(tool["uses"]), APP
+        env.update(run["settings"])
+        if run["action"] == "install":
+            command = [sys.executable, "-m", "library_desk.engine", inside, self.folder(name, "recipe.json")]
+        else:
+            if tool.get("inside"):   # a project of somebody else sees its own files and what it was given, and nothing of the desk
+                code = os.path.join(inside, *tool["inside"]["path"].split("/"))
+                words.update(data=os.path.join(inside, "data"), code=os.path.join(code, "code"),
+                             **{f"{s}_{what}": value for s in ("radarr", "sonarr", "plex") for what, value in (("url", self.settings["servers"].get(s, {}).get("url", "")), ("key", self.key(s)))})
+                place = words["code"]
+                env = {**engine.surroundings(inside), **run["settings"], **self.secrets_of(name), **{k: v.format(**words) for k, v in tool["env"].items()}, "PYTHONPATH": os.path.join(code, "libs"), "RESULT_FILE": os.path.join(work, "result.json")}
+            command = [part.format(**words) for part in next(a for a in tool["actions"] if a["id"] == run["action"])["command"]]
+            if tool.get("prepare"):   # a part of the desk writes its settings first and then starts it
+                env.update(DESK_CODE=place, DESK_LIBS=env["PYTHONPATH"], DESK_DATA=words["data"], PYTHONPATH=APP, DESK_FILMS=self.folder("library-check", "out", "library_check_films.yml"),
+                           DESK_SHOWS=self.folder("library-check", "out", "library_check_shows.yml"))
+                command, place = [sys.executable, "-m", tool["prepare"], *command], APP
         run["started"], run["state"] = now, "running"
         with open(self.folder(name, "output.log"), "wb") as out:
-            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=APP, env=env)
-        self.children[name] = {"process": process, "read": 0}
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=place, env=env, start_new_session=os.name == "posix")
+        self.children[name] = {"process": process, "read": 0, "installs": run["action"] == "install"}
 
     def _programs(self, now):
         for name, child in list(self.children.items()):
             run, process = self.state["running"].get(name), child["process"]
             ended = process.poll()
             if run is None:
-                process.kill()
+                _end(process, hard=True)
                 del self.children[name]
+                if child["installs"]:
+                    try:
+                        process.wait(5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    self._tidy(name)
                 continue
             with open(self.folder(name, "output.log"), "rb") as f:
                 f.seek(child["read"])
@@ -404,12 +557,15 @@ class Desk:
             child["read"] += len(data)
             self._read(run, data)
             if ended is None:
-                too_long = now - run["started"] > self.tools[name]["limit_minutes"] * 60
-                if too_long and not run["stop"]:
+                # Of a project of somebody else the page says at its limit that it takes longer than usual. It is ended
+                # much later, since one that hangs would keep the others from their work for ever.
+                limit = self.tools[name]["limit_minutes"]
+                limit = 180 if child["installs"] else max(3 * limit, 1440) if self.tools[name].get("inside") else limit
+                if now - run["started"] > limit * 60 and not run["stop"]:
                     run["stop"], run["stop_at"], run["why"] = True, now, "too_long"
-                    process.terminate()
+                    _end(process)
                 elif run["stop"] and now - run["stop_at"] > 10:
-                    process.kill()
+                    _end(process, hard=True)
                 continue
             if data:
                 continue   # there may be more to read; the end is taken at the next look
@@ -420,25 +576,34 @@ class Desk:
             except OSError:
                 pass
             self._finish(run, "failed" if run.get("why") == "too_long" else "stopped" if run["stop"] else ended, now, run.get("why", ""), raw)
+            if run["action"] == "install":
+                self._tidy(name)   # it does so itself, unless it had to be killed
+                self._again(name)
 
     def close(self, now):
         """The desk itself ends: its own programs end with it, a tool in a container goes on."""
         with self.lock:
             for name, child in list(self.children.items()):
-                child["process"].terminate()
+                _end(child["process"])
                 try:
                     child["process"].wait(5)
                 except subprocess.TimeoutExpired:
-                    child["process"].kill()
+                    _end(child["process"], hard=True)
                 if name in self.state["running"]:
                     self._finish(self.state["running"][name], "interrupted", now)
             self.children.clear()
+            self.shelf.close()
             self.save_state()
 
     # ---- what a run shows and how it ends
 
-    def _rules(self, name):
-        return judge.Rules(self.tools[name]["result"], self.tools[name]["shipped"])
+    def _rules(self, name, tool=None):
+        tool = tool or self.tools[name]
+        return judge.Rules(tool["result"], tool["shipped"], self.hidden(name))
+
+    def hidden(self, name) -> list:
+        """Every word that no output may show: the keys, and those that are part of an address."""
+        return [*(self.key(s) for s in ("radarr", "sonarr", "plex")), *self.secrets_of(name).values(), self.settings["out"], self.settings["art"]]
 
     def _reader(self, run):
         if run["id"] not in self.readers:
@@ -463,8 +628,8 @@ class Desk:
             if end != "lost":   # it may be heard again, and go on in the middle of a line
                 reader.end()
             run["marks"] = reader.marks
-            action = next((a for a in tool["actions"] if a["id"] == run["action"]), {"judged": True})
-            state = judge.outcome(reader.rules if action["judged"] else judge.Rules({"ok_codes": tool["result"]["ok_codes"]}, False), reader.marks, end)
+            action = {"judged": False} if run["action"] == "install" else next((a for a in tool["actions"] if a["id"] == run["action"]), {"judged": True})
+            state = judge.outcome(reader.rules if action["judged"] else judge.Rules({"ok_codes": [0] if run["action"] == "install" else tool["result"]["ok_codes"]}, False), reader.marks, end)
         else:
             state = end if isinstance(end, str) else "failed"
         run.update(state=state, exit=end if isinstance(end, int) else None, ended=now, why=why, facts=(run["marks"] or {}).get("facts", {}))
@@ -488,7 +653,7 @@ class Desk:
     def hello(self, name, actions, fresh, now) -> str:
         run = self.state["running"].get(name)
         self.contact[name] = {"at": now, "actions": [a for a in actions if re.fullmatch(r"[a-z][a-z0-9_]{0,30}", a)], "words": True}
-        if not run:
+        if not run or run["action"] == "install":   # while it is set up in the desk, its container goes on asking
             return ""
         if run["state"] == "running":
             # It asks for work, so it does not have this run any more: its container was started again.
@@ -584,7 +749,7 @@ class Desk:
                 if (about.st_size, about.st_mtime) != (seen["size"], seen["written"]) or not seen["marks"]:
                     seen.update(size=about.st_size, written=about.st_mtime)
                     seen["opening"] = opening
-                    seen["marks"], seen["last"], ended = self._told(tool, log, place["size"], about.st_size)
+                    seen["marks"], seen["last"], ended = self._told(self._rules(name, tool), log, place["size"], about.st_size)
             except OSError as error:
                 about = None
                 seen.update(state="unreadable", why=type(error).__name__, size=None)
@@ -628,9 +793,9 @@ class Desk:
             f.seek(start)
             return f.read(length)
 
-    def _told(self, tool, log, start, size):
+    def _told(self, rules, log, start, size):
         """What the log shows from `start` on: of the last run, the last time that stands there, and the runs before it."""
-        rules, at, marks = judge.Rules(tool["result"], tool["shipped"]), max(start, size - TAIL), None
+        at, marks = max(start, size - TAIL), None
         if at > start:   # the start of a long run is not in the last part of the log
             head = judge.Log(rules)
             head.feed(self._part(log, start, 65536))
@@ -674,7 +839,7 @@ class Desk:
         while number in used:
             number = f"{plain}{len(number) - len(plain) + 2}"
         self._history({"id": number, "addon": name, "action": "", "by": "itself", "asked": begun, "started": begun, "ended": ended, "exit": None, "why": "",
-                       "state": judge.outcome(judge.Rules(tool["result"], tool["shipped"]), marks, None), "facts": marks["facts"]})
+                       "state": judge.outcome(self._rules(name), marks, None), "facts": marks["facts"]})
         self.state["runs"][name].sort(key=lambda r: r["asked"], reverse=True)
 
     @staticmethod

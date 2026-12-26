@@ -9,7 +9,7 @@
 #
 """Looks through a finished package as DSM would, and starts what is in it. On Linux:
 
-    packaging/synology/check.py dist/LibraryDesk-0.2.0-0001-x86_64.spk
+    packaging/synology/check.py dist/LibraryDesk-0.3.0-0002-x86_64.spk
 
 It does what DSM does with the scripts, in a folder of its own and as whoever calls it: not as root. What only DSM
 can show - the notice about an unknown publisher, the icon on its desktop, the firewall - is not seen here."""
@@ -31,7 +31,7 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tests import standin   # noqa: E402
 
-LICENCES = {"python", "python-parts", "openssl-3", "sqlite", "zlib", "bzip2", "liblzma", "libffi", "expat", "mpdecimal", "libuuid"}
+LICENCES = {"python", "python-parts", "openssl-3", "sqlite", "zlib", "bzip2", "liblzma", "libffi", "expat", "mpdecimal", "libuuid", "ibm-plex"}
 SCRIPTS = {"start-stop-status", "preinst", "postinst", "preuninst", "postuninst", "preupgrade", "postupgrade"}
 
 
@@ -59,12 +59,13 @@ def layout(path):
     with tarfile.open(fileobj=io.BytesIO(files["package.tgz"]), mode="r:gz") as target:
         inside = {m.name.removeprefix("./"): m for m in target}
         read = {n: target.extractfile(inside[n]).read() for n in inside if inside[n].isfile() and n.startswith(("ui/", "conf/"))}
-    for needed in ("app/library_desk/__main__.py", "app/library_desk/static/app.js", "app/library_desk/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
+    for needed in ("app/library_desk/__main__.py", *(f"app/library_desk/static/{n}" for n in ("app.js", "base.js", "library.js", "tools.js", "font-400.woff2")), "app/library_desk/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
                    "doc/LICENSE", "doc/THIRD-PARTY.txt", *(f"doc/licences/{n}.txt" for n in LICENCES), json.loads(files["conf/resource"])["port-config"]["protocol-file"]):
         assert needed in inside, needed
     for name, member in inside.items():
         assert not name.startswith(("/", "..")) and "__pycache__" not in name and member.uid == 0, name
         assert not member.issym() or not member.linkname.startswith(("/", "..")), f"{name} leads out"
+    assert len([n for n in inside if re.search(r"/ensurepip/_bundled/pip-[^/]+\.whl$", n)]) == 1, "the pip that sets up a project"
     assert not [n for n in inside if re.search(r"/lib-dynload/(_dbm|_gdbm|_curses|readline|_tkinter)|/lib(ncurses|tcl|tk|gdbm|db)[^/]*\.so", n)], "a library whose licence is not here"
     (app, tile), = json.loads(read["ui/config"])[".url"].items()
     assert app == info["dsmappname"] and tile["port"] == info["adminport"]
@@ -108,6 +109,8 @@ def life(path, info):
                 except OSError:
                     pass
             return mine
+        pip = subprocess.run([place / "target/python/bin/python3", "-B", "-c", "from library_desk import engine; import subprocess, sys; sys.exit(subprocess.run([*engine.pip(), '--version']).returncode)"], cwd=place / "target/app", env={**env, "PYTHONDONTWRITEBYTECODE": "1"}, stdout=subprocess.PIPE, timeout=60)
+        assert pip.returncode == 0 and str(place / "target").encode() in pip.stdout, "pip answers from where it lies"
         assert [script(n) for n in ("preinst", "postinst")] == [0, 0]
         assert (script("start-stop-status", "prestart"), script("start-stop-status", "status")) == (0, 3)
         assert script("start-stop-status", "start") == 0, (place / "var/desk.log").read_text()

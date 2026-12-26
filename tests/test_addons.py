@@ -113,8 +113,10 @@ class Descriptions(unittest.TestCase):
 
     def test_what_ships_is_whole_in_every_language(self):
         for name, tool in addons.shipped().items():
+            of = lambda t: [s[k] for s in t["settings"] for k in ("label", "help") if s[k]] + [f["label"] for f in t["result"]["facts"]] + [a["label"] for a in t["actions"]] + [t[k] for k in ("changes",) if t.get(k)]
             texts = [tool[k] for k in ("name", "about", "changes", "stop_warning") if tool.get(k)] + [a["label"] for a in tool["actions"]]
             texts += [s[k] for s in tool["settings"] for k in ("label", "help") if s[k]] + [f["label"] for f in tool["result"]["facts"]]
+            texts += of(addons.inside(tool, {"path": "x", "version": "1"})) if tool.get("install") else []
             for language, table in tool["words"].items():
                 self.assertEqual([t for t in texts if t not in table and t != tool["name"]], [], f"{name}, {language}")
                 self.assertEqual([t for t in table if t not in texts], [], f"{name}, {language}: a translation nothing uses")
