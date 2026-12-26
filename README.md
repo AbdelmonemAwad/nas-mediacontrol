@@ -26,6 +26,7 @@ arrived and the day it was first shown. This program compares them.
 | **Incomplete** | `short` | A film under 70 % of its listed length and at least 15 minutes short; under 86 % and 12 minutes is only *look at*, since another cut gives the same figure. An episode under 60 % and 6 minutes, or 80 % and 8 minutes for *look at*, of its listing **and** of the usual length of its season; with only one of the two known it is *look at*. |
 | **Another episode** | `other_episode` | The file name carries the title of a different episode of the same series. |
 | **Another series** | `other_series` | Every file of a season, five or more, runs 15 to 60 % longer than listed, all by about as much. Only *look at*: often the files belong to another series of the same name. |
+| **Swapped names** | `swapped` | Two files carry each other's title. Only *look at*: both episodes are there, and it is often the listing that changed its order. |
 | **Dub only** | `dub_only` | Every audio track names its language, and none is the original language. |
 | **Too early** | `before_release` | The file arrived before the first showing. Alone it is only *look at*; with a fault found in the same episode it counts as certain. |
 | **Unreadable** | `unreadable` | Radarr or Sonarr could read no length from the file. |

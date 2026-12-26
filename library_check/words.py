@@ -61,6 +61,8 @@ class Words:
             return self("early", added=in_order(d["added"]), released=in_order(d["released"]))
         if code == "other_series":
             return self("whole_season", minutes=d["minutes"], expected=d["expected"])
+        if code == "swapped":
+            return self("swapped", season=d["season"], episode=d["episode"])
         if code == "other_episode":
             return self("other", season=d["season"], episode=d["episode"], title=f"\u2068{d['title']}\u2069")
         return self("unreadable")

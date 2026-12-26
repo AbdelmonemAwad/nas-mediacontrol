@@ -123,6 +123,14 @@ class Series(unittest.TestCase):
         self.assertEqual(codes(row["findings"]), [("other_episode", "high")])
         self.assertEqual(row["findings"][0].detail["episode"], 1)
 
+    def test_two_files_with_each_others_title_are_only_swapped(self):
+        season = show(["55:00", "55:00", "55:00"], {1: "The Lamp's Long Shadow", 2: "A Quiet Harbour", 3: "Rain at Noon"})
+        season["files"][0]["path"], season["files"][1]["path"] = "/tv/X/X S02E01 A Quiet Harbour.mkv", "/tv/X/X S02E02 The Lamps Long Shadow.mkv"
+        self.assertEqual([codes(r["findings"]) for r in rules.check_series(season)], [[("swapped", "medium")]] * 2)
+        season["files"][0]["path"] = "/tv/X/X S02E01.mkv"
+        row, = rules.check_series(season)
+        self.assertEqual(codes(row["findings"]), [("other_episode", "high")])
+
     def test_own_title_wins(self):
         titles = {1: "The Long Way", 2: "The Long Way Home"}
         self.assertEqual(rules.check_series(show(["55:00", "55:00"], titles, path="/tv/X/X S02E02 The Long Way Home.mkv")), [])

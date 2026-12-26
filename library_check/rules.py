@@ -134,7 +134,7 @@ def check_series(series: dict, ignore: dict | None = None) -> list[dict]:
         episodes = sorted(by_file.get(file["id"], []), key=lambda e: (e["season"], e["episode"]))
         if episodes:
             rows.append((file, episodes, seconds(file.get("length"))))
-    titles, longer = _distinct_titles(series), _longer_seasons(rows)
+    longer, named = _longer_seasons(rows), _other_titles(rows, _distinct_titles(series), series.get("title"))
     out = []
     for file, episodes, length in rows:
         season, found, skip = episodes[0]["season"], [], (ignore or {}).get(str(file["id"]), ())
@@ -144,7 +144,7 @@ def check_series(series: dict, ignore: dict | None = None) -> list[dict]:
             found += _episode_length(length, file, episodes, rows)
             if season in longer and len(episodes) == 1:
                 found.append(Finding("other_series", MEDIUM, longer[season]))
-        found += _other_title(file, episodes, titles, series.get("title"))
+        found += named.get(file["id"], [])
         audio = check_audio(series.get("original_language"), file.get("audio"), file.get("tracks"))
         if audio:
             found.append(audio)
@@ -216,6 +216,19 @@ def _distinct_titles(series) -> dict[str, list[dict]]:
                 and not re.fullmatch(r"(episode|part|chapter|day|week|pilot)\b.{0,12}", title)):
             titles.setdefault(title, []).append(episode)
     return titles
+
+
+def _other_titles(rows, titles, series_title) -> dict[int, list[Finding]]:
+    """What the file names say, by file. Two files that carry each other's title are both there: they were
+    swapped, or the listing changed its order after they were named. Neither needs replacing."""
+    named = {file["id"]: _other_title(file, episodes, titles, series_title) for file, episodes, _ in rows}
+    says = {(episodes[0]["season"], episodes[0]["episode"]): (found[0].detail["season"], found[0].detail["episode"])
+            for file, episodes, _ in rows if len(episodes) == 1 and (found := named[file["id"]])}
+    for file, episodes, _ in rows:
+        own = (episodes[0]["season"], episodes[0]["episode"])
+        if own in says and says.get(says[own]) == own:
+            named[file["id"]] = [Finding("swapped", MEDIUM, named[file["id"]][0].detail)]
+    return named
 
 
 def _other_title(file, episodes, titles, series_title) -> list[Finding]:
