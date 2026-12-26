@@ -329,26 +329,28 @@ class Desk:
 
     def configure(self, name, now, on=None, schedule=None, values=None, log=None):
         tool, own = self.tools[name], self.own(name)
-        if values is not None:
-            hidden = {s["key"] for s in tool["settings"] if s["type"] == "secret"}
-            own["settings"] = addons.settings(tool, {k: v for k, v in values.items() if k not in hidden})
-            given = addons.settings(tool, {k: v for k, v in values.items() if k in hidden and v})
-            if given:
-                store.write_json(self._path("keys", f"tool-{name}.json"), {**self.secrets_of(name), **given}, private=True)
-        if schedule is not None:
-            own["schedule"] = {**addons.schedule(schedule, tool["actions"]), "on": bool(schedule.get("on")), "since": now}
-            self.state["planned"].pop(name, None)
-        if log is not None:
+        if log is not None:   # what may be refused comes before anything is changed
             log = str(log).strip()
             inside = os.path.realpath(log) if log else ""
             if log and (not os.path.isabs(log) or re.search(r"[\x00-\x1f]", log) or len(log) > 500):
                 raise Refused("log_path")
             if inside and (inside + os.sep).startswith(os.path.realpath(self.data) + os.sep):
                 raise Refused("log_path")
-            if log != own["log"]:   # the same one is read on from where it was
-                own["log"] = log
-                self.watched.pop(name, None)
-                self.state["logs"].pop(name, None)
+        if schedule is not None:
+            schedule = {**addons.schedule(schedule, tool["actions"]), "on": bool(schedule.get("on")), "since": now}
+        if values is not None:
+            hidden = {s["key"] for s in tool["settings"] if s["type"] == "secret"}
+            shown, given = addons.settings(tool, {k: v for k, v in values.items() if k not in hidden}), addons.settings(tool, {k: v for k, v in values.items() if k in hidden and v})
+            own["settings"] = shown
+            if given:
+                store.write_json(self._path("keys", f"tool-{name}.json"), {**self.secrets_of(name), **given}, private=True)
+        if schedule is not None:
+            own["schedule"] = schedule
+            self.state["planned"].pop(name, None)
+        if log is not None and log != own["log"]:   # the same one is read on from where it was
+            own["log"] = log
+            self.watched.pop(name, None)
+            self.state["logs"].pop(name, None)
         if on is not None:
             if on and not own["on"]:
                 own["schedule"]["since"] = now   # a time that passed while it was off is not made up

@@ -68,6 +68,13 @@ class Case(unittest.TestCase):
 
 
 class Runs(Case):
+    def test_what_is_refused_changes_nothing(self):
+        before = json.dumps(self.desk.own("sweeper"))
+        for wrong in ({"log": "beside/me.log"}, {"schedule": {"on": True, "action": "run", "time": "04:00", "days": []}}, {"values": {"NOBODY": "1"}}):
+            with self.assertRaises((Refused, ValueError)):
+                self.desk.configure("sweeper", self.now, **{"schedule": {"on": True, "action": "run", "time": "04:00", "days": [1]}, "log": os.path.abspath("other.log"), **wrong})
+            self.assertEqual(json.dumps(self.desk.own("sweeper")), before)
+
     def test_from_the_question_to_the_end(self):
         with self.assertRaises(Refused) as caught:
             self.desk.ask("sweeper", "run", "you", self.now)
