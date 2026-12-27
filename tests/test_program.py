@@ -13,6 +13,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from library_check import __main__ as program
 from library_check import output, rules, sources, words
@@ -194,6 +195,25 @@ class Program(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "redirects"):
             sources.fetch({"RADARR_URL": self.env["RADARR_URL"] + "moved", "RADARR_KEY": KEY})
         self.assertEqual(len(StandIn.seen), asked + 1)
+
+    def test_another_key_that_comes_while_it_is_read(self):
+        """With another address there comes another key, and the old one is still being asked."""
+        with tempfile.TemporaryDirectory() as folder:
+            path, given = os.path.join(folder, "key"), []
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(KEY)
+
+            def answer(request):
+                given.append(request.get_header("X-api-key"))
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("the-key-of-another-server")
+                return [{"id": 1, "hasFile": True, "title": "A", "statistics": {"episodeFileCount": 1}, "movieFile": {}}] if "Id=" not in request.full_url else []
+            with mock.patch.object(sources, "_answer", answer), mock.patch.object(sources, "_film", dict), mock.patch.object(sources, "_show", lambda env, show: sources.get(env, "SONARR", "episode?seriesId=1")):
+                sources.fetch({"RADARR_URL": "http://a", "RADARR_KEY_FILE": path, "SONARR_URL": "http://b", "SONARR_KEY_FILE": path})
+            self.assertEqual(given, [KEY] * 3)
+
+    def test_a_value_that_is_no_number(self):
+        self.assertEqual(sources.read(b'{"a": NaN, "b": 1e999, "c": -Infinity, "d": 1.5, "e": 7}'), {"a": None, "b": None, "c": None, "d": 1.5, "e": 7})
 
     def test_a_key_from_a_file(self):
         with tempfile.TemporaryDirectory() as folder:

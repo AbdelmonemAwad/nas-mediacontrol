@@ -353,9 +353,9 @@ class Language(unittest.TestCase):
         self.assertEqual(sorted(k for k in set(re.findall(r"\bmany\('(\w+)'", self.page)) if not any(name == k or k.endswith("_") and name.startswith(k) for name in table["counted"])), [])
 
     def test_every_error_and_state_has_its_sentence(self):
-        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py"))
-        codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
-        self.assertEqual(sorted(codes - set(self.tables["en"]["errors"])), [])
+        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "torrents.py", "apps.py"))
+        codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\(|Packed\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
+        self.assertEqual(sorted(codes - set(self.tables["en"]["errors"]) - set(self.tables["en"]["cannot"])), [])
         journal = set(re.findall(r'journal\("([a-z_]+)"', source))
         self.assertEqual(sorted(journal ^ set(self.tables["en"]["journal_whats"])), [])
         from library_desk.engine import WHY

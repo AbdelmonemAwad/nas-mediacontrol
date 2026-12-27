@@ -1,7 +1,7 @@
 # Library Desk on a Synology NAS
 
 For DSM 7.2 on an x86_64 model. The package brings its own Python, needs no other package, and runs as an account of its
-own, `librarydesk`, which can read none of your shared folders.
+own, `librarydesk`, which can read none of your shared folders unless you allow it.
 
 ## Install
 
@@ -11,8 +11,9 @@ own, `librarydesk`, which can read none of your shared folders.
    signed by Synology. Its sum is in the `.sha256` beside it.
 3. Open **Library Desk** from the main menu, or `http://<address of the NAS>:8780`, and choose a password **right
    away**: until one is chosen, whoever opens the page first chooses it.
-4. Under Settings, enter the addresses and API keys of Radarr and Sonarr. When they run on the same NAS, use
-   `http://127.0.0.1:<port>`, and give the address your browser uses in the last field.
+4. Under **Apps**, enter the addresses and API keys of Radarr and Sonarr, and of any other program you want to see and
+   control from here. When they run on the same NAS, use `http://127.0.0.1:<port>`, and give the address your browser uses
+   in the last field. Transmission wants the name and password of its own page.
 5. Start the first check, and set its schedule.
 
 **A newer version** is installed the same way, over the one that is there. Settings, findings, history and the tools set up
@@ -24,6 +25,19 @@ the router.
 
 Tools in containers come from another network, Docker's own. For them allow the subnet that Container Manager shows
 under Network as well, or give the container `network_mode: host` and the address `http://127.0.0.1:8780`.
+
+## The download folder
+
+Deleting, verifying and taking in are done by Transmission, Radarr, Sonarr and Lidarr themselves, so they work without any
+right to your files. Two things need one: reading the real length, sound and picture of a download from its file, and
+unpacking an archive. For them let the account into the folder your downloads arrive in: Control Panel, Shared Folder,
+that folder, Edit, Permissions, **System internal user**, `librarydesk`, read and write. Settings then shows what it can reach.
+
+- Unpacked files go into a folder of their own, `library-desk-unpacked`, beside the archive. The desk removes only what it
+  put there, once the file is in the library. The archive itself stays as it is, so sharing goes on.
+- Only archives that are stored are unpacked, RAR 4, RAR 5 and ZIP, in one part or many: films are packed that way. One that
+  is really compressed, or has a password, is named as such.
+- A program in a container may call the folder by another name. Settings has a place for such names.
 
 ## The collection inside Plex
 
@@ -86,4 +100,4 @@ leaves no process behind.
 By hand: version 0.2.0 was installed on DSM 7.2.1 and checked a library of several thousand films there.
 Version 0.3.0 was then installed over it through **Manual Install**: the sign-in, the servers, the schedule, what was
 found and what was left out all stayed.
-**Not tested yet:** a tool set up inside the desk on DSM.
+**Not tested yet:** a tool set up inside the desk on DSM, and the right to the download folder.

@@ -6,99 +6,63 @@
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version. It comes without any warranty; see the LICENSE file.
 #
-"""Radarr and Sonarr as the desk speaks to them: what is asked while somebody looks at a page, and the few things it
+"""Radarr, Sonarr and Lidarr as the desk speaks to them: what is asked while somebody looks at a page, and the few things it
 changes there because somebody pressed a button. A server's key goes to its own address and nowhere else."""
 from __future__ import annotations
 
 import http.client
-import json
 import re
-import urllib.error
-import urllib.parse
-import urllib.request
 
-NAMES = {"radarr": "Radarr", "sonarr": "Sonarr"}
-LARGEST = 80_000_000
+from .crates import UNDONE, UNPACKED
+from .wire import Silent, Wire, clean, whole
+
+NAMES = {"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr"}
 # Why a finished download is not in the library, by what the server says about it; the first that fits is taken.
-CAUSES = [("unread", "Unable to determine if file is a sample"), ("title", "title mismatch|matched to movie by ID|matched to series by ID|Unknown Movie|Unknown Series"), ("worse", "Not an upgrade|Not a Custom Format upgrade|Not a quality revision upgrade"),
+CAUSES = [("unread", "Unable to determine if file is a sample"),
+          ("title", "title mismatch|name mismatch|matched to movie by ID|matched to series by ID|Unknown Movie|Unknown Series|Unknown Artist|match is not close enough|Worst track match|No tracks matched|unmatched tracks"),
+          ("worse", "Not an upgrade|Not a Custom Format upgrade|Not a quality revision upgrade|fewer tracks than|contains more (?:tracks|episodes)"),
           ("done", "already imported|been imported"), ("sample", "^Sample$"), ("packed", "archive|multi-part|all episodes in seasons|Found multiple"),
-          ("unread", "Unable to parse|Invalid season|Unable to determine|No files found|Episode .* was not found|not found in the grabbed release")]
+          ("unread", "Unable to parse|Invalid season|Unable to determine|No files found|Episode .* was not found|not found in the grabbed release|missing tracks")]
 CAUSES = [(name, re.compile(pattern, re.I | re.M)) for name, pattern in CAUSES]
 EXTRA = re.compile(r"\b(sample|trailer|featurette)\b", re.I)
-VIDEO = re.compile(r"\.(mkv|mp4|avi|m2ts|ts|m4v|mov|wmv|mpg|mpeg|webm|iso)$", re.I)
+VIDEO = re.compile(r"\.(mkv|mp4|avi|m2ts|mts|ts|m4v|mov|wmv|asf|mpg|mpeg|m2v|vob|webm|iso|divx|rmvb|rm|flv|ogm|ogv|3gp)$", re.I)
+SLICE = re.compile(r"(^|[/\\])(VTS_\d\d_\d+|VIDEO_TS)\.VOB$", re.I)   # a piece of a DVD, and never a whole film
 
 
-class Silent(Exception):
-    """A server that did not do what it was asked. `code` is a word the page has a sentence for."""
-
-    def __init__(self, code, detail=""):
-        super().__init__(code)
-        self.code, self.detail = code, detail
-
-
-class Stay(urllib.request.HTTPRedirectHandler):
-    """urllib would send the key on to the new address, whatever server that is."""
-
-    def redirect_request(self, *args):
-        return None
-
-
-class Server:
+class Server(Wire):
     def __init__(self, name, url, key):
-        self.name, self.url, self.key = name, url.rstrip("/"), key
-
-    def _open(self, path, body=None, method=None, timeout=60, kind="application/json"):
-        data = None if body is None else json.dumps(body).encode("utf-8")
-        request = urllib.request.Request(self.url + "/api/v3/" + path, data, {"X-Api-Key": self.key, "Accept": kind, **({"Content-Type": "application/json"} if data else {})}, method=method)
-        try:
-            return urllib.request.build_opener(Stay).open(request, timeout=timeout)
-        except urllib.error.HTTPError as error:
-            said = ""
-            if error.code in (400, 404, 409, 500):
-                try:
-                    said = _said(json.loads(error.read(20_000)))
-                except (OSError, ValueError, http.client.HTTPException):
-                    pass
-            if error.code in (401, 403):
-                raise Silent("key_refused", NAMES[self.name]) from None
-            raise Silent("server_said", said or str(error.code)) from None
-        except TimeoutError:
-            raise Silent("server_slow", NAMES[self.name]) from None
-        except (OSError, http.client.HTTPException):
-            raise Silent("server_silent", NAMES[self.name]) from None
-
-    def ask(self, call, body=None, method=None, timeout=60, **query):
-        """What the server answers, read as JSON."""
-        call += "?" + urllib.parse.urlencode(query) if query else ""
-        try:
-            with self._open(call, body, method, timeout) as answer:
-                data = answer.read(LARGEST)
-            return json.loads(data) if data else {}
-        except TimeoutError:
-            raise Silent("server_slow", NAMES[self.name]) from None
-        except (OSError, ValueError, http.client.HTTPException):
-            raise Silent("server_silent", NAMES[self.name]) from None
+        super().__init__(NAMES[name], url, {"X-Api-Key": key}, "/api/v1/" if name == "lidarr" else "/api/v3/")
+        self.name, self.key = name, key
 
     def picture(self, number, name) -> bytes:
+        """The poster of a film or a series, and for music the cover of an album, which has the sizes of a poster."""
+        way = f"album/{int(number)}/cover-{250 if '250' in name else 500}.jpg" if self.name == "lidarr" else f"{int(number)}/{name}"
         try:
-            with self._open(f"mediacover/{int(number)}/{name}", timeout=30, kind="image/*") as answer:
+            with self.open(f"mediacover/{way}", timeout=30, kind="image/*") as answer:
                 if not answer.headers.get("Content-Type", "").startswith("image/"):
                     raise Silent("server_said")
-                return answer.read(20_000_000)
+                return whole(answer, 30, 20_000_000)
         except (OSError, http.client.HTTPException):
-            raise Silent("server_silent", NAMES[self.name]) from None
+            raise Silent("server_silent", self.label) from None
 
     def command(self, name, **more) -> int:
         return self.ask("command", {"name": name, **more})["id"]
+
+    def several(self, call, word, numbers) -> list:
+        """The rows with these numbers, a hundred at a time, since an address has its limit."""
+        numbers, out = sorted(numbers), []
+        for at in range(0, len(numbers), 100):
+            out += self.ask(f"{call}?" + "&".join(f"{word}={int(n)}" for n in numbers[at:at + 100]))
+        return out
 
     # ---- the queue
 
     def queue(self, timeout=45) -> list:
         """Every download it knows, one for each: a season is one download with many episodes."""
-        word = "Movie" if self.name == "radarr" else "Series"
+        more = {"radarr": {"includeUnknownMovieItems": "true"}, "sonarr": {"includeUnknownSeriesItems": "true"}, "lidarr": {"includeUnknownArtistItems": "true", "includeArtist": "true", "includeAlbum": "true"}}[self.name]
         rows, page = [], 1
         while page <= 20:
-            part = self.ask("queue", timeout=timeout, page=page, pageSize=1000, **{f"includeUnknown{word}Items": "true"})
+            part = self.ask("queue", timeout=timeout, page=page, pageSize=1000, **more)
             rows += part.get("records", [])
             if len(rows) >= part.get("totalRecords", 0) or not part.get("records"):
                 break
@@ -108,47 +72,69 @@ class Server:
             one = out.get(r.get("downloadId") or r["id"])
             if not one:
                 one = out[r.get("downloadId") or r["id"]] = self._download(r)
-            if r.get("episodeId"):
-                one["episodes"].append(r["episodeId"])
-            if self.name == "sonarr" and len(one["episodes"]) > 1 and r.get("size") != one["size"]:
+            if r.get("episodeId") or r.get("albumId"):
+                one["parts"].append(r.get("episodeId") or r["albumId"])
+            if self.name == "sonarr" and len(one["parts"]) > 1 and r.get("size") != one["size"]:
                 one["size"], one["left"] = one["size"] + (r.get("size") or 0), one["left"] + (r.get("sizeleft") or 0)
         return list(out.values())
 
     def _download(self, r) -> dict:
-        said = [str(line) for part in r.get("statusMessages") or [] for line in part.get("messages") or [] if line]
+        """`of` is the number of its film, its series or its album, and `parts` those of its episodes or albums. The desk
+        reads no music library, so an album comes with its names."""
+        said = [clean(line) for part in r.get("statusMessages") or [] for line in part.get("messages") or [] if line]
         stuck = r.get("trackedDownloadState") in ("importBlocked", "importPending", "importFailed", "failedPending")
         quality = (r.get("quality") or {}).get("quality") or {}
         disc = quality.get("name") == "BR-DISK"   # a whole disc: many files, and none of them is the film for sure
-        return {"server": self.name, "n": r["id"], "of": r.get("movieId") or r.get("seriesId"), "season": r.get("seasonNumber"), "episodes": [], "release": r.get("title") or "",
+        return {"server": self.name, "n": r["id"], "of": r.get({"radarr": "movieId", "sonarr": "seriesId", "lidarr": "albumId"}[self.name]), "season": r.get("seasonNumber"), "parts": [], "release": r.get("title") or "",
+                "album": (r.get("album") or {}).get("title") or "", "artist": (r.get("artist") or {}).get("artistName") or "", "indexer": clean(r.get("indexer")), "protocol": r.get("protocol") or "",
                 "size": r.get("size") or 0, "left": r.get("sizeleft") or 0, "rest": seconds(r.get("timeleft")) if r.get("status") == "downloading" else None,
-                "state": "stuck" if stuck else "active" if r.get("status") in ("downloading", "completed") else "waits", "cause": ("disc" if disc else cause(said)) if stuck else "", "said": said[:3],
+                "state": "stuck" if stuck else "active" if r.get("status") in ("downloading", "completed") else "waits", "cause": ("disc" if disc else cause(said)) if stuck else "", "said": said[:12],
                 "resolution": 2160 if disc and re.search(r"2160p|\b4k\b|\buhd\b", r.get("title") or "", re.I) else quality.get("resolution") or 0, "quality": quality.get("name") or "", "languages": [x["name"] for x in r.get("languages") or [] if x.get("name")],
-                "path": r.get("outputPath") or "", "download": r.get("downloadId") or "", "how": {"quality": r.get("quality"), "languages": r.get("languages")}}
+                "path": str(r.get("outputPath") or ""), "download": r.get("downloadId") or "", "how": {"quality": r.get("quality"), "languages": r.get("languages")}}
 
     # ---- a file that arrived and was not taken
 
     def files_of(self, path, title="") -> list:
         """The films in a download as (size, path), the largest first, without samples and extras."""
-        if VIDEO.search(path):
+        if VIDEO.search(path) and not self.folder(path):
             return [(0, path)]
-        listed = self.ask("filesystem", path=path, includeFiles="true", allowFoldersWithoutTrailingSlashes="true")
-        found, folders = list(listed.get("files", ())), [d["path"] for d in listed.get("directories", ())][:20]
-        for folder in folders:
-            found += self.ask("filesystem", path=folder, includeFiles="true", allowFoldersWithoutTrailingSlashes="true").get("files", ())
-        films = [f for f in found if VIDEO.search(f.get("name", "")) and not extra(f["name"], title)]
+        films = [f for f in self.listed(path) if VIDEO.search(f.get("name", "")) and not SLICE.search(f["name"]) and not extra(f["name"], title)]
         return sorted(((f.get("size") or 0, f["path"]) for f in films), key=lambda f: -f[0])
 
-    def bring(self, item, film, fits, title="") -> int:
-        """Takes the file of a finished download for this film, whatever the server thought of it. It is copied, or
-        linked where Radarr does so: the download itself stays as it is and goes on being shared."""
+    def folder(self, path) -> bool:
+        """Whether what is named like a film is a folder, as with some torrents. Of a file the server lists what is beside it."""
+        said = self.ask("filesystem", path=path, includeFiles="true", allowFoldersWithoutTrailingSlashes="true")
+        return any(x["path"].startswith((path + "/", path + "\\")) for kind in ("files", "directories") for x in said.get(kind) or ())
+
+    def listed(self, path, deep=1) -> list:
+        """The files of a folder and of those in it. What the desk unpacked lies one folder deeper than the rest, and what is
+        not whole yet is no film."""
+        listed = self.ask("filesystem", path=path, includeFiles="true", allowFoldersWithoutTrailingSlashes="true")
+        found, folders = list(listed.get("files", ())), [(d["path"], re.split(r"[/\\]", d["path"].rstrip("/\\"))[-1]) for d in listed.get("directories", ())]
+        for folder, name in sorted((f for f in folders if not f[1].startswith(UNDONE)), key=lambda f: f[1] != UNPACKED)[:20]:
+            if deep or name == UNPACKED:
+                found += self.listed(folder, deep - (name != UNPACKED))
+        return found
+
+    def offers(self, item, series=None) -> list:
+        """What the server reads out of a download: a row for each file, with what it takes it for and what it has against
+        it. `series` is the one somebody named for a download that the server did not recognise."""
+        more = {"radarr": {}, "sonarr": {"seriesId": int(series)} if series else {}, "lidarr": {"replaceExistingFiles": "false"}}[self.name]
+        rows = self.ask("manualimport", timeout=120, filterExistingFiles="false", downloadId=item["download"], **more) if item["download"] else []
+        return rows or (self.ask("manualimport", timeout=120, filterExistingFiles="false", folder=item["path"], **more) if item["path"] else [])
+
+    def bring(self, item, film, fits, title="") -> tuple:
+        """Takes the file of a finished download for this film, whatever the server thought of it: the number of the
+        command, and the file. It is copied, or linked where Radarr does so: the download itself stays as it is and goes
+        on being shared."""
         if item["cause"] == "disc":
             raise Silent("disc")
         found = self.files_of(item["path"], title) if item["path"] else []
         if not found:
             raise Silent("no_file")
-        how = item["how"]
-        return self.command("ManualImport", importMode="copy", files=[{"path": the_one(found, fits), "movieId": film, "quality": how["quality"], "languages": how["languages"] or [],
-                                                                       "releaseGroup": group_of(item["release"]), "downloadId": item["download"]}])
+        how, path = item["how"], the_one(found, fits)
+        return self.command("ManualImport", importMode="copy", files=[{"path": path, "movieId": film, "quality": how["quality"], "languages": how["languages"] or [],
+                                                                       "releaseGroup": group_of(item["release"]), "downloadId": item["download"]}]), path
 
     def done(self, number) -> str:
         """"" while a command runs, then "completed", "failed" or another word of the server."""
@@ -173,13 +159,6 @@ def the_one(found, fits) -> str:
     if len(named) == 1 and (named[0] in large or all(said[path] is False for path in large)):
         return named[0]
     raise Silent("several")
-
-
-def _said(answer) -> str:
-    """The sentence in an answer that is an error; it can quote an address with a key in it, so only its start is kept."""
-    one = answer[0] if isinstance(answer, list) and answer else answer
-    said = str((one or {}).get("errorMessage") or (one or {}).get("message") or "") if isinstance(one, dict) else ""
-    return re.sub(r"https?://\S+", "…", said)[:200]
 
 
 def cause(said) -> str:

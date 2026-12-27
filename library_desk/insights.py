@@ -132,7 +132,7 @@ def beside(item, file) -> dict:
 
 def brief(item) -> dict:
     size, left = item["size"], item["left"]
-    return {"server": item["server"], "n": item["n"], "release": item["release"], "size": size, "sharp": sharp(item), "quality": item["quality"], "part": round(100 * (1 - left / size), 1) if size else 0,
+    return {"server": item["server"], "n": item["n"], "release": item["release"], "size": size, "sharp": item["quality"] if item["server"] == "lidarr" else sharp(item), "quality": item["quality"], "part": round(100 * (1 - left / size), 1) if size else 0,
             "rest": item["rest"]}
 
 
@@ -215,33 +215,50 @@ def known(library, release):
     return rows[0] if len(rows) == 1 or rows and rows[0]["year"] != rows[1]["year"] else None
 
 
-def downloads(library, queue, hidden=(), begun={}, faulty=()) -> dict:
-    """What comes now, what waits, and what has come and was not taken, by its reason. Of a film that the server did
-    not recognise, the name of the release is held against the films of the library. `begun` has those that are being
-    taken in, and those that were and have not left the queue yet, which are not shown any more. A server calls a copy
-    no upgrade by its picture alone. One that is sharper all the same, or in the original language where the film is only
+def face(library, item) -> tuple:
+    """(the film or series of this library that a download is for, and how the pages show it). An album comes with its
+    names. Of a film that the server did not recognise, the name of the release is held against the films of the library."""
+    server = item["server"]
+    if server == "lidarr":
+        return None, {"art": f"l{item['of']}" if item["of"] else "", "title": item["album"], "sub": item["artist"], "year": 0, "season": None, "of": item["of"] or None}
+    one = library.all.get(item["of"]) or item["state"] == "stuck" and known(library, item["release"]) or None if server == "radarr" else library.shows.get(item["of"])
+    return one, {"art": f"{server[0]}{one['id']}" if one else "", "title": one["title"] if one else "", "sub": "", "year": one["year"] if one else 0, "season": item["season"], "of": one["id"] if one else None}
+
+
+def source(item, torrents) -> dict:
+    """Where a download is from: the site of its torrent, and otherwise what the server named. `known` says that nobody has
+    to guess whether it is guarded: its torrent is there, or it is none."""
+    one = torrents.get(item["download"].upper())
+    kind = "torrent" if one else item["protocol"] if item["protocol"] in ("torrent", "usenet") else ""
+    return {"site": one and one["site"] or re.sub(r"\s*\((?:Prowlarr|Jackett)\)$", "", item["indexer"]), "private": bool(one and one["private"]), "guarded": bool(one and one["guarded"]), "kind": kind, "known": bool(one) or kind == "usenet"}
+
+
+ORDER = ("better", "title", "worse", "unread", "packed", "disc", "sample", "done", "other")
+
+
+def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}) -> dict:
+    """What comes now, what waits, and what has come and was not taken, by its reason. `begun` says of a download what is
+    being done with it, or that it is done: such a one leaves the page before it leaves the queue. A server calls a copy no
+    upgrade by its picture alone. One that is sharper all the same, or in the original language where the film is only
     dubbed, or for one of the `faulty` films, stands by itself, so that it is not put away with the others."""
-    active, waits, groups, best = [], 0, defaultdict(list), {}
+    active, waits, stuck, best = [], 0, [], {}
     for item in queue:
-        films = item["server"] == "radarr"
-        one = (library.all if films else library.shows).get(item["of"])
-        row = {**brief(item), "key": key_of(item), "art": f"{'r' if films else 's'}{one['id']}" if one else "", "title": one["title"] if one else "", "year": one["year"] if one else 0, "season": item["season"], "of": one["id"] if one else None}
+        films, (busy, part) = item["server"] == "radarr", begun.get((item["server"], item["n"]), ("", None))
+        if busy == "gone":
+            continue
+        one, about = face(library, item)
+        row = {**brief(item), "key": key_of(item), **about, "busy": busy, "source": source(item, torrents)}
         if item["state"] == "stuck":
-            busy = begun.get(item["n"], "") if films else ""
-            if key_of(item) in hidden or item["cause"] == "soon" or busy in ("done", "odd"):
+            if key_of(item) in hidden or item["cause"] == "soon":
                 continue
-            by_name = known(library, item["release"]) if films else None
-            sure = bool(by_name) and (not one or by_name is one)
-            if by_name and not one:
-                one = by_name
-                row.update(art=f"r{one['id']}", title=one["title"], year=one["year"], of=one["id"])
+            sure = films and bool(one) and known(library, item["release"]) is one
             has = one["file"] if films and one and "file" in one else None
-            row.update(sure=sure, ready=False, busy=bool(busy), doubt=item["cause"] == "title" and bool(one) and not sure, said=item["said"][0] if item["said"] else "", languages=told(item), language=one["language"] if films and one else "", right=not films or not one or answers(item, one),
-                       **(beside(item, has) if has else {"file": 0, "has": "", "better": True}))
+            row.update(sure=sure, ready=False, doubt=item["cause"] == "title" and bool(one) and not sure, said=item["said"][0] if item["said"] else "", languages=told(item),
+                       language=one["language"] if films and one else "", right=not films or not one or answers(item, one), **(beside(item, has) if has else {"file": 0, "has": "", "better": True}), **({"part": part} if busy else {}))
             row["better"] = row["better"] and row["right"] and not row["doubt"]   # a sharper picture in another language, or of another film, is no better copy
             row["helps"] = "" if not has or not row["right"] or row["doubt"] else "sharper" if row["better"] else "language" if spoken(has) and one["language"] in LANGUAGES and one["language"] not in spoken(has) else "fault" if one["id"] in faulty else ""
             cause = "sample" if films and one and extra(item["release"], one["title"]) else "better" if item["cause"] == "worse" and row["helps"] else item["cause"]
-            groups[cause].append(row)
+            stuck.append((cause, row))
             if sure and not has and row["right"] and cause not in NO_FILM:
                 rank = (item["resolution"], item["size"])
                 if one["id"] not in best or rank > best[one["id"]][0]:
@@ -253,9 +270,21 @@ def downloads(library, queue, hidden=(), begun={}, faulty=()) -> dict:
     active.sort(key=lambda r: r["rest"])
     for _, row in best.values():   # what may go in without a question: the best download of a film that has no file
         row["ready"] = not row["busy"]
-    order = ["better", "title", "worse", "unread", "packed", "disc", "sample", "done", "other"]
-    return {"active": active, "waits": waits, "stuck": [{"cause": c, "count": len(groups[c]), "size": sum(r["size"] for r in groups[c]), "ready": sum(r["ready"] for r in groups[c]),
-                                                         "rows": sorted(groups[c], key=lambda r: (not r["ready"], not r["of"], -r["size"]))} for c in order if groups.get(c)]}
+    many, own = Counter(r["source"]["site"] for _, r in stuck), {r["source"]["site"] for _, r in stuck if r["source"]["guarded"]}
+    return {"active": active, "waits": waits, "sites": [[site, count, site in own] for site, count in many.most_common()], "stuck": grouped(stuck)}
+
+
+def grouped(rows) -> list:
+    """Downloads as (reason, row), by their reason."""
+    groups = defaultdict(list)
+    for cause, row in rows:
+        groups[cause].append(row)
+    return [{"cause": c, "count": len(groups[c]), "size": sum(r["size"] for r in groups[c]), "ready": sum(r["ready"] for r in groups[c]), "rows": sorted(groups[c], key=lambda r: (not r["ready"], not r["of"], -r["size"]))} for c in ORDER if groups.get(c)]
+
+
+def of_site(groups, site) -> list:
+    """The same for the downloads of one site. "-" stands for those of which nobody knows where they are from."""
+    return grouped((g["cause"], r) for g in groups for r in g["rows"] if r["source"]["site"] == ("" if site == "-" else site))
 
 
 # ---- an evening, and the space

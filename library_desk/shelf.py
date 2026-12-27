@@ -7,7 +7,7 @@
 # (at your option) any later version. It comes without any warranty; see the LICENSE file.
 #
 """The library as it was read last, the queue as it is now, what was decided about both, and the few changes that are
-made in Radarr and Sonarr. Each of them is made because somebody pressed its button; none is made by itself. What takes
+made in the servers. Each of them is made because somebody pressed its button; none is made by itself. What takes
 longer than a moment goes on in a thread and has a line in `work` until its end has been seen."""
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 
-from . import arr, insights, look, store
+from . import arr, insights, look, store, stuck
 
 OLD = 1800           # a library read longer ago is read again when somebody looks at it
 FRESH = 20           # and the queue after so many seconds
@@ -45,7 +45,9 @@ class Shelf:
         self.checked, self.closed = 0, False   # when a check brought new findings: they may be about files that came since the reading
         self.films = defaultdict(threading.Lock)   # of one film, one download after the other is taken in
         self.rows, self.asked, self.silent, self.seen, self.rest, self.era = [], 0, {}, 0, {}, 0
-        self.found, self.work, self.numbers, self.made = {}, {}, itertools.count(1), {}
+        self.found, self.work, self.numbers, self.made, self.roots = {}, {}, itertools.count(1), {}, {}
+        self.homes = {}   # {server: (when, where each of its titles lives)}
+        self.unpacked = {}   # {(server, download): the download} of which the desk has a copy lying beside its archives
         self.decided = store.kept(desk._path("decided.json"), DECIDED, desk.notes)
         self.turn = 0
         self.trouble = lambda words: None   # the log of the package, once the pages are served
@@ -111,16 +113,17 @@ class Shelf:
     def server(self, name) -> arr.Server:
         if name not in arr.NAMES or not self.desk.has(name):
             raise self.refused("setup")
-        return arr.Server(name, self.desk.settings["servers"][name]["url"], self.desk.key(name))
+        with self.desk.lock:   # an address and its key are changed together, and are read together
+            return arr.Server(name, self.desk.settings["servers"][name]["url"], self.desk.key(name))
 
     def anew(self):
         """A server has another address or key: whatever is known of it is asked again at once."""
         with self.lock:
             self.asked = self.tried = 0
-            self.rest, self.era = {}, self.era + 1
+            self.rest, self.roots, self.homes, self.era = {}, {}, {}, self.era + 1
 
     def queue(self, now, old=FRESH) -> list:
-        """The queue of both servers as they told it last. They are asked beside the request, so that one that takes a
+        """The queue of the servers as they told it last. They are asked beside the request, so that one that takes a
         call and then says nothing keeps a page waiting for a moment and not for minutes."""
         with self.lock:
             if not self.asking and now - self.asked >= old:
@@ -140,6 +143,7 @@ class Shelf:
                 self.rows, self.silent, self.seen = rows, silent, self.seen + 1
                 if self.asked == now:   # otherwise somebody wants to know it anew already
                     self.asked = self.desk.clock()
+            stuck.sweep(self.desk, rows, silent)
         finally:   # whatever happened, the next page asks again
             self.asking = None
 
@@ -160,7 +164,22 @@ class Shelf:
                 rows, silent[name] = rows + last, getattr(error, "code", "server_said")
                 if era == self.era:
                     self.rest[name] = self.desk.clock() + QUIET
+            with self.lock:   # one that is slow does not keep back what those before it said
+                later = list(arr.NAMES)[list(arr.NAMES).index(name) + 1:]
+                self.rows, self.seen = rows + [r for r in self.rows if r["server"] in later], self.seen + 1
         return rows, silent
+
+    # ---- the torrents
+
+    @property
+    def keeper(self):
+        """Who knows the torrents, or None while Transmission is not in the settings."""
+        keeper = getattr(self.desk, "torrents", None)
+        return keeper if keeper and keeper.ready() else None
+
+    def torrents(self, now, old=60) -> dict:
+        """{hash of a download: its torrent}, as Transmission told them last."""
+        return self.keeper.all(now, old) if self.keeper else {}
 
     def once(self, name, make, *also):
         """A calculation is made once for each state of the library, the queue and the decisions, and of what else it uses."""
@@ -202,12 +221,15 @@ class Shelf:
 
     # ---- work in the servers
 
-    def _job(self, what, title, now, film, n=None) -> dict:
-        """`film` is its number at TMDb and `n` the download. What was said about the same film before is settled by it."""
+    def job(self, what, title, now, film=None, n=None, server="radarr") -> dict:
+        """`film` is its number at TMDb and `n` the download of a server. What was said about the same film or the same
+        download before is settled by it."""
         with self.lock:
-            for number in [number for number, job in self.work.items() if job["state"] != "runs" and (self._old(job, now) or job["state"] != "done" and (job["what"], job["film"]) == (what, film))]:
-                del self.work[number]
-            job = {"id": next(self.numbers), "what": what, "title": title, "state": "runs", "code": "", "detail": "", "at": now, "film": film, "n": n, "read": False}
+            for number, job in list(self.work.items()):
+                same = film is not None and (job["what"], job["film"]) == (what, film) or n is not None and (job["server"], job["n"]) == (server, n)
+                if job["state"] != "runs" and (self._old(job, now) or job["state"] != "done" and same):
+                    del self.work[number]
+            job = {"id": next(self.numbers), "what": what, "title": title, "state": "runs", "code": "", "detail": "", "at": now, "film": film, "server": server, "n": n, "part": None, "rest": False, "read": False}
             self.work[job["id"]] = job
         return job
 
@@ -226,10 +248,22 @@ class Shelf:
                 job["read"] = job["read"] or job["state"] != "runs"
 
     def under_way(self) -> dict:
-        """{number of a download: the state of its work} for those that are being taken in, or were a moment ago."""
-        return {job["n"]: job["state"] for job in self.jobs() if job["what"] == "bring" and (job["state"] == "runs" or job["state"] in ("done", "odd") and self.desk.clock() - job["at"] < LEAVING)}
+        """{(server, number of a download): (what is being done with it, how much of that in percent)}, and "gone" for one
+        that was taken in or deleted a moment ago. One that was unpacked, or of which only a part went in, stays."""
+        out = {}
+        for job in self.jobs():
+            if job["n"] is not None and job["state"] == "runs":
+                out[job["server"], job["n"]] = job["what"], job["part"]
+            elif job["n"] is not None and job["what"] != "unpack" and not job["rest"] and job["state"] in ("done", "odd") and self.desk.clock() - job["at"] < LEAVING:
+                out.setdefault((job["server"], job["n"]), ("gone", None))
+        return out
 
-    def _do(self, jobs):
+    def busy(self, server, n) -> str:
+        """What is being done with a download at this moment."""
+        with self.lock:
+            return next((job["what"] for job in self.work.values() if (job["server"], job["n"], job["state"]) == (server, n, "runs")), "")
+
+    def go(self, jobs) -> list:
         """Runs the works one after the other, away from the request that asked for them."""
         def run():
             for job, act in jobs:
@@ -264,20 +298,22 @@ class Shelf:
             raise self.refused("gone")
         jobs, numbers = [], []
         with self.lock:
-            begun = {(job["n"], job["film"]): number for number, job in self.work.items() if job["what"] == "bring" and job["n"] in self.under_way()}
+            begun, busy = {(job["n"], job["film"]): number for number, job in self.work.items() if job["what"] == "bring" and ("radarr", job["n"]) in self.under_way()}, {number for number, _, _ in wanted if self.busy("radarr", number) not in ("", "bring")}
             for number, tmdb, file in dict.fromkeys(wanted):
                 item, known = items.get(number), books.by_tmdb.get(tmdb)
                 if (number, tmdb) in begun:
                     numbers.append(begun[number, tmdb])
                     continue
                 title = known["title"] if known else item["release"] if item else str(number)
-                jobs.append((self._job("bring", title, now, tmdb, number), lambda item=item, tmdb=tmdb, file=file: self._take(item, tmdb, file)))
+                jobs.append((self.job("bring", title, now, tmdb, number), lambda item=item, tmdb=tmdb, file=file, busy=number in busy: self._take(item, tmdb, file, busy)))
         self.desk.journal("bring", count=len(jobs))
-        return numbers + self._do(jobs)
+        return numbers + self.go(jobs)
 
-    def _take(self, item, tmdb, file):
+    def _take(self, item, tmdb, file, busy=False):
         """Of two downloads for one film, the second waits until the first has ended: only then the file that is there is
-        the one it would replace."""
+        the one it would replace. Nothing is taken from a download that is being unpacked or deleted."""
+        if busy:
+            raise self.refused("already")
         if not item or not tmdb:
             raise self.refused("gone")
         with self.films[tmdb]:
@@ -291,24 +327,26 @@ class Shelf:
         if before and before != file:   # it came after the page was read, and nobody was asked about it
             self._patch(about)
             raise arr.Silent("another_file")
+        stuck.spare(self.desk, item, [(about.get("movieFile") or {}).get("path")])
         titles, trouble = {insights.plain(about.get(t)) for t in ("title", "originalTitle")}, None
 
         def fits(name):
             title, year = insights.named(name)
             return title in titles and abs(year - (about.get("year") or 0)) <= 1 if title else None
-        command = server.bring(item, film, fits, about.get("title") or "")
+        command, path = server.bring(item, film, fits, about.get("title") or "")
         try:
-            self._until_done(server, command)
+            self.until_done(server, command)
         except arr.Silent as error:   # what the film has now decides, not what was said about the way there
             trouble = error
         about = server.ask(f"movie/{film}")
         if not about.get("hasFile") or about["movieFile"]["id"] == before:
             raise trouble or arr.Silent("not_taken")
         self._patch(about)
+        stuck.tidy(self.desk, item, [path])
         return self._odd(about)
 
     @staticmethod
-    def _until_done(server, command):
+    def until_done(server, command):
         """Asks until the end. A server that is busy with a large file may miss an answer or two."""
         end, heard = time.monotonic() + PATIENCE, time.monotonic()
         while True:
@@ -379,14 +417,14 @@ class Shelf:
             right = not said or not one.get("language") or one["language"] in said
             out.append({"release": r.get("title") or "", "sharp": insights.sharp({"resolution": quality.get("resolution"), "quality": quality.get("name") or ""}), "quality": quality.get("name") or "", "size": r.get("size") or 0,
                         "peers": peers, "from": r.get("indexer") or "", "languages": said, "right": right, "fits": right and (peers is None or peers >= 5), "why": str((r.get("rejections") or [""])[0])[:160],
-                        "address": (r.get("guid"), r.get("indexerId"))})
+                        "address": (r.get("guid"), r.get("indexerId")), "season": r.get("seasonNumber"), "parts": None if r.get("fullSeason") else r.get("mappedEpisodeNumbers") or r.get("episodeNumbers") or []})
         out.sort(key=lambda r: (not r["fits"], not r["right"]))
         search = secrets.token_urlsafe(9)
         with self.lock:
-            self.found[search] = {"server": name, "rows": out, "has": name == "sonarr" or "file" in one}
+            self.found[search] = {"server": name, "of": int(of), "file": str(file), "rows": out, "has": name == "sonarr" or "file" in one}
             for old in list(self.found)[:-30]:
                 del self.found[old]
-        return search, [{**{k: v for k, v in r.items() if k != "address"}, "n": n} for n, r in enumerate(out[:40])]
+        return search, [{**{k: v for k, v in r.items() if k not in ("address", "season", "parts")}, "n": n} for n, r in enumerate(out[:40])]
 
     def grab(self, search, number, agreed):
         """Has one of them downloaded. When it has come, the server puts it in the place of the file that is there."""
@@ -397,7 +435,14 @@ class Shelf:
             raise self.refused("gone") from None
         if found["has"] and not agreed:
             raise self.refused("confirm")
-        self.server(found["server"]).ask("release", {"guid": one["address"][0], "indexerId": one["address"][1]}, timeout=120)
+        server = self.server(found["server"])
+        if found["server"] == "radarr":
+            old = [server.ask(f"movie/{found['of']}").get("movieFile") or {}]
+        else:   # a release can have more than the one episode, and takes the place of the files of all of them
+            going = {e.get("episodeFileId") for e in server.ask("episode", seriesId=found["of"]) if str(e.get("episodeFileId")) == found["file"] or e.get("seasonNumber") == one["season"] and (one["parts"] is None or e.get("episodeNumber") in one["parts"])}
+            old = server.several("episodefile", "episodeFileIds", going - {0, None})
+        stuck.spare(self.desk, None, [f.get("path") for f in old])
+        server.ask("release", {"guid": one["address"][0], "indexerId": one["address"][1]}, timeout=120)
         self.asked = 0
         self.desk.journal("grab", server=found["server"])
 
@@ -410,7 +455,7 @@ class Shelf:
         if not table or not parts or not set(parts) <= set(titles):
             raise self.refused("gone")
         self.desk.journal("want", count=len(parts))
-        return self._do([(self._job("want", titles[tmdb], now, tmdb), lambda tmdb=tmdb: self._want(tmdb, table)) for tmdb in parts])
+        return self.go([(self.job("want", titles[tmdb], now, tmdb), lambda tmdb=tmdb: self._want(tmdb, table)) for tmdb in parts])
 
     def _want(self, tmdb, table):
         server, known = self.server("radarr"), self.books().by_tmdb.get(tmdb)
@@ -431,14 +476,15 @@ class Shelf:
         self._patch(made)
         return made
 
-    def recognise(self, number) -> list:
-        """The films a download may be, by the name of its release: what Radarr finds for its title and year."""
+    def recognise(self, number, words="") -> list:
+        """The films a download may be: what Radarr finds for the title and year of its release, or for the words that
+        somebody typed."""
         item = self.item("radarr", number)
         title, year = insights.named(item["release"])
-        if not title:
+        if not title and not words:
             return []
-        rows = self.server("radarr").ask("movie/lookup", term=f"{title} {year}")
-        near = [m for m in rows if m.get("tmdbId") and abs((m.get("year") or 0) - year) <= 1][:6]
+        rows = self.server("radarr").ask("movie/lookup", term=words or f"{title} {year}")
+        near = [m for m in rows if m.get("tmdbId") and (words or abs((m.get("year") or 0) - year) <= 1)][:6]
         out = []
         for m in near:
             one = self.books().by_tmdb.get(m["tmdbId"]) or {}

@@ -23,7 +23,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 from . import store
-from .arr import Stay
+from .wire import Stay
 from .start import begin
 
 FEWEST = .95                          # a list from Plex in which more films than this lack a genre is not used

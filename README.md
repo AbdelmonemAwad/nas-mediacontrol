@@ -5,8 +5,9 @@ episode files that are another episode. It lists them on a page and, through Kom
 Plex.
 
 Two programs are here: the **library check**, for the command line, and **Library Desk**, a page that runs the check
-every night, puts each finding right with a button, shows what is missing and what is waiting, and sets up and runs the
-other tools around Plex. Library Desk is also a package for Synology.
+every night, puts each finding right with a button, deals with the downloads that never reached the library, controls
+Transmission, Lidarr and the other programs around Plex, and sets up and runs further tools. Library Desk is also a
+package for Synology.
 
 <p>
   <a href="https://github.com/AbdelmonemAwad/plex-library-check/actions/workflows/checks.yml"><img alt="checks on main" src="https://img.shields.io/github/actions/workflow/status/AbdelmonemAwad/plex-library-check/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
@@ -47,7 +48,8 @@ the sound of files with an unnamed track or with a language the program does not
 ## What it does not do
 
 - The check changes nothing: no file, and nothing in Radarr, Sonarr or Plex. It downloads and deletes nothing.
-  Library Desk asks Radarr or Sonarr for something only when you press a button, and asks again before one that replaces a file.
+  Library Desk changes something in another program only when you press a button, and asks again before one that replaces
+  or deletes a file.
   Other tools do what they do; it says so before it starts one.
 - It does not watch the video. A wrong film of the right length, in the right language, passes.
 - A film whose listed length is wrong is named although the file is right; see [Leaving files out](#leaving-files-out).
@@ -63,8 +65,17 @@ In English or Arabic, light or dark, for a phone or a desktop:
   have, the original language first. *My copy is fine* leaves a file out until it changes, *Not now* for 30 days. Films
   many people love, in a poor copy, are listed too.
 - **Film series.** Which parts are missing, those with one part missing first, and a button that adds it to Radarr.
-- **Downloads.** Finished downloads that never reached the library, by their reason, and which film each one is by its name.
-  Those Radarr held back although they are sharper or in the original language stand first.
+- **Downloads.** Finished downloads of films, series and music that never reached the library, by their reason, each with the
+  tracker it came from. *Look into it* opens one: what is in it, what the server says, its length, sound and picture beside
+  those of your copy, and what is best done. From there it is taken in, unpacked, verified, recognised or deleted. Several
+  films at once can be taken in, and several downloads of any kind hidden or deleted.
+- **Torrents.** All of Transmission: search, filters by state, tracker and label, start, pause, verify, move, label, limit and
+  remove; the files, trackers and peers of each; adding links and files; and its settings.
+- **Apps.** Transmission, Radarr, Sonarr, Lidarr, Prowlarr, Bazarr, Jackett, SABnzbd, slskd and Plex: what each is doing,
+  what is wrong with it, and its everyday actions. Every program is optional, and its key is typed in once.
+- **Private trackers are guarded.** They punish whoever stops sharing. So a torrent of a private tracker, and any other one
+  that uses the same files, is never paused, verified, deleted, moved or limited by the desk. Only a speed limit for
+  everything reaches it too. The settings of the torrents page can guard more trackers, or free one.
 - **Tonight.** Three films you have for the time and the mood you have. With Plex in the settings and its film
   libraries ticked there, none you have seen.
 - **Space.** What takes it, what came in each day, and how long it lasts at that pace.
@@ -147,12 +158,18 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
   BusyBox, and the finished Synology package, at every change. By hand: the pages in a current browser, in both
   languages and at the width of a phone, with the findings of the library named above; and the images of Kometa and
   ImageMaid with an empty configuration.
+- What the desk does with downloads and with other programs: at every change, against stand-ins of Transmission, Lidarr,
+  Prowlarr, Bazarr, Jackett, SABnzbd, slskd and Plex. Reading only, what it asks was also compared with the answers of a
+  real Transmission 4.1, Lidarr 3, Prowlarr 2.6, Bazarr 1.6 and Jackett. What it reads of a film was held against ffprobe
+  with some 25 files made for it, and what it unpacks against archives packed by WinRAR.
 - The package on DSM 7.2.1: version 0.2.0 was installed and checked the library named above there, and version 0.3.0 was
   installed over it. The sign-in, the servers, the schedule, what was found and what was left out all stayed, the pages
   read that library, and a search for a better copy listed what Radarr's indexers have.
 - The two collection files, read by Kometa 2.5.5 from a folder, made their collections in a real Plex.
-- **Not tested yet:** a tool set up inside the desk on DSM, a file taken into a real Radarr from the page, the collection
-  files read by Kometa from their address, and a whole run of Kometa started from the page.
+- **Not tested yet:** a tool set up inside the desk on DSM, a file taken into a real Radarr, Sonarr or Lidarr from the
+  page, a download deleted or unpacked on a real server, a change made in Transmission or one of the other programs from
+  the page, SABnzbd, slskd and Plex themselves, the collection files read by Kometa from their address, and a whole run of
+  Kometa started from the page.
 
 ## Licence
 

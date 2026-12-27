@@ -9,7 +9,7 @@
  */
 'use strict';
 
-// The pages about the library: the plan of the day, the repairs, the series of films, the downloads, an evening, the space.
+// The pages about the library: the plan of the day, the repairs, the series of films, an evening, the space.
 
 const heading = (title, text, ...more) => h('div', { class: 'head' }, h('div', {}, h('h1', {}, title), text && h('p', {}, text)), more);
 const label = (art, title, sub, more = {}) => h('div', { class: 'film', ...more }, poster(art, title), h('b', { dir: 'auto' }, title), sub && h('span', { class: 'xs faint' }, sub));
@@ -47,7 +47,7 @@ async function follow(numbers) {
   }
   follow.runs = false;
 }
-const ended = job => t(`${job.what}_${job.state}`, { title: `\u2068${job.title}\u2069`, why: job.code ? of('errors', job.code).replace('{detail}', job.detail || '') : '' });
+const ended = job => t(`${job.what}_${job.state}`, { title: `\u2068${job.title}\u2069`, why: job.code ? because(job.code, job.detail) : '' });
 
 /** What has to be known before a file makes room for another one: the name of the new one, and in what it may be less. */
 const beware = (r, language) => [h('span', { class: 'name sm dim', dir: 'ltr' }, r.release), r.doubt ? t('bring_doubt') + ' ' : '', r.has && !r.better && r.has !== r.sharp ? t('bring_less', { has: r.has, sharp: r.sharp }) + ' ' : '', foreign(r, language), ' '];
@@ -58,9 +58,8 @@ const bin = () => t(bring.bin === false ? 'bring_no_bin' : 'bring_bin');
  *  that one that has come meanwhile stays. */
 async function bring(rows, title, replaces, first = []) {
   if (replaces && !await ask([...first, t('bring_ask', { title: `\u2068${title}\u2069` }), ' ', bin()], t('bring_yes'))) return false;
-  const { work } = await post('bring', { rows, confirm: true });
+  for (const some of portions(rows, 200)) follow((await post('bring', { rows: some, confirm: true })).work);
   tell(t('bring_begun'));
-  follow(work);
   return true;
 }
 async function want(saga, parts) {
@@ -95,7 +94,7 @@ async function homePage(mine) {
     if (mine !== turn || same === before) return;
     before = same;
     bring.bin = data.bin;
-    if (!data.servers.some(s => s !== 'plex')) { put(mine, first()); return; }
+    if (!data.servers.some(s => ['radarr', 'sonarr'].includes(s))) { put(mine, first()); return; }   // the library is read out of these two
     if (!data.taken) { put(mine, h('div', { class: 'wrap' }, heading(t('home')), notice(data), h('p', { class: 'dim' }, t('first_read')))); return; }
     paint(data);
   };
@@ -139,7 +138,7 @@ function night(jobs) {
 }
 const clockOf = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
-const first = () => h('div', { class: 'wrap' }, heading(t('first_step'), t('first_step_text')), h('a', { class: 'btn go', href: '#/settings' }, t('first_step_go')));
+const first = () => h('div', { class: 'wrap' }, heading(t('first_step'), t('first_step_text')), h('a', { class: 'btn go', href: '#/apps' }, t('first_step_go')));
 
 // ---- repairs
 
@@ -308,37 +307,6 @@ async function sagasPage(mine, kind = 'one') {
   put(mine, h('div', { class: 'wrap' }, notice(data), heading(t('sagas'), t('sagas_text')), tabs, box, more));
   draw();
   renewing(mine, again);
-}
-
-// ---- downloads
-
-async function downPage(mine) {
-  let before = '', data;
-  const open = new Set(), taught = {}, top = h('div'), active = h('div'), stuck = h('div');
-  const row = (g, r) => {
-    const films = r.server === 'radarr', known = taught[r.n], choices = h('div', { class: 'choices' });
-    if (known) choices.append(...(known.length ? known.map(m => h('div', {}, h('span', {}, latin(m.title), ' ', h('span', { class: 'n dim' }, m.year || ''), m.file ? h('span', { class: 'sm warn' }, ' ', t('is_there_already')) : ''), button(t('bring_as'), async () => { if (await bring([{ n: r.n, tmdb: m.tmdb, file: m.file }], m.title, !!m.file, beware({ ...m, release: r.release, sharp: r.sharp }, m.language))) delete taught[r.n]; }, { class: 'btn small' }))) : [h('p', { class: 'sm dim' }, t('taught_none'))]));
-    return h('li', { 'data-row': r.server + r.n }, poster(r.art, r.art ? '' : '…'), h('div', {}, r.title ? h('b', {}, latin(r.title), ' ', h('span', { class: 'n dim' }, r.year || '')) : h('b', { class: 'dim' }, t('nobody_knows')), h('div', { class: 'xs faint name', dir: 'ltr' }, r.release), r.has && !r.doubt && h('div', { class: 'sm ' + (r.helps ? 'link' : 'dim') }, t({ sharper: 'better_than', language: 'helps_language', fault: 'helps_fault' }[r.helps] || 'not_better', { has: r.has, language: tongue(r.language) })), r.doubt && h('div', { class: 'sm warn' }, t('bring_doubt')), !r.right && h('div', { class: 'sm warn' }, foreign(r, r.language)), choices), h('span', { class: 'sm n' }, r.sharp, t('comma'), size(r.size)),
-      r.busy ? h('span', { class: 'sm dim' }, t('bring_busy')) : h('div', { class: 'row tight' }, films && r.of && !['packed', 'disc', 'sample', 'done'].includes(g.cause) && button(t('bring_short'), () => bring([{ n: r.n, of: r.of, file: r.file }], r.title, !!r.file, beware(r, r.language)), { class: r.ready ? 'btn small go' : 'btn small' }), films && ['title', 'unread', 'other'].includes(g.cause) && !known && button(t(r.of ? 'other_film' : 'who_is_it'), async () => { taught[r.n] = (await post('recognise', { n: r.n })).rows; draw(); }, { class: 'btn small' }),
-        button(t('hide'), () => decide('hidden', r.key, r.title || r.release, look), { class: 'btn small quiet' })));
-  };
-  const group = g => {
-    const faces = g.rows.filter(r => r.art).slice(0, 5), is = open.has(g.cause), sure = g.rows.filter(r => r.ready);
-    return h('article', { class: 'grp' + (is ? ' open' : ''), 'data-row': g.cause }, h('div', { class: 'about' }, h('div', {}, h('h3', {}, h('span', { class: 'n' }, number(g.count)), of('stuck', g.cause)), h('p', { class: 'sm dim' }, of('stuck_text', g.cause))), h('div', { class: 'fan5' }, faces.map(r => poster(r.art))),
-      h('div', { class: 'row tight' }, sure.length > 0 && button(t('bring_sure', { count: sure.length }), () => bring(sure.map(r => ({ n: r.n, of: r.of, file: 0 })), '', false), { class: 'btn go' }), g.cause === 'worse' && button(t('hide_all'), async () => { if (!await ask(t('hide_all_ask', { count: many('downloads', g.count) }), t('hide'))) return; await post('hide', { cause: g.cause }); await look(); }), button(t(is ? 'fold' : 'show_them'), async () => { if (is) open.delete(g.cause); else open.add(g.cause); draw(); }, { 'aria-expanded': String(is) }))),
-      is && h('ul', { class: 'rows' }, g.rows.map(r => row(g, r))), is && g.count > g.rows.length && h('p', { class: 'sm dim' }, t('first_only', { count: g.rows.length })));
-  };
-  const draw = () => {
-    const all = data.stuck.reduce((n, g) => n + g.count, 0), bytes = data.stuck.reduce((n, g) => n + g.size, 0);
-    swap(top, notice(data), heading(t('down'), t('down_text', { active: many('downloads', data.active.length), waits: many('downloads', data.waits) }), Object.entries(data.pages).map(([s, url]) => h('a', { class: 'btn small quiet', href: url, target: '_blank', rel: 'noopener noreferrer' }, t('open_in', { name: s[0].toUpperCase() + s.slice(1) })))));
-    swap(active, data.active.length ? h('ul', { class: 'dl' }, data.active.slice(0, 12).map(a => h('li', { 'data-row': a.server + a.n }, poster(a.art), h('div', {}, h('b', {}, latin(a.title || a.release)), a.server === 'sonarr' && a.season !== null && h('span', { class: 'dim' }, t('comma'), t('season', { number: a.season })), h('div', { class: 'xs faint name', dir: 'ltr' }, a.release)), h('div', { class: 'bar' }, h('i', { class: 'q4', css: { width: a.part + '%' } })), h('span', { class: 'n' }, bdi(a.part + '%')), h('span', { class: 'sm dim n' }, ahead(a.rest))))) : h('p', { class: 'dim' }, t('down_none')));
-    swap(stuck, data.failed.length > 0 && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('work_left')), button(t('clear_list'), async () => { await post('clear'); await look(); }, { class: 'btn small quiet' })), h('ul', { class: 'plain' }, data.failed.map(j => h('li', { 'data-row': 'j' + j.id }, h('div', {}, ended(j)), h('span', { class: 'sm faint' }, moment(j.at)))))), all > 0 && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('lane_stuck')), h('span', { class: 'dim sm' }, many('downloads', all), t('comma'), size(bytes))), data.stuck.map(group)));
-  };
-  const look = async () => { const now = await get('downloads'), same = JSON.stringify(now); if (mine !== turn || same === before) return; before = same; data = now; bring.bin = data.bin; draw(); };
-  put(mine, h('div', { class: 'wrap' }, top, active, stuck));
-  await look();
-  renewing(mine, look);
-  every(15, mine, look);
 }
 
 // ---- an evening

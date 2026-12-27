@@ -12,8 +12,8 @@ from __future__ import annotations
 import json
 import os
 
-from . import addons, engine, judge, store
-from .desk import GOOD, Refused
+from . import addons, apps, engine, judge, store
+from .desk import GOOD, SERVERS, Refused
 
 
 def _facts(desk, name, language):
@@ -199,7 +199,8 @@ def _address(desk, link):
 def settings(desk):
     return {"language": desk.settings["language"], "collection_language": desk.settings["collection_language"] or desk.settings["language"], "names": desk.settings["names"], "address": desk.settings["address"],
             "limit": desk.settings["limit"],
-            "servers": {s: {**desk.settings["servers"].get(s, {"url": "", "page": ""}), "key_set": bool(desk.key(s))} for s in ("radarr", "sonarr", "plex")}, "message": desk.settings["message"]}
+            "servers": {s: {**desk.settings["servers"].get(s, {"url": "", "page": ""}), "key_set": bool(desk.key(s))} for s in SERVERS}, "message": desk.settings["message"],
+            "guard": desk.settings["guard"], "veil": desk.settings["veil"], "folders": desk.settings["folders"], "ports": apps.PORTS, "names_of": apps.NAMES}
 
 
 def journal(desk):

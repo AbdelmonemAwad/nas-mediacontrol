@@ -15,7 +15,9 @@ let W = {}, about = {}, session = localStorage.getItem('desk-session') || '', tu
 // ---- small tools
 
 const t = (key, values = {}) => (typeof W[key] === 'string' ? W[key] : key).replace(/\{(\w+)\}/g, (all, name) => name in values ? values[name] : all);
-const of = (group, key) => (W[group] || {})[key] || key;
+const of = (group, key) => (W[group] || {})[key] ?? key;   // some words are empty on purpose
+/** Why something was not done. A reason can come from a check beforehand or from the work itself, and both have their words. */
+const because = (code, detail = '', first = 'errors', then = 'cannot') => (of(first, code) === code ? of(then, code) : of(first, code)).replace('{detail}', detail || '');
 /** A number with its noun: Arabic has six forms of it, English two. */
 function many(what, count) {
   const forms = (W.counted || {})[what] || {}, rule = new Intl.PluralRules(about.language || 'en').select(count);
@@ -55,7 +57,15 @@ const ICONS = {
   stop: 'M7 7h10v10H7z',
   open: 'M9 5h10v10M19 5 6 18',
   back: 'M5 12h14m-5-5 5 5-5 5',
-  clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 4v4l3 2'
+  clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 4v4l3 2',
+  shield: 'M12 3.5 5 6v5.5c0 4.3 2.9 7.6 7 9 4.1-1.4 7-4.7 7-9V6zM9 12l2.2 2.2L15.2 10',
+  pause: 'M8.5 6v12M15.5 6v12',
+  plus: 'M12 5v14M5 12h14',
+  flow: 'M7.5 4v13m-3.5-3.5L7.5 17l3.5-3.5M16.5 20V7M13 10.5 16.5 7l3.5 3.5',
+  apps: 'M12 3.5 19.5 8v8L12 20.5 4.5 16V8zM4.5 8l7.5 4.2L19.5 8M12 12.2v8.3',
+  slow: 'M5 17a7.5 7.5 0 1 1 14 0M12 13.5 9 9.5M4 20h16',
+  falls: 'M7 5v14m-3.5-3.5L7 19l3.5-3.5M13 7h7M13 12h5M13 17h3',
+  rises: 'M7 19V5M3.5 8.5 7 5l3.5 3.5M13 7h3M13 12h5M13 17h7'
 };
 const drawn = (tag, given) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(given)) e.setAttribute(k, v); return e; };
 function icon(name) {
@@ -77,7 +87,7 @@ function swap(box, ...parts) {
   if (!inside || document.activeElement === had) return;
   const now = rows(), here = row && (now.find(x => x.dataset.row === row.dataset.row) || now[Math.min(line, now.length - 1)]);
   const left = row && !here ? [] : beside(here).filter(x => x.tagName === had.tagName);
-  ((box.contains(had) && had) || left.filter(x => says(x) === words)[which] || (left.length === kind.length && left[place]) || page).focus({ preventScroll: true });
+  ((box.contains(had) && had) || left.filter(x => says(x) === words)[which] || (had.hasAttribute('aria-expanded') && left.find(x => x.hasAttribute('aria-expanded'))) || (left.length === kind.length && left[place]) || page).focus({ preventScroll: true });
 }
 const bdi = text => h('bdi', {}, String(text));
 const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, text);
@@ -110,10 +120,12 @@ async function api(method, path, body) {
   }
   if (answer.ok) return data;
   if (answer.status === 401 && about.signed_in) { about.signed_in = false; show(); }
-  throw Object.assign(new Wrong(of('errors', data.error).replace('{detail}', data.detail || '')), { code: data.error });
+  throw Object.assign(new Wrong(because(data.error, data.detail)), { code: data.error });
 }
 const get = (path, values = {}) => api('GET', path + '?' + new URLSearchParams({ l: about.language, ...values }));
 const post = (path, body = {}) => api('POST', path, body);
+/** The desk takes only so many at once. */
+const portions = (rows, most) => Array.from({ length: Math.ceil(rows.length / most) }, (_, i) => rows.slice(i * most, (i + 1) * most));
 
 function tell(text, action, does) {
   clearTimeout(tell.timer);
@@ -172,7 +184,7 @@ const number = n => typeof n === 'number' ? n.toLocaleString('en') : n;
 
 const GB = 2 ** 30, TB = 2 ** 40;
 /** As DSM and Radarr count: 1 GB is 1024 MB. */
-const size = n => bdi(n >= TB * 0.995 ? `${(n / TB).toFixed(n < 10 * TB ? 2 : 1)} TB` : n >= GB ? `${(n / GB).toFixed(n < 100 * GB ? 1 : 0)} GB` : `${Math.round(n / 2 ** 20)} MB`);
+const size = n => bdi(n >= TB * 0.995 ? `${(n / TB).toFixed(n < 10 * TB ? 2 : 1)} TB` : n >= GB ? `${(n / GB).toFixed(n < 100 * GB ? 1 : 0)} GB` : n >= 2 ** 20 || !n ? `${Math.round(n / 2 ** 20)} MB` : `${Math.ceil(n / 1024)} KB`);
 const latin = text => h('bdi', { dir: 'ltr' }, String(text));
 const picture = (art, kind) => `art/${about.art}/${art}/${kind}`;
 /** A poster. When there is none its place stays, with the title in it. */
@@ -203,13 +215,15 @@ let renews = { turn: 0, look: null };
 const renewing = (mine, look) => { if (mine === turn) renews = { turn: mine, look }; };
 const renew = async () => { if (renews.turn === turn && renews.look) await renews.look(); };
 
+/** Whether somebody has a list open to choose from: it would close with the page under it drawn anew. */
+const choosing = () => { try { return !!document.querySelector('select:open'); } catch { return false; } };   // not every browser can say
 /** Repeats a look at the desk for as long as this page is the one shown and somebody can see it. */
 function every(seconds, mine, look) {
   if (mine !== turn) return;   // another page was opened meanwhile, and the timer is its own
   clearTimeout(timer);
   timer = setTimeout(async () => {
     if (mine !== turn) return;
-    if (!document.hidden) { try { await look(); } catch (error) { if (!(error instanceof Wrong)) throw error; } }
+    if (!document.hidden && !choosing()) { try { await look(); } catch (error) { if (!(error instanceof Wrong)) throw error; } }
     if (mine === turn) every(seconds, mine, look);
   }, seconds * 1000);
 }
