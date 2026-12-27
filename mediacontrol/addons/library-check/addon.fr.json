@@ -1,0 +1,6 @@
+{
+ "Library check": "Contrôle de la bibliothèque",
+ "Finds films and episodes that are incomplete, are another episode, or have only a dub.": "Trouve les films et les épisodes qui sont incomplets, qui sont en fait un autre épisode ou qui n’ont qu’un doublage.",
+ "It reads Radarr and Sonarr and changes nothing in them.": "Il lit Radarr et Sonarr et n’y modifie rien.",
+ "Check now": "Contrôler maintenant"
+}

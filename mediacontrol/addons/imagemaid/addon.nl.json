@@ -1,0 +1,12 @@
+{
+ "Counts the poster pictures Plex keeps and no longer uses.": "Telt de posterafbeeldingen die Plex bewaart en niet meer gebruikt.",
+ "It counts only: nothing is moved or deleted.": "De tool telt alleen: er wordt niets verplaatst of verwijderd.",
+ "Count": "Tellen",
+ "Unused pictures": "Ongebruikte afbeeldingen",
+ "Could be freed": "Vrij te maken",
+ "Reason": "Reden",
+ "Folder of Plex": "Map van Plex",
+ "The one with Cache, Metadata and Plug-in Support in it. The account librarydesk has to be allowed to read it.": "De map met Cache, Metadata en Plug-in Support erin. Het account librarydesk moet die mogen lezen.",
+ "Only posters made by Kometa": "Alleen posters gemaakt door Kometa",
+ "Pictures somebody put there by hand are not counted.": "Afbeeldingen die iemand er zelf heeft neergezet, tellen niet mee."
+}

@@ -123,13 +123,13 @@ class Descriptions(unittest.TestCase):
 
 
 class Repositories(unittest.TestCase):
-    def read(self, files, address="https://github.com/someone/Some.Tool"):
+    def read(self, files, address="https://github.com/someone/Some.Tool", **more):
         self.asked = []
 
         def get(url):
             self.asked.append(url)
             return next((text for end, text in files.items() if url.endswith(end)), None)
-        return addons.repository(address, get)
+        return addons.repository(address, get, **more)
 
     def test_with_a_description(self):
         found = self.read({"/addon.json": json.dumps(GOOD)})
@@ -142,6 +142,17 @@ class Repositories(unittest.TestCase):
         self.assertEqual(self.read({"/addon.json": table})["description"]["words"]["ar"], {"Run": "one", "Wipe": "two"})
         found = self.read({"/addon.json": table, "/addon.ar.json": '{"Wipe": "other"}'})
         self.assertEqual((found["table"]["words"]["ar"], found["table"]["words"]["fr"]), ({"Run": "one", "Wipe": "other"}, {"Run": "three"}))
+        found = self.read({"/addon.json": table, "/addon.de.json": '{"Run": "four"}', "/addon.fr.json": '{"Wipe": "five"}'}, languages=["ar", "de", "fr"])
+        self.assertEqual(found["description"]["words"], {"ar": {"Run": "one", "Wipe": "two"}, "de": {"Run": "four"}, "fr": {"Run": "three", "Wipe": "five"}})
+        for beside in ("{", "[1]", "null", '{"Run": '):   # a damaged one leaves the English, and the others stay
+            found = self.read({"/addon.json": json.dumps(GOOD), "/addon.de.json": beside, "/addon.fr.json": '{"Run": "five"}'}, languages=["de", "fr"])
+            self.assertEqual(found["description"]["words"], {"fr": {"Run": "five"}}, beside)
+
+        def silent(url):
+            if url.endswith("/addon.de.json"):
+                raise Wrong("", "github_silent")
+            return {"addon.json": json.dumps(GOOD), "addon.fr.json": '{"Run": "five"}'}.get(url.rsplit("/", 1)[1])
+        self.assertEqual(addons.repository("https://github.com/someone/Some.Tool", silent, languages=["de", "fr"])["description"]["words"], {"fr": {"Run": "five"}})
         for wrong in ('{"words": ["a"]}', '{"words": {"ar": 1}}'):
             with self.assertRaises(Wrong):
                 self.read({"/addon.json": json.dumps({**GOOD, **json.loads(wrong)}), "/addon.ar.json": '{"a": "b"}'})

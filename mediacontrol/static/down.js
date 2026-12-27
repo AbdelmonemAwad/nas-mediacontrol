@@ -26,7 +26,7 @@ const long = seconds => seconds < 5400 ? many('minutes_ahead', Math.max(1, Math.
 async function drop(rows, then) {
   const block = h('input', { type: 'checkbox', class: 'box' }), again = h('input', { type: 'checkbox', class: 'box', onchange: () => { if (again.checked) block.checked = true; } });
   block.addEventListener('change', () => { if (!block.checked) again.checked = false; });
-  if (!await ask([t('drop_ask', { count: `${many('downloads', rows.length)} (\u2068${measured(rows.reduce((n, r) => n + r.size, 0)).join(' ')}\u2069)` }), ' ', t('drop_keeps'), rows.length === 1 && h('span', { class: 'name sm dim', dir: 'ltr', css: { display: 'block' } }, rows[0].release),
+  if (!await ask([t('drop_ask', { count: `${many('downloads', rows.length)} (\u2068${measured(rows.reduce((n, r) => n + r.size, 0)).join(' ')}\u2069)` }), gap(), t('drop_keeps'), rows.length === 1 && h('span', { class: 'name sm dim', dir: 'ltr', css: { display: 'block' } }, rows[0].release),
     h('label', { class: 'check' }, block, h('span', {}, t('drop_block'))), h('label', { class: 'check' }, again, h('span', {}, t('drop_again')))], t('drop_yes'), '', true)) return false;
   const kept = [];
   for (const some of portions(rows, 200)) {
@@ -34,7 +34,7 @@ async function drop(rows, then) {
     follow(done.work);
     kept.push(...done.kept);
   }
-  tell(kept.length ? [t('drop_kept', { count: many('downloads', kept.length) }), ' ', why(kept[0].why, kept[0].detail)] : t('drop_begun'));
+  tell(kept.length ? [t('drop_kept', { count: many('downloads', kept.length) }), gap(), why(kept[0].why, kept[0].detail)] : t('drop_begun'));
   await then();
   return true;
 }
@@ -68,7 +68,7 @@ function undone(works, book, read) {
 }
 
 async function downPage(mine) {
-  let before = '', data, site = '', allSites = false, listed = false, moreNow = 0, last = null, book = [], asked = 0, ticks = 0;
+  let before = '', data, site = '', allSites = false, undoneAll = false, moreNow = 0, last = null, book = [], asked = 0, ticks = 0;
   let read = Number(localStorage.getItem('desk-down-read')) || 0;   // how far somebody has read of what was not done
   const open = new Set(['better']), taught = {}, chosen = new Map(), looked = new Map(), unfolded = new Set(), shown = {}, painted = {};
   const top = h('div'), faults = h('div'), stuck = h('div'), active = h('div'), bar = h('div');
@@ -120,7 +120,7 @@ async function downPage(mine) {
   /** What is to be said of a download in few words: its sign, the words, and a line below them. */
   const verdict = r => {
     const name = titled(r.server), says = (mark, key, below, more = '') => [h('b', { class: more }, mark, h('span', {}, sentence('down_says_' + key, { server: name }))), h('span', {}, below)];
-    if (r.busy) return [h('b', {}, sign('runs'), h('span', {}, t({ unpack: 'unpack_busy', drop: 'drop_busy' }[r.busy] || 'bring_busy'), r.part !== null && r.part !== undefined && [' ', bdi(r.part + '%')])), r.part !== null && r.part !== undefined && filled(r.part)];
+    if (r.busy) return [h('b', {}, sign('runs'), h('span', {}, t({ unpack: 'unpack_busy', drop: 'drop_busy' }[r.busy] || 'bring_busy'), r.part !== null && r.part !== undefined && [' ', bdi(percent(r.part))])), r.part !== null && r.part !== undefined && filled(r.part)];
     if (!r.right) return says(sign('ask'), 'other_tongue', r.languages.length ? foreign(r, r.language) : t('bring_unsaid'), 'warn');
     if (r.doubt) return says(sign('ask'), films(r) ? 'doubt' : 'doubt_other', t('down_doubtful'), 'warn');
     if (r.helps === 'sharper') return [h('b', {}, latin(r.has), icon('arrow'), h('span', { class: 'good' }, latin(r.sharp))), h('span', {}, t('down_sharper'))];
@@ -159,14 +159,14 @@ async function downPage(mine) {
   const speaks = (list, name) => !!list?.includes(name);
   /** The word of the server for what is best done with it, and more exactly where the page knows more. A film whose name says that it is only a
    *  sample is not called better than the one that is there before somebody could read the file. */
-  const advised = (r, d) => d.advice === 'take' && films(r) && d.has ? 'short' : d.advice === 'take' && d.rows.some(x => x.has) ? 'pieces' : d.advice === 'sharper' && d.has?.spoken.length && r.language && !speaks(d.has.spoken, r.language) && speaks(d.new.spoken, r.language) ? 'both' : d.advice === 'who' && r.doubt ? 'doubt' : d.advice === 'who' && !films(r) && r.of ? 'strange' : r.cause === 'sample' && !d.new?.sure ? 'sample' : d.advice === 'worse' && r.helps === 'fault' ? 'fault' : d.advice;
+  const advised = (r, d) => d.advice === 'take' && films(r) && d.has ? 'short' : d.advice === 'take' && d.rows.some(x => x.has) ? 'pieces' : d.advice === 'sharper' && d.has?.spoken.length && r.language && !speaks(d.has.spoken, r.language) && speaks(d.new.spoken, r.language) ? 'both' : d.advice === 'who' && r.doubt && films(r) ? 'doubt' : d.advice === 'who' && !films(r) && r.of ? 'strange' : r.cause === 'sample' && !d.new?.sure ? 'sample' : d.advice === 'worse' && r.helps === 'fault' ? 'fault' : d.advice;
   /** What to do with one that is of no use is only said as far as it can be done from here. */
   const advice = (word, can) => of('advice_text', can.drop && ['broken', 'fake'].includes(word) ? word + '_held' : word === 'broken' && can.verify ? 'broken_drop' : word);
   const ADVICE = { who: 'ask', strange: 'ask', doubt: 'ask', unpack: 'ask', disc: 'odd', unknown: 'ask', wait: 'wait', sample: 'no', fake: 'no', broken: 'no' };
 
   /** What came beside the file of the library that it would replace, and what is different about it. */
   const versus = (r, d, good) => {
-    const has = d.has, now = d.new, language = r.language, words = list => (list || []).map(tongue).join(t('comma')) || t('unknown');
+    const has = d.has, now = d.new, language = r.language, words = list => capital((list || []).map(tongue).join(t('list_comma'))) || t('unknown');
     const line = (name, mine, new_, differs) => h('tr', {}, h('th', { scope: 'row' }, name), has && h('td', {}, mine || t('unknown')), h('td', {}, new_ || t('unknown')), has && h('td', {}, differs));
     const gain = key => h('span', { class: 'gain' }, icon('up'), t('down_is_' + key)), loss = key => h('span', { class: 'loss' }, icon('fall'), t('down_is_' + key)), same = () => t('down_is_same'), other = () => t('down_is_other');
     const by = (a, b, more, less) => !a || !b ? '' : a > b ? gain(more) : a < b ? loss(less) : same(), rank = s => ({ '4K': 4, '1080p': 3, '720p': 2 }[s] || 1);
@@ -185,13 +185,13 @@ async function downPage(mine) {
     const fact = (name, value) => value !== '' && value !== null && value !== undefined && facts.push(h('div', {}, h('dt', {}, name), h('dd', {}, value)));
     fact(t('fact_source'), [origin(d.source), d.source.page && h('a', { class: 'link', href: d.source.page, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, t('down_its_page'))]);
     if (torrent) {
-      fact(t('fact_state'), [of('torrent_states', torrent.state), torrent.part < 100 ? [' ', bdi(torrent.part + '%')] : torrent.secs > 3600 ? [' ', t('for_time', { time: long(torrent.secs) })] : '']);
-      fact(t('fact_ratio'), bdi(Number(torrent.ratio || 0).toFixed(2)));
+      fact(t('fact_state'), [of('torrent_states', torrent.state), torrent.part < 100 ? [' ', bdi(percent(torrent.part))] : torrent.secs > 3600 ? [t('comma'), t('for_time', { time: long(torrent.secs) })] : '']);
+      fact(t('fact_ratio'), bdi(digits(Number(torrent.ratio || 0), 2)));
       fact(t('fact_seeds'), torrent.seeds === null ? '' : number(torrent.seeds));
       fact(t('fact_added'), torrent.added ? moment(torrent.added) : '');
       fact(t('fact_error'), torrent.error && h('span', { class: 'bad', dir: 'auto' }, torrent.error));
     }
-    const tracks = media && (media.sound || []).map(s => h('span', {}, s.language ? tongue(s.language) : t('unknown'), ' ', latin([s.codec, s.channels > 2 ? `${s.channels - 1}.1` : s.channels ? `${s.channels}.0` : ''].filter(Boolean).join(' '))));
+    const tracks = media && (media.sound || []).map(s => h('span', {}, s.language ? capital(tongue(s.language)) : t('unknown'), ' ', latin([s.codec, s.channels > 2 ? `${s.channels - 1}.1` : s.channels ? `${s.channels}.0` : ''].filter(Boolean).join(' '))));
     if (tracks?.length) fact(t('fact_sound'), h('span', {}, tracks.slice(0, 8).flatMap((x, i) => i ? [t('comma'), x] : [x])));
     if (media?.texts?.length) fact(t('fact_texts'), [...new Set(media.texts.map(x => x.language ? tongue(x.language) : t('unknown')))].slice(0, 12).join(t('comma')));
     fact(t('fact_folder'), path && h('span', { class: 'wraps', dir: 'ltr', title: d.path }, path));
@@ -205,12 +205,12 @@ async function downPage(mine) {
     if (!d.rows.length) return '';
     const { picked } = picks(d);
     return h('ul', { class: 'pieces' }, d.rows.map(x => h('li', {}, h('label', { class: 'pickbox' }, h('input', { type: 'checkbox', class: 'box', 'aria-label': x.name, checked: picked.has(x.path), disabled: !x.ids.length || !!d.can.take, onchange: e => { if (e.target.checked) picked.add(x.path); else picked.delete(x.path); drawStuck(); } })), h('b', { class: 'ltr' }, x.number || '\u2013'),
-      h('div', {}, h('span', {}, x.what ? latin(x.what) : h('span', { class: 'dim' }, t('piece_unknown'))), h('div', { class: 'rel cut', dir: 'ltr', title: x.name }, x.name), x.why.map(w => h('div', { class: 'xs warn', dir: 'auto' }, w))), h('span', { class: 'sm' }, x.quality ? [latin([x.sharp !== x.quality && x.sharp, sourceOf(x.quality).name].filter(Boolean).join(' ')), t('comma')] : '', size(x.size)), h('span', { class: 'sm dim' }, x.has ? [t('have_now'), ' ', x.has.sharp ? [latin(x.has.sharp), t('comma')] : '', size(x.has.size)] : t('piece_new')))));
+      h('div', {}, h('span', {}, x.what ? latin(x.what) : h('span', { class: 'dim' }, t('piece_unknown'))), h('div', { class: 'rel cut', dir: 'ltr', title: x.name }, x.name), x.why.map(w => h('div', { class: 'xs warn', dir: 'auto' }, w))), h('span', { class: 'sm' }, x.quality ? [latin([x.sharp !== x.quality && x.sharp, sourceOf(x.quality).name].filter(Boolean).join(' ')), t('comma')] : '', size(x.size)), h('span', { class: 'sm dim' }, x.has ? phrase('have_this', { what: [x.has.sharp ? [latin(x.has.sharp), t('comma')] : '', size(x.has.size)] }) : t('piece_new')))));
   };
   const takePieces = (r, d) => async () => {
     const { sum } = picks(d), old = [...new Set(sum.flatMap(heldBy))];
     if (!sum.length) return;
-    if (old.length && !await ask([t('take_ask', { count: many(r.server === 'lidarr' ? 'songs' : 'episodes', old.length) }), ' ', t(d.bin ? 'bring_bin' : 'bring_no_bin').replaceAll('Radarr', titled(r.server))], t('bring_yes'), '', !d.bin)) return;
+    if (old.length && !await ask([t('take_ask', { count: many(r.server === 'lidarr' ? 'songs' : 'episodes', old.length) }), gap(), t(d.bin ? 'bring_bin' : 'bring_no_bin', { server: titled(r.server) })], t('bring_yes'), '', !d.bin)) return;
     const { work } = await post('take', { server: r.server, n: r.n, series: d.series || undefined, files: sum.map(x => ({ path: x.path, ids: x.ids, has: heldBy(x) })), confirm: true });
     tell(t('bring_begun')); follow([work]); await look(true);
   };
@@ -229,11 +229,11 @@ async function downPage(mine) {
 
     const packed = busy === 'unpack' || d.unpacked || d.advice === 'unpack' || d.crates.length > 0 && can.unpack !== 'not_packed';
     if (packed) {
-      const kind = d.crates.length && t(d.crates[0].kind === 'zip' ? 'down_crate_zip' : 'down_crate_rar', { parts: many('parts', parts), size: `\u2068${measured(d.crates.reduce((n, c) => n + c.size, 0)).join(' ')}\u2069` }), inner = d.crates.slice(0, 3).map(c => c.files[0] && h('span', { class: 'rel cut', dir: 'ltr', title: c.files[0].name }, c.files[0].name));
-      if (busy === 'unpack') step('runs', t('unpack_busy'), r.part !== null && r.part !== undefined && bdi(r.part + '%'), [kind, inner, filled(r.part || 0)]);
+      const kind = d.crates.length && (size => d.crates[0].kind === 'zip' ? t('down_crate_zip', { size }) : many('down_crate_rar', parts, { size }))(`\u2068${measured(d.crates.reduce((n, c) => n + c.size, 0)).join(' ')}\u2069`), inner = d.crates.slice(0, 3).map(c => c.files[0] && h('span', { class: 'rel cut', dir: 'ltr', title: c.files[0].name }, c.files[0].name));
+      if (busy === 'unpack') step('runs', t('unpack_busy'), r.part !== null && r.part !== undefined && bdi(percent(r.part)), [kind, inner, filled(r.part || 0)]);
       else if (d.unpacked) step('ok', t('down_step_unpacked'), when(d.unpacked_at), sentence('down_unpacked', { size: measured(d.unpacked_size).join(' ') }), !can.unpack && button(t('unpack_again'), unpack(r), quiet));
       else if (!can.unpack) step('now', t('down_step_unpack'), '', [kind, inner], button(t('unpack'), unpack(r), lead), 'now');
-      else step('ask', t('down_step_unpack'), '', [kind, ' ', why(can.unpack), inner]);
+      else step('ask', t('down_step_unpack'), '', [kind, gap(), why(can.unpack), inner]);
     }
 
     const waits = busy === 'unpack' || packed && !d.unpacked && !can.unpack && can.take === 'no_file', other = !can.who && button(t(films(r) ? (r.of ? 'other_film' : 'who_is_it') : 'which_series'), who(r), films(r) && r.of && word !== 'doubt' || d.rows.some(x => x.ids.length) ? quiet : plain);
@@ -286,8 +286,8 @@ async function downPage(mine) {
 
   /** One thing that was not done, or is worth a look: what, why, when, and the way to it. */
   const undoneLine = (u, more) => {
-    const why_ = u.code && [['log_reasons', 'errors', 'cannot'].find(g => of(g, u.code) !== u.code)].filter(Boolean).map(g => of(g, u.code).replace('{detail}', u.detail ? `\u2068${u.detail}\u2069` : ''))[0], title = `\u2068${u.title || many('downloads', 1)}\u2069`;
-    const says = u.state === 'broken' ? t('down_unheard', { title }) : t(`${u.what}_${u.state === 'odd' ? 'odd' : 'failed'}`, { title, why: '' }).trim().replace(/:$/, why_ ? ':' : '.'), here = data.stuck.flatMap(g => g.rows.map(r => [g, r])).find(([, r]) => u.n ? r.server === u.server && r.n === u.n : r.server === u.server && [r.title, r.release].includes(u.title));
+    const why_ = u.code && [['log_reasons', 'errors', 'cannot'].find(g => of(g, u.code) !== u.code)].filter(Boolean).map(g => of(g, u.code).replace('{detail}', u.detail ? `\u2068${detailed(u.code, u.detail)}\u2069` : ''))[0], title = `\u2068${u.title || many('downloads', 1)}\u2069`;
+    const says = u.state === 'broken' ? t('down_unheard', { title }) : t(`${u.what}_${u.state === 'odd' ? 'odd' : 'failed'}`, { title, why: '' }).trim().replace(/\s*[:\uff1a]$/, why_ ? colon().trimEnd() : t('full_stop')), here = data.stuck.flatMap(g => g.rows.map(r => [g, r])).find(([, r]) => u.n ? r.server === u.server && r.n === u.n : r.server === u.server && [r.title, r.release].includes(u.title));
     const go_ = async () => {
       const [g, r] = here;
       open.add(g.cause);
@@ -297,14 +297,14 @@ async function downPage(mine) {
       there?.querySelector('[aria-expanded]')?.focus({ preventScroll: true });
       await looks;
     };
-    return [sign(u.state === 'odd' ? 'odd' : 'no'), h('p', {}, h('b', {}, says), why_ && [' ', why_]), h('span', { class: 'end' }, h('time', {}, new Date(u.at * 1000).toDateString() === new Date().toDateString() ? bdi(clock(u.at)) : moment(u.at)), here ? button(t('down_look_at'), go_, { class: 'btn small quiet' }) : u.deed > 0 && h('a', { class: 'btn small quiet', href: '#/log/deeds/' + u.deed }, t('down_in_log')), more)];
+    return [sign(u.state === 'odd' ? 'odd' : 'no'), h('p', {}, h('b', {}, says), why_ && [gap(), why_]), h('span', { class: 'end' }, h('time', {}, new Date(u.at * 1000).toDateString() === new Date().toDateString() ? bdi(clock(u.at)) : moment(u.at)), here ? button(t('down_look_at'), go_, { class: 'btn small quiet' }) : u.deed > 0 && h('a', { class: 'btn small quiet', href: '#/log/deeds/' + u.deed }, t('down_in_log')), more)];
   };
   const drawFaults = () => {
     const rows = undone(data.failed, book, read);
-    if (rows.length < 2) listed = false;
-    swap(faults, rows.length > 0 && h('section', { class: 'fault', 'aria-label': t('work_left') }, h('div', {}, undoneLine(rows[0], [rows.length > 1 && button(t('down_all_undone', { count: number(rows.length) }), async () => { listed = !listed; drawFaults(); }, { class: 'btn small quiet', 'aria-expanded': String(listed) }),
+    if (rows.length < 2) undoneAll = false;
+    swap(faults, rows.length > 0 && h('section', { class: 'fault', 'aria-label': t('work_left') }, h('div', {}, undoneLine(rows[0], [rows.length > 1 && button(t('down_all_undone', { count: number(rows.length) }), async () => { undoneAll = !undoneAll; drawFaults(); }, { class: 'btn small quiet', 'aria-expanded': String(undoneAll) }),
       h('button', { type: 'button', class: 'sq', title: t('clear_list'), 'aria-label': t('clear_list'), onclick: doing(async () => { read = Math.max(read, ...book.map(e => e.n)); localStorage.setItem('desk-down-read', read); await post('clear'); await look(true); }) }, icon('cross'))])),
-      listed && rows.slice(1, 40).map((u, i) => h('div', { 'data-row': 'u' + i }, undoneLine(u))), listed && h('a', { class: 'btn small quiet', href: '#/log/deeds' }, t('down_open_log'))));
+      undoneAll && rows.slice(1, 40).map((u, i) => h('div', { 'data-row': 'u' + i }, undoneLine(u))), undoneAll && h('a', { class: 'btn small quiet', href: '#/log/deeds' }, t('down_open_log'))));
   };
 
   /** The groups drawn anew. When what had the focus is gone, as a button is once its work has begun, the focus goes to what folds
@@ -320,27 +320,27 @@ async function downPage(mine) {
     const sites = data.sites.filter(([name], i) => allSites || i < MOST || data.sites.length === MOST + 1 || (name || '-') === site), far = data.far;
     if (!data.servers.some(s => s !== 'plex')) { swap(stuck, h('section', { class: 'calm' }, h('h2', {}, t('down_connect')), h('p', {}, t('down_connect_text')), h('div', { class: 'row' }, h('a', { class: 'btn go', href: '#/apps' }, t('down_connect_go'))))); return; }
     if (!data.taken && data.reading) {   // nobody can say yet what a download is worth
-      swap(stuck, h('section', { class: 'first' }, h('header', {}, h('h2', {}, t('lane_stuck'))), h('p', { class: 'reads', role: 'status' }, sign('runs'), h('span', {}, t('reading_first'), ' ', far?.all ? sentence('down_read_so_far', { done: number(far.done), all: number(far.all) }) : t('first_read'))), far?.all ? filled(100 * far.done / far.all) : '', bones(4)));
+      swap(stuck, h('section', { class: 'first' }, h('header', {}, h('h2', {}, t('lane_stuck'))), h('p', { class: 'reads', role: 'status' }, sign('runs'), h('span', {}, t('reading_first'), gap(), far?.all ? sentence('down_read_so_far', { done: number(far.done), all: number(far.all) }) : t('first_read'))), far?.all ? filled(100 * far.done / far.all) : '', bones(4)));
       return;
     }
     swap(stuck, of_all > 0 ? h('section', { class: data.stuck.some(g => g.count > 999) ? 'first wide' : 'first' }, h('header', {}, h('h2', {}, t('lane_stuck')), h('span', { class: 'sm dim' }, many('downloads', all), t('comma'), size(bytes)), data.sites.length > 1 && h('div', { class: 'chips', role: 'group', 'aria-label': t('fact_source') }, chip('', t('all_sources'), of_all), sites.map(([name, count, own]) => chip(name || '-', name ? latin(name) : t('source_unknown'), count, own)),
       data.sites.length > MOST + 1 && h('button', { type: 'button', class: 'chip', 'aria-expanded': String(allSites), onclick: () => { allSites = !allSites; drawStuck(); } }, icon(allSites ? 'fold' : 'unfold'), t(allSites ? 'down_fewer_sites' : 'down_more_sites')))),
-        !data.transmission && h('p', { class: 'notice' }, h('span', {}, t('no_transmission_yet'), ' ', h('a', { class: 'link', href: '#/app/transmission' }, t('connect_it')))), data.stuck.map(group))
-      : data.unheard.length ? h('p', { class: 'dim empty' }, t('queue_unheard', { names: homeListed(data.unheard.map(titled)) })) : calm(t('down_calm'), h('span', {}, t('down_calm_text'), last?.title && [' ', sentence('down_last', { title: last.title, when: moment(last.at) })], last?.check && [' ', t('down_next_check', { when: last.check })]), h('a', { class: 'btn', href: '#/tonight' }, t('down_to_tonight')), h('a', { class: 'btn quiet', href: '#/fix' }, t('down_to_fix'))));
+        !data.transmission && h('p', { class: 'notice' }, h('span', {}, t('no_transmission_yet'), gap(), h('a', { class: 'link', href: '#/app/transmission' }, t('connect_it')))), data.stuck.map(group))
+      : data.unheard.length ? h('p', { class: 'dim empty' }, t('queue_unheard', { names: listed(data.unheard.map(titled)) })) : calm(t('down_calm'), h('span', {}, t('down_calm_text'), last?.title && [gap(), sentence('down_last', { title: last.title, when: moment(last.at) })], last?.check && [gap(), t('down_next_check', { when: last.check })]), h('a', { class: 'btn', href: '#/tonight' }, t('down_to_tonight')), h('a', { class: 'btn quiet', href: '#/fix' }, t('down_to_fix'))));
   };
 
   const drawNow = () => {
     const rows = data.active.slice(0, FEW + moreNow), rest = data.active.length - rows.length, now = Date.now() / 1000;
-    swap(active, data.servers.some(s => s !== 'plex') && (data.active.length + data.waits > 0 || data.taken && !data.unheard.length) && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('lane_now')), (data.active.length > 0 || data.waits > 0) && h('span', { class: 'sm dim' }, data.active.length > 0 && many('downloads', data.active.length), data.waits > 0 && t(data.active.length ? 'down_waits' : 'down_only_waits', { count: number(data.waits) })), data.transmission && data.active.length + data.waits > 0 && h('a', { class: 'link sm end', href: '#/torrents' }, t('down_queue'))),
+    swap(active, data.servers.some(s => s !== 'plex') && (data.active.length + data.waits > 0 || data.taken && !data.unheard.length) && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('lane_now')), (data.active.length > 0 || data.waits > 0) && h('span', { class: 'sm dim' }, !data.waits ? many('downloads', data.active.length) : t(data.active.length ? 'down_waits' : 'down_only_waits', { downloads: many('downloads', data.active.length), count: number(data.waits) })), data.transmission && data.active.length + data.waits > 0 && h('a', { class: 'link sm end', href: '#/torrents' }, t('down_queue'))),
       rows.length ? h('ul', { class: 'going' }, rows.map(a => {
         const stands = a.still && now - a.still > 600, part = Math.floor(a.part);   // a moment without anything is none yet
-        return h('li', { 'data-row': a.server + a.n }, face(a), about(a), filled(a.part, stands ? 'stuck' : ''), amount(part, '%', 'free pc'), a.speed === null || a.speed === undefined ? h('span') : speeding(a.speed, 'pace'), h('span', { class: 'when' + (stands ? ' warn' : '') }, stands && sign('ask', 'small'), stands ? t('down_still', { time: long(now - a.still) }) : a.rest ? ahead(a.rest) : t('down_no_time')));
+        return h('li', { 'data-row': a.server + a.n }, face(a), about(a), filled(a.part, stands ? 'stuck' : ''), hundredth(part, 'free pc'), a.speed === null || a.speed === undefined ? h('span') : speeding(a.speed, 'pace'), h('span', { class: 'when' + (stands ? ' warn' : '') }, stands && sign('ask', 'small'), stands ? t('down_still', { time: long(now - a.still) }) : a.rest ? ahead(a.rest) : t('down_no_time')));
       })) : h('p', { class: 'dim' }, t('down_none')), rest > 0 && h('div', { class: 'further' }, button(many('down_more', Math.min(rest, STEP)), async () => { moreNow += STEP; drawNow(); }, { class: 'btn small quiet' }))));
   };
 
   const drawBar = () => {
     const rows = [...chosen.values()], own = rows.filter(r => r.source?.guarded), free = rows.filter(r => !r.source?.guarded), sure = rows.filter(r => taking(r) && !r.busy && !r.doubt && !r.file);
-    swap(bar, rows.length > 0 && h('div', { class: 'bulk', role: 'region', 'aria-label': t('chosen') }, h('span', {}, h('b', {}, many('chosen', rows.length)), t('comma'), size(rows.reduce((n, r) => n + r.size, 0)), own.length > 0 && h('span', { class: 'sm dim' }, t('comma'), t('chosen_guarded', { count: number(own.length) }))), h('div', { class: 'row' },
+    swap(bar, rows.length > 0 && h('div', { class: 'bulk', role: 'region', 'aria-label': t('chosen') }, h('span', {}, h('b', {}, many('chosen', rows.length)), t('comma'), size(rows.reduce((n, r) => n + r.size, 0)), own.length > 0 && h('span', { class: 'sm dim' }, t('comma'), many('chosen_guarded', own.length))), h('div', { class: 'row' },
       sure.length > 0 && button(t('bring_these', { count: number(sure.length) }), async () => { await bring(sure.map(r => ({ n: r.n, of: r.of, file: 0 })), '', false); chosen.clear(); draw(); }, { class: 'btn small go' }), button(t('hide'), async () => { for (const r of rows) await post('decide', { what: 'hidden', key: r.key, title: r.title || r.release }); chosen.clear(); tell(t('hidden_these', { count: many('downloads', rows.length) })); await look(true); }, { class: 'btn small' }),
       free.length > 0 && button(t('drop_these', { count: number(free.length) }), async () => { if (await drop(free, async () => { chosen.clear(); await look(true); })) draw(); }, { class: 'btn small away' }), button(t('choose_none'), async () => { chosen.clear(); draw(); }, { class: 'btn small quiet' }))));
   };

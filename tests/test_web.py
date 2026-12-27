@@ -8,6 +8,7 @@
 #
 """The web side as a browser and as a tool would use it, and that no word is missing from the pages."""
 import contextlib
+import html
 import http.client
 import json
 import os
@@ -269,11 +270,16 @@ class Doors(Site):
         self.assertEqual(re.findall(r"<style|\sstyle=|\son\w+=|<script>", text_of(HERE, "static", "index.html")), [])
 
     def test_a_page_that_does_not_arrive_whole_says_so(self):
-        """In every language, since none of its scripts may be there to choose one."""
-        page = self.ask("GET", "/")[1]
+        """In the language the browser asks for, and in English: none of its scripts may be there to choose one."""
+        def said(asked):
+            page = self.ask("GET", "/", **({"Accept_Language": asked} if asked else {}))[1]
+            for language in available(web.WORDS):
+                table = Words(language, web.WORDS).table
+                self.assertEqual(f'<p class="late" lang="{language}" dir="{table["dir"]}">{html.escape(table["late"])} <a href="">{html.escape(table["late_go"])}</a></p>' in page, f'lang="{language}" dir' in page, language)
+            return re.findall(r'<p class="late" lang="(\w+)"', page)
         for language in available(web.WORDS):
-            table = Words(language, web.WORDS).table
-            self.assertIn(f'<p class="late" lang="{language}" dir="{table["dir"]}">{table["late"]} <a href="">{table["late_go"]}</a></p>', page)
+            self.assertEqual(said(f"{language}-XX,{language};q=0.9,xx;q=0.8"), list(dict.fromkeys(["en", language])))
+        self.assertEqual([said(asked) for asked in ("", "xx", ",;=\u00e9".encode().decode("latin-1"), "ar" * 5000, "arn, ar-EG")], [["en"], ["en"], ["en"], ["en"], ["en", "ar"]])
 
 
 class Strangers(Site):
@@ -449,7 +455,11 @@ class Work(Site):
         self.assertEqual(guard(more=["home box"])[0], 400)
 
 
-FORMS = {"zero", "one", "two", "few", "many", "other"}   # a language has as many of them as it needs
+FORMS = {"zero", "one", "two", "few", "many", "other"}
+# As many of them as a language needs for whole numbers (CLDR, as Intl.PluralRules has it), and in which "one" is said of other numbers than 1 too: of 0, or of 21.
+NEEDS = {"ar": FORMS, "de": {"one", "other"}, "en": {"one", "other"}, "es": {"one", "other"}, "fr": {"one", "other"}, "it": {"one", "other"}, "nl": {"one", "other"}, "pl": {"one", "few", "many", "other"},
+         "pt": {"one", "other"}, "ru": {"one", "few", "many", "other"}, "tr": {"one", "other"}, "zh": {"other"}}
+ONE_OF_MANY = {"fr", "pt", "ru"}
 
 
 class Language(unittest.TestCase):
@@ -461,9 +471,22 @@ class Language(unittest.TestCase):
 
     def test_the_languages_say_the_same_things(self):
         def shape(value):
-            return {k: "other" in v and "one" in v if set(v) <= FORMS else shape(v) for k, v in value.items()} if isinstance(value, dict) else sorted(re.findall(r"\{\w+\}", value))
+            return {k: shape(v) for k, v in value.items() if k != "counted"} if isinstance(value, dict) else sorted(re.findall(r"\{\w+\}", value))
         for name in available(web.WORDS):
             self.assertEqual(shape(json.loads(text_of(web.WORDS, f"{name}.json"))), shape(json.loads(text_of(web.WORDS, "en.json"))), name)
+
+    def test_what_is_counted_has_every_form_its_language_needs(self):
+        english = self.tables["en"]["counted"]
+        for name in available(web.WORDS):
+            table = json.loads(text_of(web.WORDS, f"{name}.json"))["counted"]
+            self.assertEqual(set(table), set(english), name)
+            for what, forms in table.items():
+                self.assertEqual(set(forms) | {"zero"}, NEEDS[name] | {"zero"}, f"{name}: {what}")   # without one of its own, zero is said like the rest
+                numbered = "{count}" in english[what]["other"]
+                for form, text in forms.items():
+                    self.assertLessEqual(set(re.findall(r"\{\w+\}", text)), set(re.findall(r"\{\w+\}", english[what]["other"])), f"{name}: {what}, {form}")
+                    if numbered and (form not in ("zero", "one", "two") or form == "one" and name in ONE_OF_MANY):
+                        self.assertIn("{count}", text, f"{name}: {what}, {form}: which number it is, is not said")
 
     def test_no_sentence_stands_there_twice(self):
         def once(pairs):

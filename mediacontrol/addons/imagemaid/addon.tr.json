@@ -1,0 +1,12 @@
+{
+ "Counts the poster pictures Plex keeps and no longer uses.": "Plex'in saklayıp artık kullanmadığı poster resimlerini sayar.",
+ "It counts only: nothing is moved or deleted.": "Yalnızca sayar: hiçbir şey taşınmaz ya da silinmez.",
+ "Count": "Say",
+ "Unused pictures": "Kullanılmayan resimler",
+ "Could be freed": "Açılabilecek yer",
+ "Reason": "Neden",
+ "Folder of Plex": "Plex klasörü",
+ "The one with Cache, Metadata and Plug-in Support in it. The account librarydesk has to be allowed to read it.": "İçinde Cache, Metadata ve Plug-in Support olan klasör. librarydesk hesabının bu klasörü okuma izni olmalıdır.",
+ "Only posters made by Kometa": "Yalnızca Kometa'nın yaptığı posterler",
+ "Pictures somebody put there by hand are not counted.": "Birinin elle koyduğu resimler sayılmaz."
+}

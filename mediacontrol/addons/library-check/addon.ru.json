@@ -1,0 +1,6 @@
+{
+ "Library check": "Проверка медиатеки",
+ "Finds films and episodes that are incomplete, are another episode, or have only a dub.": "Находит неполные фильмы и эпизоды, перепутанные эпизоды и файлы только с дубляжем.",
+ "It reads Radarr and Sonarr and changes nothing in them.": "Читает данные Radarr и Sonarr и ничего в них не меняет.",
+ "Check now": "Проверить сейчас"
+}

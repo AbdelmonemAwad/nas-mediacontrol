@@ -10,6 +10,7 @@
 A description that ships with the program is trusted; one that was typed in or read from a repository is not."""
 from __future__ import annotations
 
+import concurrent.futures
 import http.client
 import json
 import os
@@ -355,7 +356,15 @@ def github(address, limit=200_000, accept="application/vnd.github+json, text/pla
         raise Wrong("", "github_silent") from None
 
 
-def repository(address, get=github) -> dict:
+def _beside(get, address) -> dict:
+    """The translation beside a description. One that is not to be had just now, or is damaged, leaves the English."""
+    try:
+        return _words({"en": json.loads((get(address) or "{}").removeprefix("\ufeff"))}).get("en", {})
+    except (ValueError, TypeError, RecursionError):   # Wrong is a ValueError
+        return {}
+
+
+def repository(address, get=github, languages=("ar",)) -> dict:
     """What can be known about a repository without running anything of it: {"id", "ready", "description"}.
     With an addon.json the description is ready, and "table" is the file as it was read. Without one, what its Dockerfile and compose file say is a guess for a
     person to correct."""
@@ -371,11 +380,12 @@ def repository(address, get=github) -> dict:
         try:
             table = json.loads(text)
             _need(isinstance(table, dict), "it is not an object")
-            arabic = get(raw + "addon.ar.json")
             words = table.get("words") or {}
             _need(isinstance(words, dict), "words: an object")
-            if arabic:
-                words["ar"] = {**(words.get("ar") or {}), **json.loads(arabic)}
+            with concurrent.futures.ThreadPoolExecutor(4) as some:
+                for language, beside in zip(languages, some.map(lambda x: _beside(get, f"{raw}addon.{x}.json"), languages)):
+                    if beside:
+                        words[language] = {**(words.get(language) or {}), **beside}
             table["words"] = words
         except (ValueError, TypeError) as error:
             raise Wrong(f"addon.json: {error}") from None

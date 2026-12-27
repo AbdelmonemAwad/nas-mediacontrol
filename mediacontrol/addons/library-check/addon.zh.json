@@ -1,0 +1,6 @@
+{
+ "Library check": "媒体库检查",
+ "Finds films and episodes that are incomplete, are another episode, or have only a dub.": "找出不完整、内容是另一集或只有配音的电影和剧集。",
+ "It reads Radarr and Sonarr and changes nothing in them.": "它读取 Radarr 和 Sonarr，不会更改其中的任何内容。",
+ "Check now": "立即检查"
+}

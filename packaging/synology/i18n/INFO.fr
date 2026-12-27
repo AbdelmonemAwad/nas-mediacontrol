@@ -1,0 +1,1 @@
+description_fre="Une seule page pour les films, les séries et la musique de votre NAS : elle trouve ce qui est incomplet ou seulement doublé, montre ce qui manque et ce qui attend, pilote Plex, Radarr, Sonarr, Lidarr et Transmission, et installe et exécute d’autres outils. Rien n’y est modifié avant que vous n’appuyiez sur un bouton."

@@ -54,7 +54,9 @@ the sound of files with an unnamed track or with a language the program does not
 
 ## The page
 
-In English or Arabic, light or dark, for a phone or a desktop:
+Light or dark, for a phone or a desktop, in twelve languages: English, Arabic, Chinese (simplified), Dutch, French, German,
+Italian, Polish, Portuguese (Brazil), Russian, Spanish and Turkish. The first visit takes the language of the browser, and the
+settings change it.
 
 - **Home.** A plan for the day: the step that does most for the library, the ones after it, and how many are done. Below it
   what waits, how the tools ran in the night, hour by hour, where the space went, and what came in last.
@@ -118,7 +120,7 @@ In PowerShell on Windows, set them with `$env:RADARR_URL = "http://192.168.1.10:
 Open `report/report.html`; `report/report.json` has the same findings for other programs, with the numbers and
 full paths of the files. Either server may be left out. A key file is plain text and holds the API key from
 the server's Settings, General; `RADARR_KEY` and `SONARR_KEY` take the key itself. `--lang ar` writes the page
-in Arabic, right to left.
+in Arabic, right to left; the other languages are `de`, `es`, `fr`, `it`, `nl`, `pl`, `pt`, `ru`, `tr` and `zh`.
 
 `--save DIR` keeps what was read, and `--load DIR` checks that copy again without the servers. `--result FILE`
 writes the findings once more with every text in every language, for a program that shows them.
@@ -160,8 +162,8 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
   listed length - 7 were put at *replace* for their length and 19 at *look at*. So look at a file before you
   replace it, and leave out what is right.
 - NAS MediaControl: its schedules with a clock moved by hand, its requests, the script that joins a tool with dash, bash and
-  BusyBox, and the finished Synology package, at every change. By hand: the pages in a current browser, in both
-  languages and at the width of a phone, with the findings of the library named above; and the images of Kometa and
+  BusyBox, and the finished Synology package, at every change. By hand: the pages in a current browser, in
+  English and Arabic and at the width of a phone, with the findings of the library named above; and the images of Kometa and
   ImageMaid with an empty configuration.
 - What the app does with downloads and with other programs: at every change, against stand-ins of Transmission, Lidarr,
   Prowlarr, Bazarr, Jackett, SABnzbd, slskd and Plex. Reading only, what it asks was also compared with the answers of a
@@ -174,7 +176,8 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
 - **Not tested yet:** a tool set up inside the app on DSM, a file taken into a real Radarr, Sonarr or Lidarr from the
   page, a download deleted or unpacked on a real server, a change made in Transmission or one of the other programs from
   the page, SABnzbd, slskd and Plex themselves, the collection files read by Kometa from their address, and a whole run of
-  Kometa started from the page.
+  Kometa started from the page. The texts in the ten languages besides English and Arabic have been compared with the
+  English one by one, and not yet read by anybody whose language it is: corrections are welcome.
 
 ## Licence
 

@@ -17,11 +17,18 @@ let W = {}, about = {}, session = localStorage.getItem('desk-session') || '', tu
 const t = (key, values = {}) => (typeof W[key] === 'string' ? W[key] : key).replace(/\{(\w+)\}/g, (all, name) => name in values ? values[name] : all);
 const of = (group, key) => (W[group] || {})[key] ?? key;   // some words are empty on purpose
 /** Why something was not done. A reason can come from a check beforehand or from the work itself, and both have their words. */
-const because = (code, detail = '', first = 'errors', then = 'cannot') => (of(first, code) === code ? of(then, code) : of(first, code)).replace('{detail}', detail || '');
-/** A number with its noun: Arabic has six forms of it, English two. */
-function many(what, count) {
-  const forms = (W.counted || {})[what] || {}, rule = new Intl.PluralRules(about.language || 'en').select(count);
-  return (forms[rule] || forms.other || '{count}').replace('{count}', number(count));
+const because = (code, detail = '', first = 'errors', then = 'cannot') => (!detail && code === 'server_said' ? of('faults', code) + t('full_stop') : of(first, code) === code ? of(then, code) : of(first, code)).replace('{detail}', detailed(code, detail));
+/** What a reason names beside its words. The servers know languages by their English names. */
+const detailed = (code, detail) => code !== 'odd_language' || !detail ? detail || '' : detail.split(' \u00b7 ').map(x => { const [of_, names] = x.includes(': ') ? x.split(': ') : ['', x]; return (of_ && of_ + colon()) + listed(names.split(', ').map(tongue)); }).join(' \u00b7 ');
+/** Between two sentences, and after a word that a value follows: not every language has a space there. */
+const gap = () => t('gap'), colon = () => t('colon');
+/** Words with elements in the places of the names in brackets. */
+const woven = (text, parts) => text.split(/(\{\w+\})/).map(x => x[0] === '{' && parts[x.slice(1, -1)] ? parts[x.slice(1, -1)] : x);
+const phrase = (key, parts) => woven(t(key), parts);
+/** A number with its noun: Arabic has six forms of it, English two. `values`: what else stands in the words. */
+function many(what, count, values = {}) {
+  const forms = (W.counted || {})[what] || {}, rule = new Intl.PluralRules(about.language || 'en').select(count), all = { count: number(count), ...values };
+  return (forms[rule] || forms.other || '{count}').replace(/\{(\w+)\}/g, (whole, name) => name in all ? all[name] : whole);
 }
 
 /** An element. Text always goes in as text; an address only when it is http, https or a place on this page. Sizes are set
@@ -115,6 +122,8 @@ const bdi = text => h('bdi', {}, String(text));
 const SIGNS = { ok: 'check', no: 'cross', ask: 'heed', odd: 'odd' };
 const sign = (kind, more = '', says = '') => h('span', { class: `mk ${kind} ${more}`.trim(), ...(says ? { role: 'img', 'aria-label': says, title: says } : { 'aria-hidden': 'true' }) }, SIGNS[kind] && icon(SIGNS[kind]));
 /** A number with its unit beside it, so that down a list the digits stand under one another. `free`: it stands alone; `wide`: for units like MB/s. */
+/** A percentage in a column: the sign small, on the side where the language has it. `less` stands before the number. */
+const hundredth = (n, more = '', less = '') => h('span', { class: `q ${more}`.trim() }, new Intl.NumberFormat(place(), { style: 'percent' }).formatToParts(n / 100).filter(p => p.type !== 'literal').map(p => p.type === 'percentSign' ? h('i', {}, p.value) : h('span', {}, less + p.value)));
 const amount = (value, unit, more = '') => h('span', { class: `q ${more}`.trim() }, h('span', {}, String(value)), h('i', {}, unit));
 /** Where a download comes from. On a tracker that counts what is shared (`held`) nothing is stopped or deleted here. */
 const tagged = (site, held, says) => h('span', { class: 'tag' + (held ? ' held' : ''), title: says }, held && icon('shield'), latin(site));
@@ -217,7 +226,14 @@ function ask(text, yes, typed, away) {
 
 // ---- times
 
-const place = () => about.language === 'ar' ? 'ar-AE-u-nu-latn-ca-gregory' : about.language;
+/** The language with its country or script, where two letters do not say which one is written here. */
+const TAGS = { pt: 'pt-BR', zh: 'zh-Hans' };
+const place = () => about.language === 'ar' ? 'ar-AE-u-nu-latn-ca-gregory' : TAGS[about.language] || about.language;
+/** The days by their numbers, 0 is Sunday, from the one with which a week begins where this language is spoken. */
+function weekFrom() {
+  const where = new Intl.Locale(place()), first = (where.getWeekInfo?.() || where.weekInfo || { firstDay: 1 }).firstDay;
+  return [0, 1, 2, 3, 4, 5, 6].map(i => (i + first) % 7);
+}
 const clock = at => new Date(at * 1000).toLocaleTimeString(place(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 function moment(at) {
   const day = new Date(at * 1000), back = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 864e5);
@@ -233,14 +249,17 @@ function length(seconds) {
 const next = n => t('at', { day: n.day === 0 ? t('today') : n.day === 1 ? t('tomorrow') : of('weekdays', n.weekday), time: n.time });
 const TONE = { running: 'live', starting: 'live', waiting: 'live', finished: 'good', up: 'good', failed: 'bad', unfinished: 'bad', lost: 'bad', down: 'bad', look: 'warn', missed: 'warn', skipped: 'warn', setup: 'warn', unreadable: 'warn', unread: 'warn', warnings: 'soft' };
 const state = s => h('span', { class: 'state ' + (TONE[s] || 'soft') }, of('states', s));
-const number = n => typeof n === 'number' ? n.toLocaleString('en') : n;
+/** Numbers as the language writes them, 8,500 or 8.500: one alone, one with a fixed count of digits after its point, and a part of a hundred. */
+const number = n => typeof n === 'number' ? n.toLocaleString(place()) : n;
+const digits = (n, after) => n.toLocaleString(place(), { minimumFractionDigits: after, maximumFractionDigits: after });
+const percent = n => (n / 100).toLocaleString(place(), { style: 'percent', maximumFractionDigits: 1 });
 
 // ---- sizes, pictures and names
 
 const GB = 2 ** 30, TB = 2 ** 40;
 /** As DSM and Radarr count: 1 GB is 1024 MB. */
-const measured = n => n >= TB * 0.995 ? [(n / TB).toFixed(n < 10 * TB ? 2 : 1), 'TB'] : n >= GB ? [(n / GB).toFixed(n < 100 * GB ? 1 : 0), 'GB'] : n >= 2 ** 20 || !n ? [Math.round(n / 2 ** 20), 'MB'] : [Math.ceil(n / 1024), 'KB'];
-const paced = n => n >= 2 ** 20 ? [(n / 2 ** 20).toFixed(1), 'MB/s'] : [Math.round(n / 1024), 'KB/s'];
+const measured = n => n >= TB * 0.995 ? [digits(n / TB, n < 10 * TB ? 2 : 1), of('sizes', 'TB')] : n >= GB ? [digits(n / GB, n < 100 * GB ? 1 : 0), of('sizes', 'GB')] : n >= 2 ** 20 || !n ? [number(Math.round(n / 2 ** 20)), of('sizes', 'MB')] : [number(Math.ceil(n / 1024)), of('sizes', 'KB')];
+const paced = n => n >= 2 ** 20 ? [digits(n / 2 ** 20, 1), of('sizes', 'MB/s')] : [number(Math.round(n / 1024)), of('sizes', 'KB/s')];
 /** The same in a sentence, and in a column (see `amount`). */
 const size = n => bdi(measured(n).join(' '));
 const sized = (n, more) => amount(...measured(n), more);
@@ -254,18 +273,21 @@ function poster(art, title = '') {
   return art ? h('img', { class: 'p', src: picture(art, 'poster'), alt: title, loading: 'lazy', onerror: e => e.target.replaceWith(empty()) }) : empty();
 }
 const wide = (art, kind = 'fan') => art && h('img', { class: 'art', src: picture(art, kind), alt: '', onerror: e => e.target.remove() });
-const genres = list => (list || []).map(g => of('genres', g)).join(t('and'));
+const listed = names => new Intl.ListFormat(place(), { type: 'conjunction' }).format(names);
+const genres = list => listed((list || []).map(g => of('genres', g)));
 
-const TONGUES = {};
+const TONGUES = { 'Portuguese (Brazil)': 'pt-BR', 'Spanish (Latino)': 'es-419', Flemish: 'nl-BE', Tagalog: 'tl' };
 /** Radarr names a language in English; the page says it in its own. */
 function tongue(name) {
   if (!TONGUES.English) for (const code of 'ar bg bn bs ca cs da de el en es et fa fi fr he hi hr hu id is it ja ka kn ko lt lv mk ml mr ms nl no pl pt ro ru sk sl sq sr sv ta te th tl tr uk ur vi zh'.split(' ')) TONGUES[new Intl.DisplayNames('en', { type: 'language' }).of(code)] = code;
-  return TONGUES[name] ? new Intl.DisplayNames(about.language, { type: 'language' }).of(TONGUES[name]) : name;
+  return TONGUES[name] ? new Intl.DisplayNames(place(), { type: 'language' }).of(TONGUES[name]) : name;
 }
+/** As a word that stands alone, and not inside a sentence. */
+const capital = text => text.charAt(0).toLocaleUpperCase(place()) + text.slice(1);
 /** How long until something is there, in words. */
 function ahead(seconds) {
   const minutes = Math.round(seconds / 60), hours = Math.round(minutes / 60);
-  return minutes < 2 ? t('in_a_moment') : t('in_time', { time: minutes < 60 ? many('minutes_ahead', minutes) : hours < 48 ? many('hours', hours) : many('days', Math.round(hours / 24)) });
+  return minutes < 2 ? t('in_a_moment') : new Intl.RelativeTimeFormat(place()).format(...(minutes < 60 ? [minutes, 'minute'] : hours < 48 ? [hours, 'hour'] : [Math.round(hours / 24), 'day']));
 }
 
 // ---- one page after the other

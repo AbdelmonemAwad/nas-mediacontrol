@@ -8,8 +8,11 @@ whose result can be shown inside Plex.
 - **Pull requests, never a direct push to `main`**, and the checks green before a merge.
 - **English** in code and documentation. The words of the pages and the collections are in
   `library_check/i18n/` and `mediacontrol/i18n/`, one file for each language, those of a tool in its
-  `addon.ar.json`; Arabic belongs there only. If you do not write Arabic, leave it out: the English is shown
+  `addon.<language>.json`, and the description in the Package Center in `packaging/synology/i18n/`; Arabic script
+  belongs there only. Every text has to be there in every language: one you cannot write yet stands there in English
   until it follows.
+- **A new language** is these files under its two letters, and one line in `packaging/synology/check.py` with the
+  letters DSM has for it. Every form its numbers take has to be there (`counted`); the tests say which are missing.
 - **Claim only what has been run.** A page says what was tested and with what, and says plainly what was
   not. "Should work" is not a state this project records.
 - **Withdraw a wrong claim in the change that disproves it.**

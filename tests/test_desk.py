@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 from mediacontrol import addons, notify, rooms, store, views
 from mediacontrol.desk import Desk, Refused
@@ -513,6 +514,20 @@ class Program(Case):
             time.sleep(0.05)
         self.fail("it did not come to that")
 
+    def test_a_result_that_cannot_be_taken_is_no_good_end(self):
+        self.desk.set_server("radarr", "http://192.168.1.10:7878/", "0123456789")
+        whole, asked = store.read, []
+
+        def read(path, limit=20_000_000, **more):
+            if os.path.basename(path) != "result.json":
+                return whole(path, limit, **more)
+            asked.append(limit)
+            raise OSError("result.json: larger than that")
+        with mock.patch.object(store, "read", read):
+            self.wait()
+        self.assertEqual((self.last("inside")["state"], asked), ("failed", [100_000_000]))
+        self.assertIn("larger than that", self.last("inside")["why"])
+
     def test_it_runs_with_what_it_needs_and_no_more(self):
         with self.assertRaises(Refused) as caught:
             self.desk.ask("inside", "check", "you", self.now)
@@ -873,7 +888,7 @@ class Message(Case):
         self.through(text=b"half\n")
         self.later(86400, 600)
         time.sleep(0.2)
-        self.assertEqual(sent, ["NAS MediaControl: 1 new findings.\nDid not end well: Sweeper."])
+        self.assertEqual(sent, ["NAS MediaControl. New findings: 1.\nDid not end well: Sweeper."])
         read, times = store.read, []
         self.addCleanup(setattr, store, "read", read)
 

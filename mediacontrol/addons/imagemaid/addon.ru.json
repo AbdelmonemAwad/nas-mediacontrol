@@ -1,0 +1,12 @@
+{
+ "Counts the poster pictures Plex keeps and no longer uses.": "Считает изображения постеров, которые Plex хранит, но больше не использует.",
+ "It counts only: nothing is moved or deleted.": "Только подсчёт: ничего не перемещается и не удаляется.",
+ "Count": "Подсчитать",
+ "Unused pictures": "Неиспользуемые изображения",
+ "Could be freed": "Можно освободить",
+ "Reason": "Причина",
+ "Folder of Plex": "Папка Plex",
+ "The one with Cache, Metadata and Plug-in Support in it. The account librarydesk has to be allowed to read it.": "Та, в которой лежат Cache, Metadata и Plug-in Support. Учётной записи librarydesk нужно право её читать.",
+ "Only posters made by Kometa": "Только постеры от Kometa",
+ "Pictures somebody put there by hand are not counted.": "Изображения, добавленные вручную, не учитываются."
+}

@@ -61,10 +61,11 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def late() -> bytes:
-    """A sentence in every language for a page of which a part did not arrive: it is written by none of its scripts, and
-    shows itself only after some seconds."""
-    tables = {language: Words(language, WORDS).table for language in sorted(available(WORDS), key="en".__ne__)}
+def late(asked="") -> bytes:
+    """A sentence for a page of which a part did not arrive, in English and in the first languages the browser asks for: it is
+    written by none of the page's scripts, and shows itself only after some seconds."""
+    wanted = [re.split("[-;]", part.strip())[0].strip().lower() for part in str(asked or "").split(",")[:20]]
+    tables = {language: Words(language, WORDS).table for language in [*dict.fromkeys(["en", *(w for w in wanted if w in available(WORDS))])][:4]}
     return "".join(f'<p class="late" lang="{language}" dir="{t["dir"]}">{html.escape(t["late"])} <a href="">{html.escape(t["late_go"])}</a></p>' for language, t in tables.items()).encode()
 
 
@@ -268,7 +269,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 name, kind = FILES[path]
                 with open(os.path.join(HERE, "static", name), "rb") as f:
                     data = f.read()
-                return self._send(200, data.replace(b"<!-- late -->", late()) if path == "/" else data, kind)
+                return self._send(200, data.replace(b"<!-- late -->", late(self.headers.get("Accept-Language"))) if path == "/" else data, kind)
             if found := re.fullmatch(r"/art/([A-Za-z0-9_-]+)/([rsl])([0-9]{1,9})/([a-z]+)", path):
                 return self._picture(*found.groups())
             if path == "/app.webmanifest":
@@ -772,7 +773,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         for name, tool in self.desk.shipped.items():
             if tool.get("home") and address.lower().rstrip("/").removesuffix(".git").endswith(tool["home"].lower().removeprefix("https://")):
                 return {"id": name, "here": True}
-        return addons.repository(address)
+        return addons.repository(address, languages=[language for language in available(WORDS) if language != "en"])
 
     def post_add(self, given, now):
         with self.desk.lock:

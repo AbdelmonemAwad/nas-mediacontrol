@@ -1,0 +1,12 @@
+{
+ "Counts the poster pictures Plex keeps and no longer uses.": "Compte les images d’affiches que Plex conserve et n’utilise plus.",
+ "It counts only: nothing is moved or deleted.": "Il compte seulement : rien n’est déplacé ni supprimé.",
+ "Count": "Compter",
+ "Unused pictures": "Images inutilisées",
+ "Could be freed": "Place récupérable",
+ "Reason": "Raison",
+ "Folder of Plex": "Dossier de Plex",
+ "The one with Cache, Metadata and Plug-in Support in it. The account librarydesk has to be allowed to read it.": "Celui qui contient Cache, Metadata et Plug-in Support. Le compte librarydesk doit avoir le droit de le lire.",
+ "Only posters made by Kometa": "Seulement les affiches créées par Kometa",
+ "Pictures somebody put there by hand are not counted.": "Les images placées là à la main ne sont pas comptées."
+}

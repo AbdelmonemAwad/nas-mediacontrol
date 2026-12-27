@@ -56,7 +56,7 @@ function torrentLine(r) {
 function torrentStands(r) {
   const hours = r.state !== 'checking' && torrentHours(r), owes = hours && hours[0] < hours[1], still = r.state === 'loading' && r.stalled;
   const more = r.error || r.state === 'checking' || owes ? '' : still ? r.active > 0 && t('for_time', { time: sinceThen(r.active) }) : r.eta > 0 && r.state === 'loading' ? ahead(r.eta) : hours ? t('torrents_enough') : r.state === 'sharing' && r.shared > 0 && t('for_time', { time: forLong(r.shared) });
-  return { word: r.error ? t('torrents_wrong') : still ? t('torrent_stalled') : of('torrent_states', r.state), more, value: owes ? t('torrents_hours', { done: number(hours[0]), asks: many('hours', hours[1]) }) : r.state === 'checking' ? r.checked !== null && bdi(r.checked + '%') : r.part < 100 ? bdi(r.part + '%') : '', says: hours && t('torrents_asks', { site: `\u2068${r.site}\u2069`, asks: many('hours', hours[1]) }) };
+  return { word: r.error ? t('torrents_wrong') : still ? t('torrent_stalled') : of('torrent_states', r.state), more, value: owes ? many('torrents_hours', hours[1], { done: number(hours[0]) }) : r.state === 'checking' ? r.checked !== null && bdi(percent(r.checked)) : r.part < 100 ? bdi(percent(r.part)) : '', says: hours && t('torrents_asks', { site: `\u2068${r.site}\u2069`, asks: many('hours', hours[1]) }) };
 }
 
 /** What an error means, and the one step that comes next. Transmission and the trackers say it in English of their own. */
@@ -98,14 +98,14 @@ async function torrentAct(what, rows, value, confirm = false) {
     done += said.done;
     kept.push(...said.kept);
   }
-  if (kept.length) tell([t('torrents_kept', { count: many('torrents', kept.length) }), ' ', because(kept[0].why, '', 'cannot', 'errors')]);
+  if (kept.length) tell([t('torrents_kept', { count: many('torrents', kept.length) }), gap(), because(kept[0].why, '', 'cannot', 'errors')]);
   else if (what !== 'priority') tell(many('torrents_done', done));
   return done;
 }
 /** Taking torrents out: only from the list, or with what they brought. */
 async function torrentRemove(rows) {
   const files = h('input', { type: 'checkbox', class: 'box' });
-  if (!await ask([t('torrent_remove_ask', { count: many('torrents', rows.length) }), rows.length === 1 && h('span', { class: 'name sm dim', dir: 'ltr', css: { display: 'block' } }, rows[0].name), h('label', { class: 'check' }, files, h('span', {}, t('torrent_remove_files'), ' ', size(rows.reduce((n, r) => n + r.size, 0))))], t('torrent_remove'), '', true)) return 0;
+  if (!await ask([t('torrent_remove_ask', { count: many('torrents', rows.length) }), rows.length === 1 && h('span', { class: 'name sm dim', dir: 'ltr', css: { display: 'block' } }, rows[0].name), h('label', { class: 'check' }, files, h('span', {}, phrase('torrent_remove_files', { size: size(rows.reduce((n, r) => n + r.size, 0)) })))], t('torrent_remove'), '', true)) return 0;
   return torrentAct('remove', rows, { files: files.checked }, true);
 }
 /** A dialog with fields. `read` makes of them what is wanted, or nothing when it is not whole. What is on its way when the
@@ -131,12 +131,12 @@ function form(title, fields, yes, read) {
     box.showModal();
   });
 }
-const labelsOf = text => text.split(/[,\u060c]/).map(x => x.trim()).filter(Boolean);
+const labelsOf = text => text.split(/[,\u060c\uff0c\u3001]/).map(x => x.trim()).filter(Boolean);
 /** All of them get the same labels, so nothing is done as long as nobody has written any. */
 function torrentLabels(rows) {
   const same = rows.every(r => r.labels.join() === rows[0].labels.join());
   let touched = false;
-  return form(t('labels'), [field(t('labels'), { name: 'labels', class: 'ltr', value: same ? rows[0].labels.join(', ') : '', oninput: () => { touched = true; } }, [t('labels_help'), rows.length > 1 && [' ', t('labels_all')]])], t('save'), f => touched ? labelsOf(f.labels.value) : null);
+  return form(t('labels'), [field(t('labels'), { name: 'labels', class: 'ltr', value: same ? rows[0].labels.join(', ') : '', oninput: () => { touched = true; } }, [t('labels_help'), rows.length > 1 && [gap(), t('labels_all')]])], t('save'), f => touched ? labelsOf(f.labels.value) : null);
 }
 const torrentMove = (rows, folder) => form(t('torrent_move'), [field(t('folder'), { name: 'folder', class: 'ltr', value: folder, required: true }), h('label', { class: 'check' }, h('input', { type: 'checkbox', class: 'box', name: 'data', checked: true }), h('span', {}, t('torrent_move_data')))], t('torrent_move'), f => {
   const folder = f.folder.value.trim();
@@ -174,10 +174,10 @@ async function torrentKnock() {
 /** What stands on a page when nothing is known at all. One that refuses the login is not asked once more before that is put right. */
 function torrentGone(code, note, again) {
   const [what, help] = torrentSilence(code), first = code !== 'key_refused', ways = [button(t('retry'), again, { class: first ? 'btn go' : 'btn quiet' }), h('a', { class: first ? 'btn quiet' : 'btn go', href: '#/app/transmission' }, t('connection'))];
-  return h('div', { class: 'tor-none' }, h('h2', {}, sign('ask', 'large'), what), h('p', {}, help, note && [' ', note]), h('div', { class: 'row' }, first ? ways : ways.reverse()));
+  return h('div', { class: 'tor-none' }, h('h2', {}, sign('ask', 'large'), what), h('p', {}, help, note && [gap(), note]), h('div', { class: 'row' }, first ? ways : ways.reverse()));
 }
 /** The same while what was read before still stands there. */
-const torrentQuiet = (code, at, again) => h('div', { class: 'notice tor-quiet' }, sign('ask'), h('div', {}, h('b', {}, torrentSilence(code)[0]), h('p', { class: 'dim' }, torrentSilence(code)[1], ' ', t('torrents_seen', { at: moment(at) }))), button(t('retry'), again, { class: 'btn small' }));
+const torrentQuiet = (code, at, again) => h('div', { class: 'notice tor-quiet' }, sign('ask'), h('div', {}, h('b', {}, torrentSilence(code)[0]), h('p', { class: 'dim' }, torrentSilence(code)[1], gap(), t('torrents_seen', { at: moment(at) }))), button(t('retry'), again, { class: 'btn small' }));
 /** What was said about the last saving goes as soon as something else is written. */
 const torrentUnsaid = e => { const said = e.target.form?.querySelector('.answer'); if (said) said.textContent = ''; };
 const torrentsUp = () => h('a', { class: 'btn quiet small up show', href: '#/torrents' }, icon('back'), t('torrents'));
@@ -242,7 +242,7 @@ async function torrentsPage(mine, id, tab) {
       about(r, [flow.sort === 'added' && r.added > 0 && h('span', { class: 'faint' }, moment(r.added)), flow.sort === 'queue' && h('span', { class: 'faint' }, t('torrents_turn', { number: number(r.queue + 1) })), r.error && h('p', { class: 'tor-why' }, torrentTrouble(r).says)]),
       h('div', { class: 'tor-far', title: says }, h('div', {}, torrentMark(r), h('b', {}, word), more && h('span', {}, more), value && h('span', { class: 'n' }, value)), torrentLine(r), r.error && torrentStep(r, () => read([r]))),
       h('div', { class: 'tor-rate' }, r.down > 0 && h('span', {}, icon('fall'), speeding(r.down)), r.up > 0 && h('span', {}, icon('up'), speeding(r.up)), calm && r.active > 0 && h('span', { class: 'still' }, h('span', {}, t('torrents_still')), ' ', h('span', {}, t('for_time', { time: sinceThen(r.active) })))),
-      h('div', { class: 'tor-size' }, sized(r.size), r.state !== 'waits' && h('span', {}, t('torrent_ratio', { ratio: Number(r.ratio).toFixed(2) }))),
+      h('div', { class: 'tor-size' }, sized(r.size), r.state !== 'waits' && h('span', {}, t('torrent_ratio', { ratio: digits(Number(r.ratio), 2) }))),
       r.guarded && !idle ? h('span') : h('button', { type: 'button', class: 'sq', title: t(idle ? 'start' : 'pause'), 'aria-label': t(idle ? 'start' : 'pause'), onclick: doing(async () => { await torrentAct(idle ? 'start' : 'stop', [r]); await read([r]); }) }, icon(idle ? 'play' : 'pause')));
   };
   /** What a row says. One that says the same as before stays as it is, and with it whoever is about to press something there. */
@@ -291,7 +291,7 @@ async function torrentsPage(mine, id, tab) {
     drawRows(reading() ? [] : listed());
     list.hidden = !shown.size;
     const from = data ? data.start + 1 : 0, to = data ? data.start + data.rows.length : 0, turned = by => async () => { flow.start = Math.max(0, flow.start + by); await read(); window.scrollTo(0, 0); };
-    drawnAnew(foot, [reading(), gone(), data?.count, data?.size, data?.veiled, from, to, shown.size], () => !reading() && !gone() && [data.count > 0 && h('span', { class: 'n' }, data.count > data.rows.length ? t('from_to', { from: number(from), to: number(to), all: number(data.count) }) : many('torrents', data.count), t('comma'), size(data.size)), data.veiled > 0 && h('span', { class: 'faint' }, t('veiled', { count: number(data.veiled) })), h('span', { class: 'row' }, shown.size > 0 && button(t('choose_page'), async () => { for (const r of listed()) chosen.set(r.hash, r); draw(); }, { class: 'btn small quiet tor-mid' }),
+    drawnAnew(foot, [reading(), gone(), data?.count, data?.size, data?.veiled, from, to, shown.size], () => !reading() && !gone() && [data.count > 0 && h('span', { class: 'n' }, data.count > data.rows.length ? t('from_to', { from: number(from), to: number(to), all: number(data.count) }) : many('torrents', data.count), t('comma'), size(data.size)), data.veiled > 0 && h('span', { class: 'faint' }, many('veiled', data.veiled)), h('span', { class: 'row' }, shown.size > 0 && button(t('choose_page'), async () => { for (const r of listed()) chosen.set(r.hash, r); draw(); }, { class: 'btn small quiet tor-mid' }),
       data.start > 0 && button(t('before_these'), turned(-100), { class: 'btn small' }), to < data.count && button(t('after_these'), turned(100), { class: 'btn small' }))]);
     drawBar();
   };
@@ -378,14 +378,14 @@ async function torrentPage(mine, id, tab = 'files') {
     const all = r.file_rows, wish = f => !f.wanted ? 'unwanted' : f.priority > 0 ? 'high' : f.priority < 0 ? 'low' : 'normal', own = r.name + '/', inside = all.every(f => f.name.startsWith(own));
     return [h('ul', { class: 'tor-files' }, all.slice(0, 400).map(f => {
       const name = inside ? f.name.slice(own.length) : f.name, cut = name.lastIndexOf('/') + 1, part = f.size ? Math.floor(100 * f.have / f.size) : 100;
-      return h('li', { 'data-row': 'f' + f.n, class: f.wanted ? '' : 'not' }, h('div', { class: 'tor-file', title: f.name }, cut > 0 && h('span', { class: 'faint' }, latin(name.slice(0, cut))), latin(name.slice(cut))), h('div', { class: 'tor-part' }, part < 100 && f.wanted && filled(part, r.state === 'loading' ? '' : 'waits'), h('span', { class: 'n' }, part >= 100 ? sign('ok', 'small', t('fact_done')) : bdi(part + '%'))), sized(f.size),
+      return h('li', { 'data-row': 'f' + f.n, class: f.wanted ? '' : 'not' }, h('div', { class: 'tor-file', title: f.name }, cut > 0 && h('span', { class: 'faint' }, latin(name.slice(0, cut))), latin(name.slice(cut))), h('div', { class: 'tor-part' }, part < 100 && f.wanted && filled(part, r.state === 'loading' ? '' : 'waits'), h('span', { class: 'n' }, part >= 100 ? sign('ok', 'small', t('fact_done')) : bdi(percent(part)))), sized(f.size),
         r.guarded ? h('span', { class: 'dim' }, of('file_wish', wish(f))) : opens(select('wish', wish(f), ['high', 'normal', 'low', 'unwanted'].map(w => [w, of('file_wish', w)]), w => atOnce(doing(set([f], w))))));
     })), all.length > 400 && h('p', { class: 'sm dim' }, t('first_only', { count: 400 }))];
   };
   const table = (heads, rows) => h('div', { class: 'scroll' }, h('table', { class: 'cmp runs tor-table' }, h('thead', {}, h('tr', {}, heads.map(x => h('th', { scope: 'col' }, x)))), h('tbody', {}, rows.map(row => h('tr', {}, row.map((x, i) => h('td', { 'data-name': heads[i] }, x)))))));   // on a phone each value stands beside its name
   const sources = () => table([t('fact_source'), t('seeds'), t('leeches'), t('last_answer'), t('next_question')], r.tracker_rows.map(x => [torrentSite({ ...r, site: x.site }), x.seeds < 0 ? '–' : number(x.seeds), x.leeches < 0 ? '–' : number(x.leeches),
     h('div', { class: 'tor-said' }, x.last > 0 && sign(x.ok ? 'ok' : 'ask', 'small'), h('span', { class: x.ok ? '' : 'warn' }, x.last ? moment(x.last) : '–', x.said ? [t('comma'), h('bdi', {}, x.said)] : '')), x.next ? moment(x.next) : '–']));
-  const peers = () => r.peer_rows.length ? table([t('client'), t('part_there'), t('torrents_coming'), t('torrents_going'), t('flags')], r.peer_rows.map(p => [latin(p.client), bdi(p.part + '%'), p.down ? speed(p.down) : '–', p.up ? speed(p.up) : '–', latin(p.flags)])) : h('p', { class: 'dim empty' }, t('no_peers'));
+  const peers = () => r.peer_rows.length ? table([t('client'), t('part_there'), t('torrents_coming'), t('torrents_going'), t('flags')], r.peer_rows.map(p => [latin(p.client), bdi(percent(p.part)), p.down ? speed(p.down) : '–', p.up ? speed(p.up) : '–', latin(p.flags)])) : h('p', { class: 'dim empty' }, t('no_peers'));
   const limits = () => {
     const l = r.limits, said = h('p', { class: 'answer', role: 'status' }), n = (name, value, unit) => torrentSetting(t('limit_' + name), h('input', { class: 'inp n', name, type: 'number', min: 0, step: name === 'ratio' ? 'any' : '1', value: value ?? '', placeholder: '–' }), unit && of('units', unit));
     return h('form', { class: 'form tor-form', oninput: torrentUnsaid, onsubmit: doing(async () => { const f = box.querySelector('form').elements, v = name => f[name].value === '' ? null : Number(f[name].value); const value = { down: v('down'), ...(r.guarded ? {} : { up: v('up') }), ratio: f.endless.checked ? 'none' : v('ratio'), idle: v('idle'), peers: v('peers') || undefined }; const labels = labelsOf(f.labels.value); if (labels.join() !== r.labels.join()) await torrentAct('labels', [r], labels); const done = await torrentAct('limits', [r], value); if (!done) box.replaceChildren(); await again(true); if (!done) return; said.className = 'answer good'; said.textContent = t('saved'); }, said) },
@@ -402,11 +402,11 @@ async function torrentPage(mine, id, tab = 'files') {
     const first = () => h('div', { class: 'tor-first' }, h('span', {}, t('torrent_priority')), opens(select('priority', r.priority, [[1, of('file_wish', 'high')], [0, of('file_wish', 'normal')], [-1, of('file_wish', 'low')]], v => atOnce(doing(act('priority', Number(v)))))));
     swap(top, h('div', { class: 'head tor-head' }, h('div', {}, h('h1', { title: r.name }, torrentTitle(r)), h('div', { class: 'tor-of' }, torrentSite(r), r.labels.map(torrentLabel)))),
       trouble && h('div', { class: 'tor-need one' }, h('ul', {}, h('li', {}, sign('no'), h('div', {}, h('p', { class: 'tor-why' }, trouble.says), typeof trouble.says === 'string' && h('p', { class: 'faint sm' }, h('bdi', { dir: 'auto' }, r.error))), trouble.step === 'room' && torrentStep(r)))),
-      h('dl', { class: 'tor-read four' }, h('div', {}, h('dt', {}, t('fact_state')), h('dd', {}, h('div', { class: 'tor-fig words' }, torrentMark(r, 'large'), h('b', {}, word)), r.part < 100 || r.state === 'checking' ? torrentLine(r) : '', h('p', {}, (r.part < 100 || r.state === 'checking' && r.checked !== null) && [bdi((r.state === 'checking' ? r.checked ?? r.part : r.part) + '%'), (more || whole) && t('comma')], more || (whole && t('torrents_whole', { at: moment(r.done) }))))),
-        torrentReading(fast ? 'fall' : 'up', t(fast ? 'torrents_coming' : 'torrents_going'), pace(fast ? r.down : r.up), '', fast && r.up > 0 ? [t('torrents_going'), ' ', speed(r.up)] : r.active > 0 && !r.down && !r.up && t('torrents_moved', { at: moment(r.active) })),
-        torrentReading('flow', t('fact_ratio'), h('span', { class: 'q free' }, Number(r.ratio).toFixed(2)), '', [t('given'), ' ', size(r.uploaded)]),
-        hours ? h('div', { title: says }, h('dt', {}, icon('clock'), t('torrents_share_hours')), h('dd', {}, h('div', { class: 'tor-fig' }, h('span', { class: 'q free' }, number(hours[0])), h('small', {}, t('torrents_of', { asks: many('hours', hours[1]) }))), hours[0] < hours[1] && torrentLine(r), h('p', {}, hours[0] < hours[1] ? t('torrents_owed', { time: many('hours', hours[1] - hours[0]) }) : t('torrents_enough'))))
-          : torrentReading('disk', t('row_size'), sized(r.size, 'free'), '', r.left > 0 ? [t('still_to_come'), ' ', size(r.left)] : '')),
+      h('dl', { class: 'tor-read four' }, h('div', {}, h('dt', {}, t('fact_state')), h('dd', {}, h('div', { class: 'tor-fig words' }, torrentMark(r, 'large'), h('b', {}, word)), r.part < 100 || r.state === 'checking' ? torrentLine(r) : '', h('p', {}, (r.part < 100 || r.state === 'checking' && r.checked !== null) && [bdi(percent(r.state === 'checking' ? r.checked ?? r.part : r.part)), (more || whole) && t('comma')], more || (whole && t('torrents_whole', { at: moment(r.done) }))))),
+        torrentReading(fast ? 'fall' : 'up', t(fast ? 'torrents_coming' : 'torrents_going'), pace(fast ? r.down : r.up), '', fast && r.up > 0 ? phrase('torrents_going_at', { speed: speed(r.up) }) : r.active > 0 && !r.down && !r.up && t('torrents_moved', { at: moment(r.active) })),
+        torrentReading('flow', t('fact_ratio'), h('span', { class: 'q free' }, digits(Number(r.ratio), 2)), '', phrase('given', { size: size(r.uploaded) })),
+        hours ? h('div', { title: says }, h('dt', {}, icon('clock'), t('torrents_share_hours')), h('dd', {}, h('div', { class: 'tor-fig' }, h('span', { class: 'q free' }, number(hours[0])), h('small', {}, many('torrents_of', hours[1]))), hours[0] < hours[1] && torrentLine(r), h('p', {}, hours[0] < hours[1] ? t('torrents_owed', { time: many('hours', hours[1] - hours[0]) }) : t('torrents_enough'))))
+          : torrentReading('disk', t('row_size'), sized(r.size, 'free'), '', r.left > 0 ? phrase('still_to_come', { size: size(r.left) }) : '')),
       h('div', { class: 'tor-does' }, (still || !r.guarded) && button([icon(still ? 'play' : 'pause'), t(still ? 'start' : 'pause')], act(still ? 'start' : 'stop'), leads('start', still && !trouble)), r.state === 'waits' && button([icon('play'), t('start_now')], act('start_now'), { class: 'btn go' }), !r.guarded && button([icon('check'), t('verify')], act('verify'), leads('verify')), button([icon('again'), t('announce')], act('announce'), leads('announce')),
         !r.guarded && button([icon('move'), t('torrent_move')], async () => { const to = await torrentMove([r], r.folder); if (to) await act('move', to)(); }, { class: 'btn quiet' }), !(r.left > 0) && first(), !r.guarded && button([icon('bin'), t('torrent_remove')], async () => { if (await torrentRemove([r])) go('#/torrents'); }, { class: 'btn away' })),
       r.left > 0 && h('div', { class: 'tor-turn' }, first(), h('div', { class: 'row' }, [['top', 'to_top'], ['up', 'up'], ['down', 'down_one']].map(([what, name]) => button(t(name), act(what), { class: 'btn small quiet' }))), h('label', { class: 'tor-tick' }, h('input', { type: 'checkbox', class: 'box', checked: r.in_order, onchange: e => atOnce(doing(act('in_order', e.target.checked))) }), h('span', {}, t('in_order')))),
@@ -439,7 +439,7 @@ async function torrentSettings(mine) {
     if (f.kind === 'switch') return tick(name, { name: f.id, checked: f.value });
     if (f.kind === 'choice') return torrentSetting(name, opens(h('select', { class: 'inp', name: f.id }, f.of.map(v => h('option', { value: v, selected: v === f.value }, of('torrent_choices', v))))));
     if (f.kind === 'time') return torrentSetting(name, h('input', { class: 'inp n', name: f.id, type: 'time', value: minutes(f.value) }));
-    if (f.kind === 'days') return h('fieldset', { name: f.id }, h('legend', {}, name), h('div', { class: 'days7' }, DAYS.map((bit, i) => h('label', {}, h('input', { type: 'checkbox', name: f.id + i, checked: !!(f.value & bit) }), h('span', {}, of('weekdays_short', String(i)))))));
+    if (f.kind === 'days') return h('fieldset', { name: f.id }, h('legend', {}, name), h('div', { class: 'days7' }, weekFrom().map(i => h('label', {}, h('input', { type: 'checkbox', name: f.id + i, checked: !!(f.value & DAYS[i]) }), h('span', {}, of('weekdays_short', String(i)))))));
     if (f.kind === 'number') return torrentSetting(name, h('input', { class: 'inp n', name: f.id, type: 'number', value: f.value, min: f.least, max: f.most, step: f.unit === 'ratio' ? 'any' : '1' }), unit);
     return h('div', { class: 'tor-wide' }, field(name, { name: f.id, type: 'text', value: f.value, class: 'ltr' }, unit));
   };
