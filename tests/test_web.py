@@ -69,7 +69,7 @@ class Books(Site):
         return next((r for r in rows if all(r.get(k) == v for k, v in about.items())), None)
 
     def test_whatever_a_page_can_ask_for_is_written_down_or_only_a_question(self):
-        quiet = {"setup", "login", "clear", "look", "candidates", "recognise", "who", "read", "seen", "log_seen", "log_clear", "page_fault"}   # who came in and what the page itself broke is written down where it is known
+        quiet = {"setup", "login", "clear", "look", "candidates", "recognise", "who", "read", "seen", "log_seen", "log_clear", "page_fault", "plan_more"}   # who came in and what the page itself broke is written down where it is known
         for name in [n[5:] for n in dir(web.Handler) if n.startswith("post_")]:
             self.assertEqual(web.deed_of(name, {}) is None, name in quiet, name)
 
@@ -147,9 +147,9 @@ class Books(Site):
         self.sign_in()
         self.assertEqual(self.ask("POST", "/api/page-fault", {"words": "x is not a function", "place": "log.js:12"})[0], 200)
         fault = self.ask("GET", "/api/log?book=faults")[1]["rows"][0]
-        self.assertEqual((fault["code"], fault["detail"], fault["place"], self.ask("GET", "/api/frame")[1]["log"]), ("page", "x is not a function", "log.js:12", 1))
+        self.assertEqual((fault["code"], fault["detail"], fault["place"], self.ask("GET", "/api/frame")[1]["log_new"]), ("page", "x is not a function", "log.js:12", 1))
         self.ask("POST", "/api/log-seen", {})
-        self.assertEqual(self.ask("GET", "/api/frame")[1]["log"], 0)
+        self.assertEqual({k: self.ask("GET", "/api/frame")[1][k] for k in ("log", "log_new")}, {"log": 0, "log_new": 0})
 
     def test_a_run_ends_in_the_book(self):
         self.sign_in()
@@ -267,6 +267,13 @@ class Doors(Site):
             self.assertEqual(self.headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual(self.ask("GET", "/app.webmanifest")[0], 200)
         self.assertEqual(re.findall(r"<style|\sstyle=|\son\w+=|<script>", text_of(HERE, "static", "index.html")), [])
+
+    def test_a_page_that_does_not_arrive_whole_says_so(self):
+        """In every language, since none of its scripts may be there to choose one."""
+        page = self.ask("GET", "/")[1]
+        for language in available(web.WORDS):
+            table = Words(language, web.WORDS).table
+            self.assertIn(f'<p class="late" lang="{language}" dir="{table["dir"]}">{table["late"]} <a href="">{table["late_go"]}</a></p>', page)
 
 
 class Strangers(Site):
@@ -424,9 +431,22 @@ class Work(Site):
     def test_bad_settings_change_nothing(self):
         self.sign_in()
         before = self.ask("GET", "/api/settings")[1]
-        for given in ({"names": ["a b"]}, {"address": "ftp://x"}, {"message": {"on": True, "time": "8"}}, {"message": {"url": "x", "time": "08:00"}}, {"radarr": {"url": "javascript:1", "key": "0123456789"}}, {"radarr": {"url": "http://192.168.1.10", "key": ""}}):
+        for given in ({"names": ["a b"]}, {"address": "ftp://x"}, {"message": {"on": True, "time": "8"}}, {"message": {"url": "x", "time": "08:00"}}, {"message": {"on": True, "url": "", "time": "08:00"}}, {"guard": {"more": ["not a tracker !!"]}}, {"guard": {"more": ["a.example.org, b.example.net"]}},
+                      {"guard": {"free": ["example"]}}, {"radarr": {"url": "javascript:1", "key": "0123456789"}}, {"radarr": {"url": "http://192.168.1.10", "key": ""}}):
             self.assertIn(self.ask("POST", "/api/settings", given)[0], (400, 409), given)
         self.assertEqual(self.ask("GET", "/api/settings")[1], before)
+        self.assertEqual(self.ask("POST", "/api/settings", {"guard": {"more": ["https://tracker.example.org:443/announce", " ", "http://[2001:db8::1]/x"]}})[0], 200)
+        self.assertEqual(self.desk.settings["guard"]["more"], ["example.org", "2001:db8::1"])
+
+    def test_a_tracker_in_the_own_network_has_a_name_without_a_dot(self):
+        self.sign_in()
+        guard = lambda **sites: (self.ask("POST", "/api/settings", {"guard": sites, "veil": ["x"]})[0], self.desk.settings["guard"])
+        self.assertEqual(guard(more=["homebox"]), (400, {"more": [], "free": []}))   # as good as half a name
+        self.assertEqual(guard(more=["http://homebox:8080/announce"]), (200, {"more": ["homebox"], "free": []}))
+        self.assertEqual(guard(more=["homebox"]), (200, {"more": ["homebox"], "free": []}))   # as the page sends it again
+        self.desk.torrents.rows = {"H": {"sites": ["example.org", "tower"]}}
+        self.assertEqual(guard(more=["homebox"], free=["tower"]), (200, {"more": ["homebox"], "free": ["tower"]}))
+        self.assertEqual(guard(more=["home box"])[0], 400)
 
 
 FORMS = {"zero", "one", "two", "few", "many", "other"}   # a language has as many of them as it needs
@@ -465,7 +485,10 @@ class Language(unittest.TestCase):
     def test_every_error_and_state_has_its_sentence(self):
         source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "torrents.py", "apps.py"))
         codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\(|Packed\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
+        codes |= set(re.findall(r'(?:_need|Wrong)\([^\n]*, "([a-z_]+)"\)(?: from None)?$', text_of(HERE, "addons.py"), re.M))
+        self.assertIn("not_github", codes)
         self.assertEqual(sorted(codes - set(self.tables["en"]["errors"]) - set(self.tables["en"]["cannot"])), [])
+        self.assertEqual(sorted(set(self.tables["en"]["app_silent"]) - set(re.findall(r'Silent\("([a-z_]+)"', source))), [])   # what a card can be silent for
         table, deeds = self.tables["en"], set(re.findall(r'(?:deed|begin)\("([a-z_]+)"', source + text_of(HERE, "records.py"))) - {"log_read"}
         deeds |= web.PLAIN | set(web.TOOLS) - {"held"} | {"held_yes", "held_no", "logout", "logout_all", "server_set", "server_removed", "settings", "test", "app", "desk_updated", "desk_started", "held", "torrent_settings"}
         deeds |= {f"torrents_{what}" for what in torrents.METHODS} | {"torrents_remove_files"} | {f"decide_{what}" for what in ("fine", "parts", "hidden", "back")} | {"torrent_port_test", "torrent_blocklist_update"} | set(records.OLDER.values())

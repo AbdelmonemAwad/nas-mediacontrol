@@ -21,10 +21,11 @@ import threading
 import time
 import unicodedata
 import urllib.parse
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 
 from . import judge, store
 from .records import AWAY
+from .rhythm import REFUSED
 from .wire import TRIAL, Silent, Wire, clean
 
 SESSION = "X-Transmission-Session-Id"
@@ -37,6 +38,7 @@ LONG = 150           # so long the list of a few thousand torrents may take when
 SHORT = 25           # and a small question
 MOST = 500           # torrents that are changed at once
 LIVELY = 100         # and those whose moving parts are asked for at once
+LINE, APART = 600, 8  # so far back the speeds are kept, one for every so many seconds
 BLINK, LEARNS = 1, 7200   # a link is looked at so often, and for so long, until Transmission knows the files it brings
 FAST = 4_000_000     # KB/s; Transmission counts bytes in 32 bits
 SLOWEST = 50         # KB/s; less than this for everything together is as good as no sharing. Transmission's own slow speed is the same
@@ -48,10 +50,10 @@ METHODS = {"start": "torrent-start", "start_now": "torrent-start-now", "stop": "
 # What is asked of each torrent: to know whose it is and where its data lies, what moves, a whole row, its limits, and everything.
 GROUND = ["id", "hashString", "status", "name", "downloadDir", "leftUntilDone", "metadataPercentComplete", "isPrivate", "trackers"]
 LIVE = ["id", "hashString", "status", "percentDone", "leftUntilDone", "rateDownload", "rateUpload", "eta", "uploadRatio", "uploadedEver", "activityDate", "error", "errorString", "peersConnected", "peersSendingToUs", "peersGettingFromUs",
-        "isStalled", "queuePosition"]
-ROW = [*LIVE, "name", "totalSize", "addedDate", "doneDate", "trackers", "isPrivate", "labels", "downloadDir", "bandwidthPriority"]
+        "isStalled", "queuePosition", "recheckProgress"]
+ROW = [*LIVE, "name", "totalSize", "addedDate", "doneDate", "trackers", "isPrivate", "labels", "downloadDir", "bandwidthPriority", "secondsSeeding"]
 LIMITS = ["downloadLimit", "downloadLimited", "uploadLimit", "uploadLimited", "seedRatioLimit", "seedRatioMode", "seedIdleLimit", "seedIdleMode", "peer-limit"]
-ONE = [*ROW, *LIMITS, "comment", "dateCreated", "pieceCount", "pieceSize", "corruptEver", "secondsDownloading", "secondsSeeding", "sequential_download", "haveValid", "haveUnchecked", "files", "fileStats", "trackerStats", "peers"]
+ONE = [*ROW, *LIMITS, "comment", "dateCreated", "pieceCount", "pieceSize", "corruptEver", "secondsDownloading", "sequential_download", "haveValid", "haveUnchecked", "files", "fileStats", "trackerStats", "peers"]
 
 # The settings of Transmission that are shown and may be changed: group, name, kind, unit, least, most, the switch that turns it on.
 # Scripts, logins and the addresses of lists are not among them, and are not even asked for.
@@ -107,6 +109,9 @@ class Transmission(Wire):
                 self.headers = {**self.headers, SESSION: word}
                 return Again("server_said", "409")
             return Silent("not_let_in", self.label) if error.code in (403, 421) else super().fault(error)   # its lists of addresses and of names; a wrong login is a 401
+
+    def small(self, body) -> bool:
+        return body["method"] == "session-stats"   # it may stand behind the whole list that Radarr or Sonarr asked for
 
     def call(self, method, arguments=None, timeout=60) -> dict:
         body, order = {"method": method, "arguments": arguments or {}}, method not in ASKS
@@ -278,12 +283,13 @@ def lively(t) -> dict:
     left, part = t.get("leftUntilDone") or 0, round((t.get("percentDone") or 0) * 100, 1)
     return {"id": t["id"], "hash": t["hashString"].upper(), "state": STATES.get(t.get("status"), "waits"), "part": min(part, 99.9) if left else part, "left": left, "down": t.get("rateDownload") or 0, "up": t.get("rateUpload") or 0,
             "eta": t["eta"] if (t.get("eta") or -1) >= 0 else None, "ratio": max(0, round(t.get("uploadRatio") or 0, 3)), "uploaded": t.get("uploadedEver") or 0, "active": t.get("activityDate") or 0, "error": (said(t.get("errorString")) or "…") if t.get("error") else "",
-            "peers": t.get("peersConnected") or 0, "from": t.get("peersSendingToUs") or 0, "to": t.get("peersGettingFromUs") or 0, "stalled": bool(t.get("isStalled")), "queue": t.get("queuePosition") or 0}
+            "peers": t.get("peersConnected") or 0, "from": t.get("peersSendingToUs") or 0, "to": t.get("peersGettingFromUs") or 0, "stalled": bool(t.get("isStalled")), "queue": t.get("queuePosition") or 0,
+            "checked": round((t.get("recheckProgress") or 0) * 100, 1) if t.get("status") == 2 else None}
 
 
 def full(t, rules) -> dict:
     return {**lively(t), **owner(t, rules), "name": t.get("name") or "", "size": t.get("totalSize") or 0, "added": t.get("addedDate") or 0, "done": t.get("doneDate") or 0, "labels": [str(x) for x in t.get("labels") or ()], "folder": t.get("downloadDir") or "",
-            "priority": t.get("bandwidthPriority") or 0}
+            "priority": t.get("bandwidthPriority") or 0, "shared": t.get("secondsSeeding") or 0}
 
 
 def limits(t) -> dict:
@@ -359,6 +365,7 @@ class Keeper:
         self.rows, self.rules, self.seen, self.silent = {}, None, 0, ""
         self.asked = self.taken = self.rest = self.took = 0
         self.server, self.room = None, (0, None)
+        self.line, self.nap = deque(), 0   # (when, down, up) of the last minutes, and until when nobody asks for the next
         self.setting, self.unnamed, self.watching = threading.Lock(), {}, False   # links that do not know their files yet, each with the end of the watch
         self.trouble = lambda words: None   # the log of the package, once the pages are served
 
@@ -368,7 +375,7 @@ class Keeper:
     def anew(self):
         """Another address may be another Transmission: what was known is forgotten, and an answer that is still to come does not count."""
         with self.lock:
-            self.rows, self.silent, self.server, self.asking, self.room = {}, "", None, None, (0, None)
+            self.rows, self.silent, self.server, self.asking, self.room, self.line, self.nap = {}, "", None, None, (0, None), deque(), 0
             self.asked = self.taken = self.rest = self.took = 0
             self.era, self.seen = self.era + 1, self.seen + 1
 
@@ -426,8 +433,15 @@ class Keeper:
             if turn != self.turn:
                 self.asked = 0
             else:
+                self._since(rows)
                 self.seen += rows != self.rows
-                self.rows, self.rules, self.taken, self.silent, self.rest = rows, rules, now, "", 0
+                self.rows, self.rules, self.taken, self.silent, self.rest, self.nap = rows, rules, now, "", 0, 0
+
+    def _since(self, rows):
+        """Since when nothing came. The time of activity moves with what is given to others as well: that something came is told by what is left."""
+        for number, r in rows.items():
+            was = self.rows.get(number) or {}
+            r["came"] = was["came"] if was.get("came") and not r["down"] and r["left"] >= was["left"] else r["active"] or r["added"]
 
     def _fell(self, error):
         self.silent, self.rest = getattr(error, "code", "server_said"), self.desk.clock() + QUIET
@@ -476,7 +490,8 @@ class Keeper:
                 fits.append(r)
         fits.sort(key=lambda r: (r["name"].casefold() if sort == "name" else r[sort], r["id"]), reverse=bool(back))
         start = max(0, start) if start < len(fits) else 0
-        return {"rows": fits[start:start + max(1, min(many, MOST))], "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, s in own] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
+        hours = self.desk.settings["share_hours"]
+        return {"rows": [{**r, "asks": hours.get(r["site"], 0)} for r in fits[start:start + max(1, min(many, MOST))]], "to_come": sum(r["left"] for r in rows if r["state"] != "stopped"), "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, s in own] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
                 "veiled": len(rows) - len(shown), "size": sum(r["size"] for r in fits), "silent": self.silent, "taken": self.taken}
 
     def folders(self) -> list:
@@ -505,7 +520,47 @@ class Keeper:
         with self.lock:
             if server is self.server and self.silent in AWAY:   # it answers, whatever became of the question before
                 self.silent = ""
-        return {"rows": [lively(t) for t in rows], "down": speeds.get("downloadSpeed") or 0, "up": speeds.get("uploadSpeed") or 0, "free": self.room[1], "slow": bool(about.get("alt-speed-enabled"))}
+        self._drawn(server, speeds)
+        return {"rows": [lively(t) for t in rows], "down": speeds.get("downloadSpeed") or 0, "up": speeds.get("uploadSpeed") or 0, "line": self.drawn(), "free": self.room[1], "slow": bool(about.get("alt-speed-enabled"))}
+
+    def _drawn(self, server, speeds):
+        now = self.desk.clock()
+        with self.lock:
+            while self.line and self.line[-1][0] > now:   # the clock was set back
+                self.line.pop()
+            self.nap = 0 if server is self.server else self.nap
+            if server is self.server and (not self.line or now - self.line[-1][0] >= APART):
+                self.line.append((now, speeds.get("downloadSpeed") or 0, speeds.get("uploadSpeed") or 0))
+            while self.line and self.line[0][0] < now - LINE:
+                self.line.popleft()
+
+    def drawn(self) -> list:
+        """[seconds ago, down, up] for the last ten minutes, the oldest first."""
+        now = self.desk.clock()
+        with self.lock:
+            return [[round(now - at), down, up] for at, down, up in self.line if 0 <= now - at <= LINE]
+
+    def speeds(self) -> dict | None:
+        """How fast everything went a moment ago, or None when nobody asked since."""
+        line = self.drawn()
+        return {"down": line[-1][1], "up": line[-1][2]} if line and line[-1][0] <= 90 else None
+
+    def sample(self):
+        """The small question that is asked also while nobody looks: it keeps the line of the speeds, and the books learn from
+        it whether Transmission is there. While it is at a large one, or rests, it is left alone. When this one is not
+        answered the pages go on asking for themselves; only the next of these waits."""
+        now = self.desk.clock()
+        if not self.ready() or now < max(self.rest, self.nap):
+            return
+        server = self._server()
+        if server.at:
+            return
+        try:
+            self._drawn(server, server.call("session-stats", timeout=LONG))   # another program can have asked for a long list, and this one waits behind it
+        except Silent as error:
+            with self.lock:
+                if server is self.server:
+                    self.nap = now + (REFUSED if error.code in ("key_refused", "not_let_in") else QUIET)   # whoever comes with a wrong login too often is shut out
 
     @staticmethod
     def _free(server, folder):
@@ -524,7 +579,8 @@ class Keeper:
             raise self.refused("gone")
         t = found[0]
         stats = [*(t.get("fileStats") or ()), *[{}] * len(t.get("files") or ())]
-        return {**full(t, self._rules()), "comment_page": page_in(t.get("comment")), "made": t.get("dateCreated") or 0, "pieces": [t.get("pieceCount") or 0, t.get("pieceSize") or 0], "corrupt": t.get("corruptEver") or 0,
+        row = full(t, self._rules())
+        return {**row, "asks": self.desk.settings["share_hours"].get(row["site"], 0), "comment_page": page_in(t.get("comment")), "made": t.get("dateCreated") or 0, "pieces": [t.get("pieceCount") or 0, t.get("pieceSize") or 0], "corrupt": t.get("corruptEver") or 0,
                 "secs": {"loading": t.get("secondsDownloading") or 0, "sharing": t.get("secondsSeeding") or 0}, "limits": limits(t), "in_order": bool(t.get("sequential_download")), "have": (t.get("haveValid") or 0) + (t.get("haveUnchecked") or 0),
                 "file_rows": [{"n": n, "name": f.get("name") or "", "size": f.get("length") or 0, "have": f.get("bytesCompleted") or 0, "wanted": bool(s.get("wanted", True)), "priority": s.get("priority") or 0} for n, (f, s) in enumerate(zip(t.get("files") or (), stats))][:2000],
                 "tracker_rows": [{"site": site_of(x.get("announce") or x.get("host") or ""), "tier": x.get("tier") or 0, "seeds": x.get("seederCount", -1), "leeches": x.get("leecherCount", -1), "last": x.get("lastAnnounceTime") or 0, "next": x.get("nextAnnounceTime") or 0,
@@ -611,6 +667,7 @@ class Keeper:
         with self.lock:
             if server is not self.server:   # another address was entered meanwhile, and these are not of that one
                 return
+            self._since(rows)
             left = {t["hash"] for t in torrents} if gone else set()
             self.rows, self.seen = {**{h: r for h, r in self.rows.items() if h not in left}, **rows}, self.seen + 1
 

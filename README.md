@@ -58,7 +58,8 @@ the sound of files with an unnamed track or with a language the program does not
 
 In English or Arabic, light or dark, for a phone or a desktop:
 
-- **Home.** The one step that does most for the library today, and the three after it.
+- **Home.** A plan for the day: the step that does most for the library, the ones after it, and how many are done. Below it
+  what waits, how the tools ran in the night, hour by hour, where the space went, and what came in last.
 - **Repairs.** Each finding with its film, what you have and what is wanted. When a better copy has come already and Radarr did
   not take it, *Take it in* puts it in place of the present one, after a question that names the new file and what is
   worse in it or not known. Otherwise *Find a better one* shows what the indexers
@@ -85,8 +86,9 @@ In English or Arabic, light or dark, for a phone or a desktop:
   change something run one after another: [docs/addons.md](docs/addons.md).
 - **Logs.** One lists everything the desk was asked to do and how it ended: done, done in part, not carried out or failed,
   with the reason in plain words, what can be done about it, and the server's own answer. The other lists every fault: a
-  program that stopped answering, since when and until when, an answer that was an error, a fault in the desk itself. Both
-  can be searched, saved as a text file and cleared. They stay on your machine, and no key or password gets into them.
+  program that stopped answering, since when and until when, an answer that was an error, a fault in the desk itself. Above
+  them stands how every program answered in each of the last 24 hours. Both can be searched, saved as a text file and
+  cleared. They stay on your machine, and no key or password gets into them.
 - **What went wrong.** A tool that says it failed and still ends with code 0 is shown as failed. A run that missed its
   time, never finished or went silent is named. If you like, one message in the morning, with counts and no titles.
 - **A disk that is missing** makes a library look small and clean: when the number of films or episodes falls by more

@@ -396,6 +396,10 @@ class Looking(Place):
             one = self.look(1, "sonarr")
             self.assertEqual((one["advice"], one["rows"][0]["fits"]), (advice, fits), (given, files))
         self.assertTrue(self.look(1, "sonarr")["bin"])
+        for number, quiet in ((99, ()), (77, ("episodefile",))):   # there is a file, and nothing more is told of it
+            self.house.quiet, self.house.offers[hashed(1)] = quiet, [{**offer, "episodes": [library.episode(31, number)], "rejections": []}]
+            one = self.look(1, "sonarr")
+            self.assertEqual((one["advice"], one["rows"][0]["fits"], one["has"]["file"], one["has"]["sharp"], one["has"]["spoken"]), ("unknown", False, number, "", []))
         self.house.quiet = ("manualimport", "config")
         one = self.look(1, "sonarr")
         self.assertEqual((one["advice"], one["bin"]), ("unknown", False))   # nobody knows what the library has of it, and whether it could be had back
@@ -538,6 +542,10 @@ class Late(Place):
             done = stuck.drop(self.desk, [{"server": "radarr", "n": 1}], False, False, NOW)
             self.desk.records.follow(n, done["work"])
         self.ended(done["work"])
+        for _ in range(100):   # the book hears of it a moment after the page
+            if self.desk.records.books["deeds"][n]["rows"]:
+                break
+            time.sleep(.02)
         self.assertEqual([r["title"] for r in self.desk.records.books["deeds"][n]["rows"]], [""])
         self.desk.settings["veil"] = []
 
@@ -554,10 +562,19 @@ class Unpacking(Place):
         one = self.look(1)
         self.assertEqual((one["advice"], one["can"]["unpack"], one["can"]["take"], one["unpacked"], one["crates"][0]["parts"]), ("unpack", "", "no_file", False, 1))
         self.assertNotIn("first", one["crates"][0])
+        packed = os.path.getsize(f"{place}/film.zip")
+        self.assertEqual((one["frees"], one["unpacked_at"], one["unpacked_size"], one["at"]), (packed, None, 0, NOW))
+        row = lambda: next((g["cause"], r["unpacked"]) for g in rooms.downloads(self.desk, NOW)["stuck"] for r in g["rows"])
+        self.assertEqual(row(), ("packed", False))
         work = self.ended([stuck.unpack(self.desk, "radarr", 1, NOW)])[0]
         self.assertEqual((work["state"], work["part"], sorted(os.listdir(place))), ("done", 99, ["film.zip", crates.UNPACKED]))
+        self.assertEqual(row(), ("packed", True))   # it is not offered to be unpacked again
         one = self.look(1, media=facts())
         self.assertEqual((one["advice"], one["can"]["take"], one["can"]["unpack"], one["unpacked"], one["new"]["size"]), ("take", "", "", True, len(FILM * 50)))
+        self.assertEqual((one["frees"], one["unpacked_size"], abs(one["unpacked_at"] - time.time()) < 60), (packed + len(FILM * 50) + len(b"words"), len(FILM * 50), True))
+        os.link(f"{place}/film.zip", f"{self.folder}/elsewhere.zip")   # the library has it as well, as a second name of one file
+        self.assertEqual(self.look(1, media=facts())["frees"], len(FILM * 50) + len(b"words"))
+        os.remove(f"{self.folder}/elsewhere.zip")
         self.assertEqual([r["busy"] for g in rooms.downloads(self.desk, NOW)["stuck"] for r in g["rows"]], [""])   # it is on the page still
         self.house.pack = [(f"{crates.UNPACKED}/film/film.mkv", 40)]
         self.assertEqual(self.ended(self.shelf.bring([(1, 4, None, 0)], NOW))[0]["state"], "done")

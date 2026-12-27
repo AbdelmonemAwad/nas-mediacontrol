@@ -134,7 +134,7 @@ class Shape(Place):
         cards = self.apps.cards(NOW)
         self.assertEqual([c["id"] for c in cards], list(apps.ORDER))
         for c in cards:
-            self.assertEqual(set(c), {"id", "name", "set", "state", "version", "facts", "problems"})
+            self.assertEqual(set(c), {"id", "name", "set", "state", "why", "version", "facts", "problems"})
             self.assertEqual((c["set"], c["state"]), (True, "up"), c)
             self.assertTrue(2 <= len(c["facts"]) <= 3, c)
             for f in c["facts"]:
@@ -181,7 +181,7 @@ class Knowing(Place):
     def test_what_is_not_entered(self):
         for app in ("lidarr", "transmission"):
             self.desk.set_server(app, "", "")
-            self.assertEqual([c for c in self.apps.cards(NOW) if c["id"] == app], [{"id": app, "name": apps.NAMES[app], "set": False, "state": "unset", "version": "", "facts": [], "problems": 0}])
+            self.assertEqual([c for c in self.apps.cards(NOW) if c["id"] == app], [{"id": app, "name": apps.NAMES[app], "set": False, "state": "unset", "why": "", "version": "", "facts": [], "problems": 0}])
             for ask in (lambda: self.apps.board(app, NOW), lambda: self.apps.act(app, "rss"), lambda: self.apps.board("../keys", NOW), lambda: self.apps.board("another", NOW)):
                 with self.assertRaises(Refused) as said:
                     ask()
@@ -234,7 +234,7 @@ class Knowing(Place):
         self.house.fails = {("radarr", "/api/v3/history"): (500, b""), ("radarr", "/api/v3/wanted"): (404, b"")}
         board = self.apps.board("radarr", NOW)
         self.assertEqual((board["silent"], [part["id"] for part in board["lists"]], sorted(self.facts(board))), ("server_said", ["tasks"], ["free", "queue"]))   # not told as an empty one
-        self.house.fails = {("radarr", "/api/v3/history"): (404, b""), ("radarr", "/api/v3/health"): (200, {"no": "list"})}
+        self.house.fails = {("radarr", "/api/v3/history"): (404, b""), ("radarr", "/api/v3/health"): (200, [7])}
         self.apps.anew()
         self.assertEqual(self.apps.board("radarr", NOW)["silent"], "server_said")
         self.assertRegex(self.said[-1], r"^radarr: AttributeError: .* \(apps\.py:\d+\)$")
@@ -247,10 +247,12 @@ class Knowing(Place):
 
     def test_answers_nobody_would_expect(self):
         for app, call, said, silent in (("jackett", "", b'<!DOCTYPE a [<!ENTITY b "c">]><indexers/>', "other_server"), ("jackett", "", b"<rss/>", "other_server"), ("sabnzbd", "", {"status": False, "error": "API Key Incorrect"}, "key_refused"), ("sabnzbd", "", [], "other_server"),
-                                        ("slskd", "", {"server": 7}, "other_server"), ("bazarr", "", {"data": []}, "other_server"), ("plex", "", {}, "other_server"), ("lidarr", "/api/v1/system", {"appName": "Radarr"}, "other_server"), ("prowlarr", "/api/v1/indexer", [{"id": 1}], "server_said"), ("slskd", "/api/v0/transfers", b"[" * 9_000, "other_server")):
-            self.house.fails = {(app, call): (200, said)}
+                                        ("slskd", "", {"server": 7}, "other_server"), ("bazarr", "", {"data": []}, "other_server"), ("plex", "", {}, "other_server"), ("lidarr", "/api/v1/system", {"appName": "Radarr"}, "other_server"), ("prowlarr", "/api/v1/indexer", [{"id": 1}], "server_said"), ("slskd", "/api/v0/transfers", b"[" * 9_000, "other_server"),
+                                        *((app, call, {"hello": "I am another program"}, "other_server") for app, call in (("slskd", "/api/v0/transfers"), ("slskd", "/api/v0/shares"), ("radarr", "/api/v3/health"), ("radarr", "/api/v3/system/task"), ("lidarr", "/api/v1/artist"), ("prowlarr", "/api/v1/indexer"), ("prowlarr", "/api/v1/applications")))):
+            self.house.fails, self.said[:] = {(app, call): (200, said)}, []
             self.apps.anew()
             self.assertEqual(self.apps.board(app, NOW)["silent"], silent, (app, said))
+            self.assertEqual(self.said, [] if silent != "server_said" else self.said, (app, call))   # the fault is not one of the desk
         self.house.fails = {("radarr", "/api/v3/queue"): (200, b'{"totalCount": NaN}'), ("prowlarr", "/api/v1/indexer"): (200, [{"id": 1, "name": "At http://x.example/?passkey=1", "indexerUrls": ["http://["]}])}
         self.assertNotIn("queue", self.facts(self.apps.board("radarr", NOW)))
         self.apps.anew()

@@ -63,15 +63,33 @@ const ICONS = {
   plus: 'M12 5v14M5 12h14',
   flow: 'M7.5 4v13m-3.5-3.5L7.5 17l3.5-3.5M16.5 20V7M13 10.5 16.5 7l3.5 3.5',
   log: 'M6 3.5h9l3.5 3.5v13.5H6zM9.5 9.5h5M9.5 13h5.5M9.5 16.5h3.5',
-  more: 'm7 10 5 5 5-5',
+  unfold: 'm6 9.5 6 6 6-6',
+  fold: 'm6 14.5 6-6 6 6',
+  fwd: 'm14.5 6-6 6 6 6',
+  more: 'M5.5 12h.01M12 12h.01M18.5 12h.01',
+  again: 'M19 12a7 7 0 1 1-2.2-5.1M19 4.5V9h-4.5',
+  up: 'M12 19V5m-5 5 5-5 5 5',
+  fall: 'M12 5v14m-5-5 5 5 5-5',
+  crate: 'M4 8.5h16M5 8.5V19h14V8.5M5 8.5 7 5h10l2 3.5M10 12.5h4',
+  odd: 'M12 7v6M12 16.8h.01',
+  ask: 'M9.2 9.3a2.9 2.9 0 1 1 4.3 2.6c-1 .6-1.5 1.2-1.5 2.3M12 17.3h.01',
+  same: 'M7 9.5h10M7 14.5h10',
+  heed: 'M12 4 21 19.5H3zM12 10v4.5M12 17h.01',
+  lock: 'M6.5 11h11v8.5h-11zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  you: 'M12 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM5.5 19.5c.8-3 3.3-4.5 6.5-4.5s5.7 1.5 6.5 4.5',
+  self: 'M5 7.5h14v10H5zM9 11v2.5M15 11v2.5M12 7.5V4.5',
+  copy: 'M9 9h10.5v10.5H9zM15 9V4.5H4.5V15H9',
+  move: 'M4 7h6l2 2h8v10H4zM12 11.5v5m-2.3-2.2 2.3 2.3 2.3-2.3',
+  bin: 'M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7',
   apps: 'M12 3.5 19.5 8v8L12 20.5 4.5 16V8zM4.5 8l7.5 4.2L19.5 8M12 12.2v8.3',
   slow: 'M5 17a7.5 7.5 0 1 1 14 0M12 13.5 9 9.5M4 20h16',
   falls: 'M7 5v14m-3.5-3.5L7 19l3.5-3.5M13 7h7M13 12h5M13 17h3',
   rises: 'M7 19V5M3.5 8.5 7 5l3.5 3.5M13 7h3M13 12h5M13 17h7'
 };
 const drawn = (tag, given) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(given)) e.setAttribute(k, v); return e; };
+/** One of the drawings above. The arrows are drawn for a page that is read from the right, and turn round on another one. */
 function icon(name) {
-  const box = drawn('svg', { viewBox: '0 0 24 24', class: 'i', 'aria-hidden': 'true' });
+  const box = drawn('svg', { viewBox: '0 0 24 24', class: ['arrow', 'back', 'fwd'].includes(name) ? 'i turns' : 'i', 'aria-hidden': 'true' });
   box.append(drawn('path', { d: ICONS[name] }));
   return box;
 }
@@ -92,6 +110,27 @@ function swap(box, ...parts) {
   ((box.contains(had) && had) || left.filter(x => says(x) === words)[which] || (had.hasAttribute('aria-expanded') && left.find(x => x.hasAttribute('aria-expanded'))) || (left.length === kind.length && left[place]) || page).focus({ preventScroll: true });
 }
 const bdi = text => h('bdi', {}, String(text));
+/** How something stands, as a shape with a colour: ok, no, ask (needs somebody), odd (done, but look), wait, off, runs. `says`
+ *  is for those who do not see it, where no words stand beside it. */
+const SIGNS = { ok: 'check', no: 'cross', ask: 'heed', odd: 'odd' };
+const sign = (kind, more = '', says = '') => h('span', { class: `mk ${kind} ${more}`.trim(), ...(says ? { role: 'img', 'aria-label': says, title: says } : { 'aria-hidden': 'true' }) }, SIGNS[kind] && icon(SIGNS[kind]));
+/** A number with its unit beside it, so that down a list the digits stand under one another. `free`: it stands alone; `wide`: for units like MB/s. */
+const amount = (value, unit, more = '') => h('span', { class: `q ${more}`.trim() }, h('span', {}, String(value)), h('i', {}, unit));
+/** Where a download comes from. On a tracker that counts what is shared (`held`) nothing is stopped or deleted here. */
+const tagged = (site, held, says) => h('span', { class: 'tag' + (held ? ' held' : ''), title: says }, held && icon('shield'), latin(site));
+/** One of the programs, with its first letter: no signs or colours of others. */
+const program = name => h('span', { class: 'prog', 'data-a': name[0].toUpperCase() }, latin(name));
+/** A line that fills, from 0 to 100. Classes: stuck, done, waits. */
+const filled = (part, more = '', says = '') => h('span', { class: `fill ${more}`.trim(), ...(says && { role: 'img', 'aria-label': says }) }, h('i', { css: { '--v': Math.max(0, Math.min(100, part)) } }));
+/** The disk: how full it is, and from where on that is too much. */
+const room = (used, limit) => h('span', { class: 'room' + (used >= limit ? ' over' : ''), css: { '--at': limit } }, h('i', { css: { '--v': used } }));
+/** Rows that stand in for those that are still being read. */
+const bones = (rows = 4) => h('ul', { class: 'bones', 'aria-hidden': 'true' }, Array.from({ length: rows }, (_, i) => h('li', {}, h('span', { class: 'p' }), h('div', {}, h('span', { class: 'bone', css: { '--v': [46, 34, 58, 40][i % 4] } }), h('span', { class: 'bone', css: { '--v': [30, 44, 26, 38][i % 4] } })), h('span', { class: 'bone' }))));
+/** When there is nothing to do: that is good news, with a way on. */
+const calm = (title, text, ...more) => h('div', { class: 'calm' }, h('h2', {}, sign('ok', 'large'), title), text && h('p', {}, text), more.length > 0 && h('div', { class: 'row' }, more));
+/** A field to search with, and a list to choose from, each with its drawing. */
+const seek = field => h('span', { class: 'seek' }, icon('search'), field);
+const opens = list => h('span', { class: 'sel' }, list, icon('unfold'));
 const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, text);
 
 /** A sentence whose values keep their own direction. */
@@ -100,6 +139,7 @@ function sentence(key, values) {
 }
 
 class Wrong extends Error {}
+let leaving = new AbortController();   // ends the questions of the page that is being left: the browser has only six ways to one address
 const silent = h('p', { class: 'silent', role: 'status', hidden: true });   // stands above every page while the desk does not answer
 page.before(silent);
 function silence(on) {
@@ -108,15 +148,17 @@ function silence(on) {
   if (!on) { clearInterval(silence.asks); silence.asks = 0; }
   else if (!silence.asks) silence.asks = setInterval(() => api('GET', 'health').catch(() => {}), 5000);   // not every page asks by itself
 }
-async function api(method, path, body) {
+/** `lasts`: the answer is wanted also when the page is left, since it belongs to something somebody asked for. */
+async function api(method, path, body, lasts) {
   let answer, data = {};
   try {
     const headers = { 'X-Desk-Session': session };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    answer = await fetch('api/' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    answer = await fetch('api/' + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: method === 'GET' && !lasts && !/^(frame|work|health|words|session)\b/.test(path) ? leaving.signal : undefined });
     data = await answer.json();
     silence(false);
-  } catch {
+  } catch (error) {
+    if (error.name === 'AbortError') throw Object.assign(new Wrong(''), { code: 'left' });
     silence(true);
     throw new Wrong(of('errors', 'offline'));
   }
@@ -124,39 +166,50 @@ async function api(method, path, body) {
   if (answer.status === 401 && about.signed_in) { about.signed_in = false; show(); }
   throw Object.assign(new Wrong(because(data.error, data.detail)), { code: data.error, log: data.log });
 }
-const get = (path, values = {}) => api('GET', path + '?' + new URLSearchParams({ l: about.language, ...values }));
-const post = (path, body = {}) => api('POST', path, body);
+const get = (path, values = {}, lasts) => api('GET', path + '?' + new URLSearchParams({ l: about.language, ...values }), undefined, lasts);
+/** An order may change the numbers beside the pages, and one that failed is a new line of the log. Of many orders in a row one question is made. */
+const post = (path, body = {}) => api('POST', path, body).finally(() => { clearTimeout(post.soon); post.soon = setTimeout(() => { if (about.signed_in) { counted = 0; count(); } }, 300); });
 /** The desk takes only so many at once. */
 const portions = (rows, most) => Array.from({ length: Math.ceil(rows.length / most) }, (_, i) => rows.slice(i * most, (i + 1) * most));
 
 function tell(text, action, does) {
+  if (!text) return;   // the answer to a page that was left
   clearTimeout(tell.timer);
-  word.replaceChildren(h('div', {}, h('span', {}, text), action && h('button', { type: 'button', class: 'link', onclick: () => { word.replaceChildren(); does(); } }, action)));
+  word.replaceChildren(h('div', {}, h('span', {}, text), action && h('button', { type: 'button', class: 'link', onclick: () => { word.replaceChildren(); page.focus({ preventScroll: true }); does(); } }, action)));
   tell.timer = setTimeout(() => word.replaceChildren(), action ? 8000 : 4000);
 }
 
-/** Runs what a button does, with the button at rest until it is done and a sentence when it fails. It is not disabled,
- *  since a button that is disabled loses the focus. */
+/** Says why something was not done, with the way to its line of the log where it has one. */
+const sorry = error => error.log ? tell(error.message, t('log_why'), () => go(`#/log/deeds/${error.log}`)) : tell(error.message);
+
+/** Runs what a button does. Until it is done the button turns a ring and takes no second press, and there is a sentence when
+ *  it fails. It is not disabled, since a button that is disabled loses the focus. */
+const atWork = new WeakSet();
 const doing = (what, answer) => async event => {
   event.preventDefault();
   const button = event.submitter || event.currentTarget;
-  if (button.getAttribute('aria-disabled')) return;
-  button.setAttribute('aria-disabled', 'true');
+  if (atWork.has(button) || button.getAttribute('aria-disabled')) return;
+  atWork.add(button);
+  button.setAttribute('aria-busy', 'true');
   if (answer) { answer.className = 'answer'; answer.textContent = ''; }
   try { await what(); }
   catch (error) {
     if (!(error instanceof Wrong)) throw error;
-    if (answer) { answer.className = 'answer bad'; answer.textContent = error.message; } else if (error.log) tell(error.message, t('log_why'), () => go(`#/log/deeds/${error.log}`)); else tell(error.message);
-  } finally { button.removeAttribute('aria-disabled'); }
+    if (error.code === 'left') return;
+    if (answer) { answer.className = 'answer bad'; answer.textContent = error.message; } else sorry(error);
+  } finally { atWork.delete(button); button.removeAttribute('aria-busy'); }
 };
 const button = (text, what, given = {}) => h('button', { type: 'button', class: 'btn', onclick: doing(what), ...given }, text);
 
-function ask(text, yes, typed) {
+/** A question before something is done. `away`: what is agreed to takes something away. */
+function ask(text, yes, typed, away) {
+  const turning = [...document.querySelectorAll('[aria-busy]')];   // nothing is done as long as the question stands
+  turning.forEach(b => b.removeAttribute('aria-busy'));
   return new Promise(done => {
     const field = typed && h('input', { class: 'inp ltr', autocomplete: 'off', 'aria-label': typed });
     const box = h('dialog', {}, h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); if (!typed || field.value.trim() === typed) box.close('yes'); } }, h('p', {}, text), field,
-      h('div', { class: 'row' }, h('button', { class: 'btn go' }, yes), h('button', { type: 'button', class: 'btn', onclick: () => box.close('') }, t('cancel')))));
-    box.addEventListener('close', () => { box.remove(); done(box.returnValue === 'yes'); });
+      h('div', { class: 'row' }, h('button', { class: 'btn ' + (away ? 'away' : 'go') }, yes), h('button', { type: 'button', class: 'btn quiet', autofocus: Boolean(away) && !typed, onclick: () => box.close('') }, t('cancel')))));   // where something is lost, a key pressed in haste loses nothing
+    box.addEventListener('close', () => { box.remove(); turning.filter(b => atWork.has(b)).forEach(b => b.setAttribute('aria-busy', 'true')); done(box.returnValue === 'yes'); });
     document.body.append(box);
     box.showModal();
   });
@@ -186,7 +239,13 @@ const number = n => typeof n === 'number' ? n.toLocaleString('en') : n;
 
 const GB = 2 ** 30, TB = 2 ** 40;
 /** As DSM and Radarr count: 1 GB is 1024 MB. */
-const size = n => bdi(n >= TB * 0.995 ? `${(n / TB).toFixed(n < 10 * TB ? 2 : 1)} TB` : n >= GB ? `${(n / GB).toFixed(n < 100 * GB ? 1 : 0)} GB` : n >= 2 ** 20 || !n ? `${Math.round(n / 2 ** 20)} MB` : `${Math.ceil(n / 1024)} KB`);
+const measured = n => n >= TB * 0.995 ? [(n / TB).toFixed(n < 10 * TB ? 2 : 1), 'TB'] : n >= GB ? [(n / GB).toFixed(n < 100 * GB ? 1 : 0), 'GB'] : n >= 2 ** 20 || !n ? [Math.round(n / 2 ** 20), 'MB'] : [Math.ceil(n / 1024), 'KB'];
+const paced = n => n >= 2 ** 20 ? [(n / 2 ** 20).toFixed(1), 'MB/s'] : [Math.round(n / 1024), 'KB/s'];
+/** The same in a sentence, and in a column (see `amount`). */
+const size = n => bdi(measured(n).join(' '));
+const sized = (n, more) => amount(...measured(n), more);
+const speed = n => bdi(paced(n).join(' '));
+const speeding = (n, more = '') => amount(...paced(n), `wide ${more}`);
 const latin = text => h('bdi', { dir: 'ltr' }, String(text));
 const picture = (art, kind) => `art/${about.art}/${art}/${kind}`;
 /** A poster. When there is none its place stays, with the title in it. */
@@ -226,7 +285,9 @@ function every(seconds, mine, look) {
   timer = setTimeout(async () => {
     if (mine !== turn) return;
     if (!document.hidden && !choosing()) { try { await look(); } catch (error) { if (!(error instanceof Wrong)) throw error; } }
-    if (mine === turn) every(seconds, mine, look);
+    if (mine !== turn) return;
+    if (!document.hidden) count();   // the numbers beside the pages follow as well
+    every(seconds, mine, look);
   }, seconds * 1000);
 }
 

@@ -9,7 +9,7 @@
 #
 """Looks through a finished package as DSM would, and starts what is in it. On Linux:
 
-    packaging/synology/check.py dist/LibraryDesk-0.5.0-0004-x86_64.spk
+    packaging/synology/check.py dist/LibraryDesk-0.6.0-0005-x86_64.spk
 
 It does what DSM does with the scripts, in a folder of its own and as whoever calls it: not as root. What only DSM
 can show - the notice about an unknown publisher, the icon on its desktop, the firewall - is not seen here."""

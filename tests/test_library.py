@@ -7,6 +7,7 @@
 # (at your option) any later version. It comes without any warranty; see the LICENSE file.
 #
 """The library pages: what is read, what is calculated from it, and what is done in Radarr when a button is pressed."""
+import io
 import json
 import os
 import re
@@ -171,8 +172,8 @@ class Reading(Place):
                             library.waits(2, "Etoile.and.Sons.1999.2160p-GRP", 2, resolution=2160, status="downloading", state="downloading", sizeleft=3 * library.GB, timeleft="01:00:00")]
         sharper = insights.come(books, self.shelf.queue(NOW), sharper=True)
         self.assertEqual((insights.poor(books, books.all[2], sharper)["come"]["release"], sharper[2]["here"]), ("Etoile.and.Sons.1999.2160p-GRP", False))
-        self.assertEqual([p["kind"] for p in insights.plan(books, [], {"one": []}, [books.all[2]], sharper)], [])   # there is nothing to decide
-        self.assertEqual([(p["kind"], p["come"]["n"]) for p in insights.plan(books, [], {"one": []}, [books.all[2]], {2: {**sharper[2], "here": True}})], [("poor", 2)])
+        self.assertEqual([p["kind"] for p in insights.pick(insights.choices(books, [], {"one": []}, [books.all[2]], sharper), 4)], [])   # there is nothing to decide
+        self.assertEqual([(p["kind"], p["come"]["n"]) for p in insights.pick(insights.choices(books, [], {"one": []}, [books.all[2]], {2: {**sharper[2], "here": True}}), 4)], [("poor", 2)])
 
     def test_a_finding_about_a_file_that_came_after_the_reading(self):
         books = self.shelf.books()
@@ -284,10 +285,11 @@ class Doing(Place):
         self.assertIn("No space left", told.call_args[0][0])
 
     def test_a_server_that_was_entered_while_the_library_was_read(self):
-        process = mock.Mock(returncode=0, communicate=lambda timeout=0: (b"", None))
+        process = mock.Mock(returncode=0, stdout=io.BytesIO())
         with mock.patch.object(self.shelf, "refresh") as again:
             self.shelf._wait(process, self.shelf.era)
             again.assert_not_called()
+            process.stdout = io.BytesIO()
             era = self.shelf.era
             self.desk.set_server("sonarr", self.url, library.KEY)
             self.shelf._wait(process, era)
@@ -295,7 +297,7 @@ class Doing(Place):
 
     def test_after_a_check_the_library_is_read_again(self):
         now = self.shelf.books().taken + 100
-        with mock.patch("library_desk.shelf.subprocess.Popen", return_value=mock.Mock(returncode=0, communicate=lambda timeout=0: (b"", None))) as started:
+        with mock.patch("library_desk.shelf.subprocess.Popen", return_value=mock.Mock(returncode=0, stdout=io.BytesIO())) as started:
             self.shelf.refresh(now)
             started.assert_not_called()
             self.shelf.checked = now - 1
@@ -314,7 +316,7 @@ class Doing(Place):
 
     def test_a_film_taken_in_while_the_library_is_read(self):
         old = store.read_json(self.shelf.path, {})
-        self.shelf.process = mock.Mock(returncode=0, communicate=lambda timeout=0: (b"", None))
+        self.shelf.process = mock.Mock(returncode=0, stdout=io.BytesIO())
         self.ended(self.shelf.bring([(self.item("Dubbed")["n"], 1, None, 10)], NOW))
         self.assertEqual(self.shelf.books().all[1]["file"]["audio"], "eng")
         store.write_json(self.shelf.path, {**old, "taken": old["taken"] + 1})   # the reading ends with what it saw before
@@ -328,6 +330,69 @@ class Doing(Place):
             self.assertEqual((rooms.frame(self.desk, NOW)["fix"], len(rooms._rows(self.desk, NOW))), (1, 1))
             self.ended(self.shelf.bring([(self.item("Dubbed")["n"], 1, None, 10)], NOW))
             self.assertEqual((rooms.frame(self.desk, NOW)["fix"], rooms._rows(self.desk, NOW)), (0, []))
+
+    def plan(self, now=NOW):
+        return {s["name"]: s["done"] for s in rooms.today(self.desk, "en", now)["plan"]}
+
+    def test_a_step_of_the_plan_stays_until_the_day_is_over(self):
+        row = {"group": "film_files", "id": "10", "level": "high", "title": "The Dubbed One", "where": "", "file": "", "link": {"server": "radarr", "path": "movie/1001"}, "notes": [{"code": "dub_only", "name": "x", "text": "x"}]}
+        self.house.films[90] = library.film(90, "Great Voyage III", 2030)
+        self.read()
+        with mock.patch.object(self.desk, "shown", side_effect=lambda what, name, *_, instead=None: [row] if instead == [] and name == "library-check" else instead):
+            self.assertEqual(self.plan(), {"r1": "", "r2": "", "p1.1004": ""})
+            self.ended(self.shelf.bring([(self.item("Dubbed")["n"], 1, None, 10)], NOW))
+            self.shelf.asked = 0
+            self.assertEqual(self.plan(), {"r1": "replaced", "r2": "", "p1.1004": ""})
+            self.shelf.decide("parts", "1004", "Great Voyage II", NOW)
+            self.shelf.decide("fine", "2", "\u00c9toile & Sons", NOW)
+            done = {"r1": "replaced", "r2": "fine", "p1.1004": "unwanted"}
+            self.assertEqual(self.plan(), done)
+            self.assertEqual({s["name"]: s["done"] for s in store.read_json(self.desk._path("plan.json"), {})["steps"]}, done)   # and after a restart
+            self.shelf.decide("parts", "1004", "", NOW, back=True)
+            self.assertEqual(self.plan(), {**done, "p1.1004": ""})
+            self.assertEqual(self.plan(NOW + 86400), {"p1.1004": ""})   # the next day begins with what is left
+
+    def test_a_step_that_nobody_can_judge_stays_as_it_was(self):
+        first = {"name": "r1", "kind": "arrived", "of": 1, "server": "radarr", "come": {"server": "radarr", "n": 1, "here": True}, "about": {"title": "A"}}
+        asked = []
+        self.assertEqual([s["done"] for s in self.shelf.steps("d", [[first]], asked.append)], [""])
+        self.assertEqual([s["done"] for s in self.shelf.steps("d", [[]], lambda step: None)], [""])
+        self.assertEqual([s["done"] for s in self.shelf.steps("d", [[]], lambda step: "fine")], ["fine"])
+        self.assertEqual([s["done"] for s in self.shelf.steps("d", [[]], lambda step: None)], ["fine"])
+        self.assertEqual((self.shelf.steps("d", [[]], lambda step: ""), asked), ([], []))
+
+    def test_whoever_is_done_gets_more(self):
+        rows = [[{"name": f"r{n}", "about": {"title": str(n)}} for n in range(12)]]
+        self.assertEqual(len(self.shelf.steps("d", rows, str)), 4)
+        self.shelf.more_today("another day")
+        self.assertEqual(len(self.shelf.steps("d", rows, str)), 4)
+        self.shelf.more_today("d")
+        self.assertEqual(len(self.shelf.steps("d", rows, str)), 8)
+        self.assertEqual(len(self.shelf.steps("e", rows, str)), 4)
+
+    def test_what_the_lanes_show(self):
+        lanes = rooms.today(self.desk, "en", NOW)["lanes"]
+        self.assertEqual([(f["title"], f["state"], f["n"]) for f in lanes["part"]["faces"]], [("Great Voyage", "here", 1), ("Great Voyage II", "missing", 2)])
+        self.assertEqual([(f["title"], f["sharp"]) for f in lanes["poor"]["faces"]], [("\u00c9toile & Sons", "DVD")])
+        self.assertEqual((lanes["stuck"]["count"], lanes["stuck"]["better"], {f["cause"] for f in lanes["stuck"]["faces"]}), (5, 1, {"better", "title"}))   # each picture once
+        parts = [{"art": f"r{n}", "title": str(n), "state": "missing" if n == 6 else "here"} for n in range(1, 8)]
+        self.assertEqual([p["n"] for p in rooms._gap([{"parts": parts}])], [4, 5, 6, 7])
+
+    def test_how_far_the_reading_is(self):
+        far = []
+
+        class Says(io.BytesIO):
+            def __next__(this):
+                line = super().__next__()
+                far.append(self.shelf.far)
+                return line
+        self.shelf.process = mock.Mock(returncode=1, stdout=Says(b"at films\nfilms: 5\nat series 11 40\nit broke\n"))
+        self.shelf._wait(self.shelf.process, self.shelf.era)
+        self.assertEqual(far, [{}, {"at": "films"}, {"at": "films"}, {"at": "series", "done": 11, "all": 40}])
+        self.assertEqual((self.shelf.said, self.shelf.process, rooms.about(self.desk, NOW)["far"]), ("it broke", None, {}))
+        said = []
+        look.look(self.desk.surroundings(("radarr", "sonarr")), said.append)
+        self.assertEqual([line for line in said if line.startswith("at ")], ["at films", "at series 1 1"])
 
     def test_a_whole_group_is_hidden_at_once(self):
         rooms.hide(self.desk, "title", NOW)
@@ -483,6 +548,7 @@ class Pages(Site):
             self.assertEqual(self.ask("GET", f"/api/{path}")[0], 401, path)
         self.sign_in()
         for _ in range(2):
+            self.assertEqual(self.ask("POST", "/api/plan-more", {})[0], 200)
             for path in ("frame", "today?l=ar", "today?l=en", "repair?l=ar", "repair?l=en&levels=medium", "repair?aside=1", "repair?poor=1", "sagas?kind=one", "sagas?kind=x", "downloads", "tonight?minutes=130&mood=any", "tonight?minutes=x&mood=y", "space", "work"):
                 status, answer = self.ask("GET", f"/api/{path}")
                 self.assertEqual(status, 200, f"{path}: {answer}")

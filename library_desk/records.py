@@ -22,6 +22,7 @@ import time
 from collections import Counter, deque
 
 from . import store
+from .rhythm import Rhythm
 from .wire import clean
 
 BOOKS = {"deeds": "deeds.log", "faults": "faults.log"}
@@ -54,9 +55,10 @@ def undone(error) -> tuple:
 
 
 class Records:
-    def __init__(self, folder, clock=time.time, shut=lambda value: value):
+    def __init__(self, folder, clock=time.time, shut=lambda value: value, notes=None, asked=lambda server: True):
         """`shut` takes the keys of the desk out of what is written down."""
-        self.folder, self.clock, self.shut = folder, clock, shut
+        self.rhythm = Rhythm(os.path.join(folder, "rhythm.json"), clock, [] if notes is None else notes)
+        self.folder, self.clock, self.shut, self.asked = folder, clock, shut, asked
         self.lock = threading.RLock()
         self.books, self.last = {book: {} for book in BOOKS}, 0
         self.jobs, self.early = {}, {}     # {work of the desk: the deeds that wait for it}, and what was heard of works nobody has named yet
@@ -322,10 +324,14 @@ class Records:
             self._write("faults", {k: v for k, v in line.items() if v not in ("", 0, False)} | {"n": self.last, "at": now, "code": code})
             return self.last
 
-    def heard(self, server, code="", detail="", seconds=0.0):
+    def heard(self, server, code="", detail="", seconds=0.0, large=False):
         """Each answer of a server, and each that did not come. While it is out of reach that is one entry, which ends when
         it answers again. An error in an answer is an answer: whoever asked has to tell of it."""
+        if not self.asked(server):   # it was taken out of the settings while a question was on its way, and nobody would ever ask it again
+            return
         now = self.clock()
+        late = code == "server_slow"   # it took the call, so it is there
+        self.rhythm.heard(server, code in AWAY and not late, float("inf") if late else seconds, large)
         with self.lock:
             about = self.servers.setdefault(server, {"at": 0, "times": deque(maxlen=200), "code": "", "since": 0, "n": 0})
             if code in AWAY:
@@ -345,6 +351,7 @@ class Records:
 
     def anew(self, server):
         """It has another address or key, or is gone: what was known of it does not count any more."""
+        self.rhythm.forget(server)
         with self.lock:
             if server in self.servers:
                 self._over(self.servers.pop(server), self.clock())
@@ -369,6 +376,7 @@ class Records:
             self.deed("desk_updated" if known and known != version else "desk_started", by="desk", title=version, **({"before": known} if known and known != version else {}))
 
     def sleep(self):
+        self.rhythm.keep()
         with self.lock:
             now = self.clock()
             for about in self.servers.values():
@@ -390,15 +398,29 @@ class Records:
             late = [e for e in self.books["deeds"].values() if e["state"] in ("part", "failed", "broken") and (e["rows"] or "run" in e or e.get("stays"))]
             return sum(n > self.seen for n in self.books["faults"]) + sum(e["n"] > self.seen or (e["end"] or 0) > looked > 0 for e in late)
 
-    def page(self, book, state="", program="", words="", start=0, one=0, most=MANY) -> dict:
+    def refuses(self, server) -> bool:
+        with self.lock:
+            return self.servers.get(server, {}).get("code") in ("key_refused", "not_let_in")
+
+    def ongoing(self) -> int:
+        """How many of the things that went wrong are still so."""
+        with self.lock:
+            return sum(bool(about["code"]) for about in self.servers.values())
+
+    def of_run(self, run) -> int:
+        """The deed that a run of a tool has in the book, or 0."""
+        with self.lock:
+            return next((e["n"] for e in reversed(self.books["deeds"].values()) if e.get("run") == run), 0)
+
+    def page(self, book, state="", program="", words="", start=0, one=0, most=MANY, since=0) -> dict:
         """The newest first. Among the faults stand also the deeds that were not done, or not wholly. `one` is the number of
-        the entry that should be on the page that is given."""
+        the entry that should be on the page that is given, and `since` leaves out what was over before that time."""
         with self.lock:
             wiped = next((e for e in reversed(self.books["deeds"].values()) if e["what"] == "log_cleared" and e["title"] == "faults"), {"n": 0, "at": 0})   # what was cleared there stays among the operations
             deeds = [e for e in self.books["deeds"].values() if e["what"] != "log_read" and (book == "deeds" or e["state"] in BAD and (e["n"] > wiped["n"] or (e["end"] or e["at"]) > wiped["at"]))]
             rows = sorted([*deeds, *(self.books["faults"].values() if book == "faults" else ())], key=lambda e: (max(e["at"], e.get("last") or 0), e["n"]), reverse=True)
             rows = [{k: v for k, v in e.items() if k not in ("left", "noted", "stays")} | {"rows": list(e["rows"])} for e in rows]
-        wanted = words.casefold().split()
+        wanted, rows = words.casefold().split(), [r for r in rows if self._kind(book, r) in ("runs", "now") or max(r["at"], r["end"] or 0, r.get("last") or 0, r.get("over") or 0) >= since]
         fits = [r for r in rows if (not program or program in (r["server"], r["tool"])) and all(w == f"#{r['n']}" or w in " ".join([r["title"], r["detail"], r.get("place", ""), r["server"], *(x["title"] for x in r["rows"])]).casefold() for w in wanted)]
         states = Counter(self._kind(book, r) for r in fits)
         fits = [r for r in fits if not state or self._kind(book, r) == state]
@@ -413,7 +435,8 @@ class Records:
         return entry["state"] if book == "deeds" else "order" if "what" in entry else "now" if entry.get("lasts") and not entry.get("over") else "over"
 
     def answers(self) -> dict:
-        """{server: when it answered last, how long that takes it usually and at worst within the last hour, and what is wrong with it}"""
+        """{server: when it answered last, how long that takes it usually and at worst within the last hour, what is wrong with
+        it, and the hours of the last day}"""
         now = self.clock()
         with self.lock:
             out = {}
@@ -421,7 +444,7 @@ class Records:
                 took = sorted(s for at, s in about["times"] if now - at < 3600)
                 broke = next((e for e in reversed(self.books["faults"].values()) if e["server"] == name and e.get("lasts")), None)
                 out[name] = {"at": about["at"], "usual": round(took[len(took) // 2], 2) if took else None, "worst": round(took[-1], 2) if took else None, "code": about["code"], "since": about["since"],
-                             "broke": {"n": broke["n"], "at": broke["at"], "over": broke.get("over"), "code": broke["code"]} if broke else None}
+                             "broke": {"n": broke["n"], "at": broke["at"], "over": broke.get("over"), "code": broke["code"]} if broke else None, **self.rhythm.of(name)}
             return out
 
     def clear(self, book):
