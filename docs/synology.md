@@ -84,4 +84,6 @@ At every change the package is built on Linux, taken apart, and started with its
 starts, checks a stand-in Radarr and Sonarr, keeps what it found over a restart, says so when its port is taken, and
 leaves no process behind.
 By hand: version 0.2.0 was installed on DSM 7.2.1 and checked a library of several thousand films there.
-**Not tested yet:** an update of the package on DSM, and a tool set up inside the desk on DSM.
+Version 0.3.0 was then installed over it through **Manual Install**: the sign-in, the servers, the schedule, what was
+found and what was left out all stayed.
+**Not tested yet:** a tool set up inside the desk on DSM.

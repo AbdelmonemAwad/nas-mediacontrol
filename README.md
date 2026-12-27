@@ -147,10 +147,12 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
   BusyBox, and the finished Synology package, at every change. By hand: the pages in a current browser, in both
   languages and at the width of a phone, with the findings of the library named above; and the images of Kometa and
   ImageMaid with an empty configuration.
-- Version 0.2.0 of the package was installed on DSM 7.2.1 and checked the library named above there.
+- The package on DSM 7.2.1: version 0.2.0 was installed and checked the library named above there, and version 0.3.0 was
+  installed over it. The sign-in, the servers, the schedule, what was found and what was left out all stayed, the pages
+  read that library, and a search for a better copy listed what Radarr's indexers have.
 - The two collection files, read by Kometa 2.5.5 from a folder, made their collections in a real Plex.
-- **Not tested yet:** an update of the package on DSM, a tool set up inside the desk on DSM, the collection files read by Kometa from their address, and a whole run
-  of Kometa started from the page.
+- **Not tested yet:** a tool set up inside the desk on DSM, a file taken into a real Radarr from the page, the collection
+  files read by Kometa from their address, and a whole run of Kometa started from the page.
 
 ## Licence
 
