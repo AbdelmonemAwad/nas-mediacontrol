@@ -42,7 +42,7 @@ KEEP = 30             # runs kept for each tool
 OUTPUT = 4_000_000    # an output file is cut to half of this when it grows past it
 GOOD = ("finished", "warnings")
 SETTINGS = {"language": "en", "collection_language": "", "servers": {}, "tools": {}, "addons": {}, "names": [], "out": "", "art": "", "limit": 90,
-            "message": {"on": False, "url": "", "time": "08:00"}, "address": "", "guard": {"more": [], "free": []}, "veil": [], "folders": []}
+            "message": {"on": False, "url": "", "time": "08:00"}, "address": "", "guard": {"more": [], "free": []}, "share_hours": {}, "veil": [], "folders": []}
 # What the desk can speak to, and how each lets it in: by a key, or by a name with a password, which may both be empty.
 SERVERS = {"radarr": "key", "sonarr": "key", "lidarr": "key", "transmission": "login", "plex": "key", "prowlarr": "key", "bazarr": "key", "jackett": "key", "sabnzbd": "key", "slskd": "key"}
 STATE = {"running": {}, "queue": [], "planned": {}, "runs": {}, "message_day": "", "logs": {}}
@@ -90,7 +90,7 @@ class Desk:
         self.contact, self.watched, self.up, self.unread = {}, {}, {}, {}
         self.children, self.readers, self.results = {}, {}, {}
         self.dirty = False
-        self.records = Records(self.data, clock, self.shut)
+        self.records = Records(self.data, clock, self.shut, self.notes, self.has)
         self.shelf, self.torrents, self.apps = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused)
         now = clock()
         for name in self.tools:
@@ -268,6 +268,7 @@ class Desk:
     def set_server(self, server, url, key, page="", films=None, user="", more=None):
         """A changed address needs its key again: the one that is kept could otherwise be sent to a stranger."""
         old, login = self.settings["servers"].get(server, {}), SERVERS[server] == "login"
+        before = old.get("url"), old.get("user"), self.key(server)
         if not url:
             self.settings["servers"].pop(server, None)
             if os.path.exists(self._path("keys", server)):
@@ -290,7 +291,9 @@ class Desk:
         self.save_settings()
         for part in (self.shelf, self.apps, *([self.torrents] if server == "transmission" else [])):
             part.anew()
-        self.records.anew(server)
+        new = self.settings["servers"].get(server, {})
+        if (new.get("url"), new.get("user"), self.key(server)) != before:   # with another address for the browser it is still the same server
+            self.records.anew(server)
 
     def ready(self, name) -> bool:
         """The check reads the servers there are, so one is enough for it; another project needs each that it names."""

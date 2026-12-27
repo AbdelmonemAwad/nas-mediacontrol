@@ -233,10 +233,17 @@ def source(item, torrents) -> dict:
     return {"site": one and one["site"] or re.sub(r"\s*\((?:Prowlarr|Jackett)\)$", "", item["indexer"]), "private": bool(one and one["private"]), "guarded": bool(one and one["guarded"]), "kind": kind, "known": bool(one) or kind == "usenet"}
 
 
+def moving(torrent) -> dict:
+    """How fast a download comes, and since when nothing has, as far as its torrent tells that."""
+    if not torrent or torrent["state"] != "loading":
+        return {"speed": None, "still": None}
+    return {"speed": torrent["down"], "still": torrent.get("came") or torrent["active"] or torrent["added"] if not torrent["down"] else None}
+
+
 ORDER = ("better", "title", "worse", "unread", "packed", "disc", "sample", "done", "other")
 
 
-def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}) -> dict:
+def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpacked=()) -> dict:
     """What comes now, what waits, and what has come and was not taken, by its reason. `begun` says of a download what is
     being done with it, or that it is done: such a one leaves the page before it leaves the queue. A server calls a copy no
     upgrade by its picture alone. One that is sharper all the same, or in the original language where the film is only
@@ -253,7 +260,7 @@ def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}) -> di
                 continue
             sure = films and bool(one) and known(library, item["release"]) is one
             has = one["file"] if films and one and "file" in one else None
-            row.update(sure=sure, ready=False, doubt=item["cause"] == "title" and bool(one) and not sure, said=item["said"][0] if item["said"] else "", languages=told(item),
+            row.update(sure=sure, ready=False, unpacked=(item["server"], item["download"]) in unpacked, doubt=item["cause"] == "title" and bool(one) and not sure, said=item["said"][0] if item["said"] else "", languages=told(item),
                        language=one["language"] if films and one else "", right=not films or not one or answers(item, one), **(beside(item, has) if has else {"file": 0, "has": "", "better": True}), **({"part": part} if busy else {}))
             row["better"] = row["better"] and row["right"] and not row["doubt"]   # a sharper picture in another language, or of another film, is no better copy
             row["helps"] = "" if not has or not row["right"] or row["doubt"] else "sharper" if row["better"] else "language" if spoken(has) and one["language"] in LANGUAGES and one["language"] not in spoken(has) else "fault" if one["id"] in faulty else ""
@@ -263,11 +270,11 @@ def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}) -> di
                 rank = (item["resolution"], item["size"])
                 if one["id"] not in best or rank > best[one["id"]][0]:
                     best[one["id"]] = (rank, row)
-        elif item["rest"]:
-            active.append(row)
+        elif item["rest"] or (torrents.get(item["download"].upper()) or {}).get("state") == "loading":   # one that stands still has no time left to tell
+            active.append({**row, **moving(torrents.get(item["download"].upper()))})
         else:
             waits += 1
-    active.sort(key=lambda r: r["rest"])
+    active.sort(key=lambda r: (r["still"] is not None, not r["rest"], r["rest"] or 0, -(r["still"] or 0)))   # what stopped last comes before what stands still for weeks
     for _, row in best.values():   # what may go in without a question: the best download of a film that has no file
         row["ready"] = not row["busy"]
     many, own = Counter(r["source"]["site"] for _, r in stuck), {r["source"]["site"] for _, r in stuck if r["source"]["guarded"]}
@@ -341,25 +348,33 @@ def newest(library, many=16) -> list:
 
 # ---- the plan of the day
 
-def plan(library, fixes, series, poor, sharper={}, many=4) -> list:
-    """The few decisions that are worth most today: what has arrived already comes first, then one of each kind, the
-    best loved first, and again from the start until there are enough. Of a poor copy whose better one is on its way
-    there is nothing to decide."""
+def choices(library, fixes, series, poor, sharper={}) -> list:
+    """Every decision that could be taken today, in a list for each kind, the best loved first. Of a poor copy whose better
+    one is on its way there is nothing to decide. The name of one stays, whatever becomes of its film."""
     kinds = [[{"kind": "arrived", "fault": r["kind"], **_of(r)} for r in fixes if r["about"] and (r["come"] or {}).get("here")],
              [{"kind": "poor", "about": card(f), "of": f["id"], "server": "radarr", "language": f["language"], "come": sharper.get(f["id"])} for f in poor if sharper.get(f["id"], {"here": True})["here"]],
              [{"kind": r["kind"], **_of(r)} for r in fixes if r["about"] and r["level"] == "high" and r["server"] == "radarr" and not r["come"] and not r["ahead"] and r["kind"] in ("short", "dub_only")],
              [{"kind": "part", "saga": s["title"], "saga_id": s["id"], "have": s["have"], "part": part, "about": {"art": part["art"] or next(p["art"] for p in s["parts"] if p["state"] == "here"), "title": part["title"], "year": part["year"]}}
               for s in series["one"] for part in s["parts"] if part["state"] == "missing" and not part["asked"] and s["have"] > 1]]
-    out, used = [], set()
-    while len(out) < many and any(kinds):
-        for rows in kinds:
-            while rows:
-                one = rows.pop(0)
-                if one["about"]["title"] not in used:
-                    used.add(one["about"]["title"])
-                    out.append(one)
-                    break
-    return out[:many]
+    def file(of):
+        return (library.all.get(of) or {}).get("file", {}).get("id", 0)
+    return [[{**one, "name": f"p{one['saga_id']}.{one['part']['tmdb']}"} if one["kind"] == "part" else {**one, "name": f"{one['server'][0]}{one['of']}", "file": file(one["of"])} for one in rows] for rows in kinds]
+
+
+def pick(kinds, many, names=(), titles=()) -> list:
+    """The few that are worth most: what has arrived already comes first, then one of each kind, and again from the start
+    until there are enough. Those of `names`, and those with one of these titles, are there already."""
+    out, names, titles, kinds = [], set(names), set(titles), [iter(rows) for rows in kinds]
+    while len(out) < many and kinds:
+        for rows in list(kinds):
+            one = next((one for one in rows if one["name"] not in names and one["about"]["title"] not in titles), None)
+            if one:
+                names.add(one["name"])
+                titles.add(one["about"]["title"])
+                out.append(one)
+            else:
+                kinds.remove(rows)
+    return out[:max(0, many)]
 
 
 def _of(r) -> dict:

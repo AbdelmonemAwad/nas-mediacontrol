@@ -83,11 +83,18 @@ def read_json(path, default=None):
         raise Damaged(f"{os.path.basename(path)}: {error}") from None
 
 
-def kept(path, default: dict, notes: list) -> dict:
+def kept(path, default: dict, notes: list, fits=None) -> dict:
     """A file the program writes for itself. A damaged one is put aside under a dated name, its place is taken by
-    `default`, and `notes` gets a line for the first page: starting empty without a word would look like a loss."""
+    `default`, and `notes` gets a line for the first page: starting empty without a word would look like a loss.
+    `fits` is given for a file the desk can do without: it looks at what is inside, and one that cannot be opened counts
+    as damaged then, so that no such file keeps the desk from its work."""
     try:
-        table = read_json(path, {})
+        try:
+            table = read_json(path, {})
+        except OSError as error:
+            if not fits:
+                raise
+            raise Damaged(f"{os.path.basename(path)}: {error}") from None
         if not isinstance(table, dict):
             raise Damaged(f"{os.path.basename(path)}: not an object")
         if table and table.get("format") != FORMAT:
@@ -95,6 +102,8 @@ def kept(path, default: dict, notes: list) -> dict:
         for key, value in default.items():
             if key in table and not isinstance(table[key], type(value)):
                 raise Damaged(f"{os.path.basename(path)}: {key} is not what it should be")
+        if fits and not fits({**default, **table}):
+            raise Damaged(f"{os.path.basename(path)}: what is inside is not what it should be")
     except Damaged as error:
         aside = f"{path}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
         try:

@@ -24,6 +24,12 @@ def _facts(desk, name, language):
     return []
 
 
+def usual(runs):
+    """How long the good runs of a tool take, in seconds, by the one in the middle; None before there was one."""
+    took = sorted([r["ended"] - r["started"] for r in runs if r["started"] and r["ended"] and r["state"] in GOOD][:15])
+    return round(took[len(took) // 2]) if took else None
+
+
 def _next(desk, name, now):
     plan = desk.own(name)["schedule"]
     if not plan["on"] or not desk.own(name)["on"]:
@@ -197,7 +203,7 @@ def settings(desk):
     return {"language": desk.settings["language"], "collection_language": desk.settings["collection_language"] or desk.settings["language"], "names": desk.settings["names"], "address": desk.settings["address"],
             "limit": desk.settings["limit"],
             "servers": {s: {**desk.settings["servers"].get(s, {"url": "", "page": ""}), "key_set": bool(desk.key(s))} for s in SERVERS}, "message": desk.settings["message"],
-            "guard": desk.settings["guard"], "veil": desk.settings["veil"], "folders": desk.settings["folders"], "ports": apps.PORTS, "names_of": apps.NAMES}
+            "guard": desk.settings["guard"], "share_hours": desk.settings["share_hours"], "veil": desk.settings["veil"], "folders": desk.settings["folders"], "ports": apps.PORTS, "names_of": apps.NAMES}
 
 
 def log(desk, language, book, **query) -> dict:
@@ -208,6 +214,8 @@ def log(desk, language, book, **query) -> dict:
     for row in out["rows"]:
         if row["tool"]:
             row["act_name"] = acts.get(row["tool"], {}).get(row.get("act"), "")
+        if row["tool"] and row.get("state") == "runs":
+            row["usual"] = usual([r for r in desk.state["runs"].get(row["tool"], ()) if r["action"] == row.get("act")])
     return {**out, "names": {p: names.get(p) or apps.NAMES.get(p, p) for p in out["programs"]}, "tools": [p for p in out["programs"] if p in desk.tools], "servers": {s: a for s, a in desk.records.answers().items() if desk.has(s)}}
 
 

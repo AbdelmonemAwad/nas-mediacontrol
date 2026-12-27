@@ -22,6 +22,8 @@ import urllib.request
 from library_check.sources import read
 
 LARGEST = 400_000_000   # the list of 20,000 films is 80 of these
+USUAL = 60               # what a question is given when nobody says how long
+LARGE = 40               # what is given so many seconds or more is no small question, and may be answered slowly
 TRIAL = 45               # a test of an address waits so long: a busy program answers a small question late, and is there all the same
 
 
@@ -58,16 +60,16 @@ class Wire:
 
     def __init__(self, label, url, headers=None, start=""):
         self.label, self.name, self.url, self.headers, self.start = label, label.lower(), url.rstrip("/"), headers or {}, start
-        self.heard = lambda server, code="", detail="", seconds=0.0: None   # who wants to know how it answers
+        self.heard = lambda server, code="", detail="", seconds=0.0, large=False: None   # who wants to know how it answers
 
-    def open(self, path, body=None, method=None, timeout=60, kind="application/json", data=None, headers=None, order=None):
+    def open(self, path, body=None, method=None, timeout=None, kind="application/json", data=None, headers=None, order=None):
         """The answer while it comes. `body` is sent as JSON, `data` as it is. `order` says whether this changes anything
         there, for a server that does not tell so by its methods."""
         data = json.dumps(body).encode("utf-8") if body is not None else data
         order = (method or ("GET" if data is None else "POST")) != "GET" if order is None else order
         given, began = {**self.headers, "Accept": kind, **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}, time.monotonic()
         try:
-            answer = urllib.request.build_opener(Stay).open(urllib.request.Request(self.url + self.start + path, data, given, method=method), timeout=timeout)
+            answer = urllib.request.build_opener(Stay).open(urllib.request.Request(self.url + self.start + path, data, given, method=method), timeout=timeout or USUAL)
         except urllib.error.HTTPError as error:
             with error:   # its connection is given back at once
                 silent = self.fault(error)
@@ -76,10 +78,14 @@ class Wire:
         except (OSError, ValueError, http.client.HTTPException) as error:   # a URLError says that it did not get as far as that
             silent = Silent("server_silent", self.label, order and not isinstance(error, (urllib.error.URLError, ValueError)))
         else:
-            self.heard(self.name, seconds=time.monotonic() - began)
+            self.heard(self.name, seconds=time.monotonic() - began, large=(timeout or 0) >= LARGE and not self.small(body))
             return answer
         self.heard(self.name, silent.code, silent.detail, time.monotonic() - began)
         raise silent
+
+    def small(self, body) -> bool:
+        """Whether a question is a small one although it is given much time."""
+        return False
 
     def broke(self, code, order=False) -> Silent:
         """An answer that began and did not come to its end."""
@@ -98,13 +104,13 @@ class Wire:
                 pass
         return Silent("server_said", said or str(error.code))
 
-    def ask(self, call, body=None, method=None, timeout=60, order=None, **query):
+    def ask(self, call, body=None, method=None, timeout=None, order=None, **query):
         """What the server answers, read as JSON."""
         call += "?" + urllib.parse.urlencode(query) if query else ""
         order = (method or ("GET" if body is None else "POST")) != "GET" if order is None else order
         try:
             with self.open(call, body, method, timeout, order=order) as answer:
-                data = whole(answer, timeout)
+                data = whole(answer, timeout or USUAL)
             return read(data) if data.strip() else {}
         except TimeoutError:
             raise self.broke("server_slow", order) from None

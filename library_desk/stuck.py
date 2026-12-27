@@ -30,7 +30,7 @@ LISTENS = 80         # and for one of Lidarr, which listens to each song: an alb
 HOMES = 120          # and for so long it is known where each title lives, while downloads are being deleted
 ROOTS = 3600         # the folders of a library seldom change, and a server looks through them whenever it is asked for them
 MOST, SHOWN = 5000, 40   # files of a download that are looked at, and that are told
-BLIND = {"files": None, "unpacked": [], "crates": [], "worth": False, "why": "not_packed", "rights": {"read": False, "write": False, "room": None}, "media": None, "spoken": [], "size": 0}   # when nothing was heard of the disk
+BLIND = {"files": None, "unpacked": [], "crates": [], "worth": False, "why": "not_packed", "rights": {"read": False, "write": False, "room": None}, "media": None, "spoken": [], "size": 0, "frees": None, "since": None}   # when nothing was heard of the disk
 MANY = 200           # downloads that are deleted at once
 ROOM = 2**30         # stays free when something is unpacked
 WHOLE, HALF, GONE = .85, .6, 6   # a film shorter than this part of its length is not whole, nor an episode that is shorter than this one and lacks so many minutes
@@ -260,6 +260,21 @@ def _walk(folder, leave="") -> list:
     return out
 
 
+def _frees(place) -> int | None:
+    """How much room there would be without a download. What has another name as well, in the library most of all, stays
+    where it is and frees nothing. Of one with very many files it is not known."""
+    out = 0
+    for n, path in enumerate((os.path.join(base, name) for base, _, names in os.walk(place) for name in names) if os.path.isdir(place) else (place,)):
+        if n >= MOST:
+            return None
+        try:
+            about = os.lstat(path)
+        except OSError:
+            continue
+        out += about.st_size if stat.S_ISREG(about.st_mode) and about.st_nlink < 2 else 0
+    return out
+
+
 def _ours(desk, item) -> str:
     """The folder in a download that holds what the desk unpacked of it."""
     return os.path.join(desk.here(item["path"]), crates.UNPACKED) if item["path"] else ""
@@ -338,11 +353,13 @@ def _disk(desk, item, title) -> dict:
     if not rights["read"]:
         return out
     place, ours = desk.here(item["path"]), _ours(desk, item)
+    out["frees"] = _frees(place)
     if not os.path.isdir(place):
         out["files"], base = [(os.path.basename(place), os.path.getsize(place))], os.path.dirname(place)
     else:
         out["files"], base = _walk(place, os.path.basename(ours)), place
         out["unpacked"] = [f for f in _walk(ours) if _kind(f[0], title) == _wanted(item)] if os.path.isdir(ours) and not os.path.islink(ours) else []
+        out["since"] = round(os.stat(ours).st_mtime) if out["unpacked"] else None
     films = [f for f in out["files"] if _kind(f[0], title) == "film"]
     name, size = max(films or out["unpacked"], key=lambda f: f[1], default=("", 0))
     if name and item["server"] != "lidarr":
@@ -398,12 +415,12 @@ def _row(name, r, pieces, number, files) -> dict:
     numbers = list(dict.fromkeys(p[number] for p in pieces if p.get(number)))
     if numbers:   # a file with two episodes can take the place of two files
         known = [files[n] for n in numbers if n in files]
-        has = {**max(known, key=lambda f: RANK.get(f["sharp"], 1), default={"file": numbers[0], "sharp": ""}), "files": numbers, "size": sum(f["size"] for f in known), "lacks": len([p for p in pieces if not p.get(number)])}
+        has = {**max(known, key=lambda f: RANK.get(f["sharp"], 1), default={"file": numbers[0], "sharp": "", "quality": "", "minutes": None, "spoken": [], "sound": None}), "files": numbers, "size": sum(f["size"] for f in known), "lacks": len([p for p in pieces if not p.get(number)])}
     ids, path = [p["id"] for p in pieces] or ([film["id"]] if film.get("id") else []), str(r["path"])
     kind, what = quality.get("name") or "", film.get("title") or " / ".join(p["title"] for p in pieces if p.get("title"))
     title = f"{(r.get('series') or r.get('album') or film).get('title') or ''} {what}"
     sharp = kind if name == "lidarr" else insights.sharp({"resolution": quality.get("resolution"), "quality": kind})
-    lower = name == "sonarr" and bool(has and has["sharp"]) and RANK.get(sharp, 1) < RANK.get(has["sharp"], 1)
+    lower = name == "sonarr" and bool(has) and (not has["sharp"] or RANK.get(sharp, 1) < RANK.get(has["sharp"], 1))   # of a copy nothing is known of, nobody can say that it is worse
     return {"path": path, "name": r.get("relativePath") or re.split(r"[/\\]", path)[-1], "size": r.get("size") or 0, "number": _number(name, pieces), "what": what, "ids": ids,
             "quality": kind, "sharp": sharp, "languages": [x["name"] for x in r.get("languages") or [] if x.get("name")], "why": why, "has": has,
             "fits": bool(ids) and not lower and not arr.extra(path, title) and not {"worse", "done", "sample", "packed"}.intersection(arr.cause([w]) for w in why)}
@@ -480,7 +497,7 @@ def examine(desk, server, n, now, series=None) -> dict:
             "source": {**insights.source(item, {item["download"].upper(): row} if row else {}), "page": (torrent or {}).get("comment_page") or ""},
             "torrent": _torrent(torrent or row, torrent) if row else None, "said": item["said"], "path": item["path"],
             "files": {"rows": [{"name": _sent(name), "size": size, "kind": _kind(name, about["title"])} for name, size in sorted(files, key=lambda f: -f[1])[:SHOWN]], "count": len(files), "from": whence},
-            "crates": [{k: v for k, v in c.items() if k != "first"} for c in disk["crates"]], "unpacked": bool(disk["unpacked"]), "bin": found.get("bin", False), "rights": disk["rights"], "media": disk["media"], "has": has, "new": new, "rows": rows or [],
+            "crates": [{k: v for k, v in c.items() if k != "first"} for c in disk["crates"]], "unpacked": bool(disk["unpacked"]), "unpacked_at": disk["since"], "unpacked_size": sum(size for _, size in disk["unpacked"]), "frees": disk["frees"], "at": now, "bin": found.get("bin", False), "rights": disk["rights"], "media": disk["media"], "has": has, "new": new, "rows": rows or [],
             "advice": _advice(item, known, disk, film, has, new, rows), "silent": silent + ([{"code": keeper.silent, "detail": "Transmission"}] if keeper and keeper.silent and not row else []),
             "can": {name: busy and "busy" or why for name, why in {
                 "take": "own_file" if own else _takes(item, known, disk, rows), "who": "only_there" if server == "lidarr" else "", "unpack": "not_whole" if known["waits"] and disk["crates"] else disk["why"],
@@ -595,8 +612,10 @@ def _advice(item, known, disk, film, has, new, rows) -> str:
         return "unknown"
     if any(r["fits"] and not r["has"] or r["ids"] and r["has"] and r["has"]["lacks"] for r in rows):
         return "take"
-    if item["server"] == "sonarr" and any(r["ids"] and r["has"] and RANK.get(r["sharp"], 1) > RANK.get(r["has"]["sharp"], 1) and _heard(new, r, known["language"]) for r in rows):
+    if item["server"] == "sonarr" and any(r["ids"] and r["has"] and r["has"]["sharp"] and RANK.get(r["sharp"], 1) > RANK.get(r["has"]["sharp"], 1) and _heard(new, r, known["language"]) for r in rows):
         return "sharper"
+    if item["server"] == "sonarr" and any(r["ids"] and r["has"] and not r["has"]["sharp"] for r in rows):
+        return "unknown"
     if item["server"] == "lidarr" and any(r["fits"] and r["has"] and LOSSLESS.search(r["quality"]) and not LOSSLESS.search(r["has"].get("quality") or "FLAC") for r in rows):
         return "lossless"
     return "worse" if any(r["has"] for r in rows) else "take"

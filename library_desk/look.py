@@ -100,6 +100,7 @@ def look(env, say=print) -> dict:
             env["PLEX_KEY"] = f.read().strip()   # now, for the same reason
     out = {"format": FORMAT, "films": [], "sagas": [], "series": [], "disks": [], "plex": {}}
     if env.get("RADARR_URL"):
+        say("at films")
         out["films"] = [film(m) for m in get(env, "RADARR", "movie")]
         say(f"films: {len(out['films'])}")
         out["sagas"] = [saga(c) for c in get(env, "RADARR", "collection")]
@@ -110,11 +111,15 @@ def look(env, say=print) -> dict:
         shows = [s for s in every if (s.get("statistics") or {}).get("episodeFileCount")]
         out["awaited"] = [{"id": s["id"], "title": s["title"], "year": s.get("year") or 0} for s in every if not (s.get("statistics") or {}).get("episodeFileCount")]
         with ThreadPoolExecutor(3) as pool:
-            out["series"] = list(pool.map(lambda s: show(s, get(env, "SONARR", f"episodefile?seriesId={s['id']}")), shows))
+            for one in pool.map(lambda s: show(s, get(env, "SONARR", f"episodefile?seriesId={s['id']}")), shows):
+                out["series"].append(one)
+                if len(out["series"]) % 10 == 1:
+                    say(f"at series {len(out['series'])} {len(shows)}")
         out["disks"] = _disks([*out["disks"], *get(env, "SONARR", "diskspace")])
         say(f"series: {len(shows)}")
     if env.get("PLEX_URL"):
         try:
+            say("at plex")
             out["plex"] = plex(env)
             say(f"films in Plex: {len(out['plex']['films'])}")
         except (OSError, ValueError, KeyError) as error:   # the library is there without it

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -33,7 +34,22 @@ TOO_LONG = 1800      # for one reading of the library
 PATIENCE = 3 * 3600  # a film of eighty gigabytes that has to be copied takes its time
 LEAVING = 600        # a download that was taken in is still in the queue of the server for a while
 DECIDED = {"fine": {}, "parts": {}, "hidden": {}}
+STEPS = 4            # the plan of a day has so many, and whoever wants more gets as many again
+PLAN = {"day": "", "many": STEPS, "steps": []}
 WRONG_ONE = ("wrong movie", "unknown movie", "movie mismatch", "wrong series", "unknown series", "blocklist", "sample", "wrong season", "wrong episode")
+
+
+def _fits(plan) -> bool:
+    """Whether each step has what the plan is made anew from."""
+    try:
+        return all(isinstance(s["name"] + s["kind"] + s["done"] + s["about"]["title"], str) and all(isinstance(n, int) for n in ([s["part"]["tmdb"]] if s["kind"] == "part" else [s["of"], s["file"], len(s["server"])])) for s in plan["steps"])
+    except (KeyError, TypeError):
+        return False
+
+
+def _mark(step) -> tuple:
+    """What of a step has to be the same for the file to stay as it is."""
+    return step["name"], step["done"], step.get("kind"), step.get("file"), (step.get("come") or {}).get("n")
 
 
 class Shelf:
@@ -41,15 +57,18 @@ class Shelf:
         self.desk, self.refused = desk, refused
         self.lock, self.asking, self.began = threading.RLock(), None, 0
         self.library, self.stamp = insights.Library({}), None
-        self.process, self.tried, self.said = None, 0, ""
+        self.process, self.tried, self.said, self.far = None, 0, "", {}   # how far the reading is
         self.patched = {}   # films that changed here while the library was being read
         self.checked, self.closed = 0, False   # when a check brought new findings: they may be about files that came since the reading
         self.films = defaultdict(threading.Lock)   # of one film, one download after the other is taken in
         self.rows, self.asked, self.silent, self.seen, self.rest, self.era = [], 0, {}, 0, {}, 0
+        self.heard = {}   # {server that has told its queue since the desk began: the address it did so at}
+        self.told_at = 0    # when the queue was asked for that is known
         self.found, self.work, self.numbers, self.made, self.roots = {}, {}, itertools.count(1), {}, {}
         self.homes = {}   # {server: (when, where each of its titles lives)}
         self.unpacked = {}   # {(server, download): the download} of which the desk has a copy lying beside its archives
         self.decided = store.kept(desk._path("decided.json"), DECIDED, desk.notes)
+        self.plan = store.kept(desk._path("plan.json"), PLAN, desk.notes, _fits)
         self.turn = 0
         self.trouble = lambda words: None   # the log of the package, once the pages are served
 
@@ -85,16 +104,23 @@ class Shelf:
             taken = self.books().taken
             if self.process or self.closed or not uses or now - taken < old and taken >= self.checked or now - self.tried < 60 and old:
                 return
-            self.tried, self.said, self.patched, era = now, "", {}, self.era
+            self.tried, self.said, self.far, self.patched, era = now, "", {}, {}, self.era
             self.process = subprocess.Popen([sys.executable, "-m", "library_desk.look", self.path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=env["PYTHONPATH"], env=env)
         threading.Thread(target=self._wait, args=(self.process, era), daemon=True).start()
 
     def _wait(self, process, era):
-        try:
-            said = process.communicate(timeout=TOO_LONG)[0].decode("utf-8", "replace").strip().splitlines()
-        except subprocess.TimeoutExpired:
-            process.kill()
-            said = process.communicate()[0].decode("utf-8", "replace").strip().splitlines()
+        said, late = [], threading.Timer(TOO_LONG, process.kill)
+        late.daemon = True
+        late.start()
+        for line in process.stdout:
+            line = line.decode("utf-8", "replace").strip()
+            if found := re.fullmatch(r"at ([a-z]+)(?: (\d+) (\d+))?", line):
+                self.far = {"at": found[1], **({"done": int(found[2]), "all": int(found[3])} if found[2] else {})}
+            elif line:
+                said = [*said[-40:], line]
+        process.stdout.close()
+        process.wait()
+        late.cancel()
         with self.lock:
             self.process, self.said = None, said[-1][:200] if process.returncode and said else ""
             if process.returncode and not self.closed:
@@ -122,8 +148,11 @@ class Shelf:
         return server
 
     def anew(self):
-        """A server has another address or key: whatever is known of it is asked again at once."""
+        """A server has another address or key: whatever is known of it is asked again at once. What one at another address
+        said is not known of this one."""
         with self.lock:
+            self.heard = {s: url for s, url in self.heard.items() if url == self.desk.settings["servers"].get(s, {}).get("url")}
+            self.rows, self.seen = [r for r in self.rows if r["server"] in self.heard], self.seen + 1
             self.asked = self.tried = 0
             self.rest, self.roots, self.homes, self.era = {}, {}, {}, self.era + 1
 
@@ -141,11 +170,14 @@ class Shelf:
         return self.rows
 
     def _ask(self, now, era):
-        """Of a server that does not answer, what it said last stays."""
+        """Of a server that does not answer, what it said last stays. When one was entered or changed meanwhile, all are asked
+        again and nothing of this is kept."""
         try:
             rows, silent = self._answers(era)
             with self.lock:
-                self.rows, self.silent, self.seen = rows, silent, self.seen + 1
+                if era != self.era:
+                    return
+                self.rows, self.silent, self.seen, self.told_at = rows, silent, self.seen + 1, now
                 if self.asked == now:   # otherwise somebody wants to know it anew already
                     self.asked = self.desk.clock()
             stuck.sweep(self.desk, rows, silent)
@@ -162,7 +194,14 @@ class Shelf:
                 rows, silent[name] = rows + last, self.silent.get(name, "server_silent")
                 continue
             try:
-                rows += self.server(name).queue()
+                server = self.server(name)
+                fresh = server.queue()
+                if name == "radarr":
+                    self._landed({r["of"] for r in fresh})
+                rows += fresh
+                with self.lock:
+                    if era == self.era:
+                        self.heard[name] = server.url
             except Exception as error:
                 if not isinstance(error, (arr.Silent, self.refused)):
                     self.trouble(f"queue: {store.fault(error)}")
@@ -171,8 +210,21 @@ class Shelf:
                     self.rest[name] = self.desk.clock() + QUIET
             with self.lock:   # one that is slow does not keep back what those before it said
                 later = list(arr.NAMES)[list(arr.NAMES).index(name) + 1:]
-                self.rows, self.seen = rows + [r for r in self.rows if r["server"] in later], self.seen + 1
+                if era == self.era:
+                    self.rows, self.seen = rows + [r for r in self.rows if r["server"] in later], self.seen + 1
         return rows, silent
+
+    def _landed(self, awaited):
+        """What was on its way for a step of the plan and is in the queue no more was taken in by Radarr itself, or given up.
+        The film can tell, and the next reading of the library may be half an hour away."""
+        for step in [s for s in self.plan["steps"] if s["done"] == "coming" and s["of"] not in awaited]:
+            try:
+                about = self.server("radarr").ask(f"movie/{step['of']}", timeout=QUIET / 2)
+            except arr.Silent:   # the film is gone as well, or the next reading tells
+                continue
+            known = (self.books().all.get(step["of"]) or {}).get("file") or {}
+            if (about.get("movieFile") or {}).get("id") not in (step["file"], known.get("id")):
+                self._patch(about)
 
     # ---- the torrents
 
@@ -222,6 +274,45 @@ class Shelf:
     def _keep(self):
         store.write_json(self.desk._path("decided.json"), self.decided)
         self.turn += 1
+
+    # ---- the plan of the day
+
+    def steps(self, day, choices, how, sure=True) -> list:
+        """What was planned for this day stays in the plan until it is over, done or not. `choices` are the lists of what
+        could be done now, and `how` tells of a step that is in none of them any more by what it was settled, or None when
+        that cannot be known just now. One that nobody settled is no step any more, and another one takes its place. While it is
+        not `sure` what has arrived, the plan is shown and not kept."""
+        there, out = {}, []
+        for one in (one for rows in choices for one in rows):
+            there.setdefault(one["name"], one)
+        settled = {step["name"]: how(step) for step in self.plan["steps"] if self.plan["day"] == day and (step["name"] not in there or step["done"] == "coming")}   # without the lock: it asks the desk
+        with self.lock:
+            many, kept = (self.plan["many"], self.plan["steps"]) if self.plan["day"] == day else (STEPS, [])
+            for step in kept:
+                now, done = there.get(step["name"]), settled.get(step["name"])
+                if now and step["done"] == "coming" and done is None:   # nobody knows yet whether it still is
+                    now = None
+                if now or done != "":
+                    out.append({**now, "done": ""} if now else {**step, "done": step["done"] if done is None else done})
+            out += [{**one, "done": ""} for one in insights.pick(choices, many - len(out), {s["name"] for s in out}, {s["about"]["title"] for s in out})]
+            before = self.plan["day"], [_mark(s) for s in self.plan["steps"]]
+            if sure:
+                self.plan.update(day=day, many=many, steps=out)
+            if sure and (day, [_mark(s) for s in out]) != before:
+                self._keep_plan()
+            return out
+
+    def more_today(self, day):
+        with self.lock:
+            if self.plan["day"] == day and self.plan["many"] < 40:
+                self.plan["many"] += STEPS
+                self._keep_plan()
+
+    def _keep_plan(self):
+        try:
+            store.write_json(self.desk._path("plan.json"), self.plan)
+        except OSError as error:   # a full disk: the plan is there until the desk is started again
+            self.trouble(f"plan: {store.fault(error)}")
 
     # ---- work in the servers
 

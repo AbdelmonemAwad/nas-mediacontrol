@@ -11,6 +11,7 @@ for the name it was sent to; all but a few need a session, which the page keeps 
 cookie would also go to every other program at the same address."""
 from __future__ import annotations
 
+import html
 import http.client
 import http.server
 import json
@@ -34,7 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS = os.path.join(HERE, "i18n")
 FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "down", "torrents", "apps", "tools", "log", "app")},
          **{f"/font-{n}.woff2": (f"font-{n}.woff2", "font/woff2") for n in ("400", "500", "600", "700")},
-         "/icon.svg": ("icon.svg", "image/svg+xml"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
+         "/icon.svg": ("icon.svg", "image/svg+xml"), "/icon-small.svg": ("icon-small.svg", "image/svg+xml"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
          "/icon-512.png": ("icon-512.png", "image/png")}
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
           "frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
@@ -58,6 +59,13 @@ class Answer(Exception):
 class _Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
+
+
+def late() -> bytes:
+    """A sentence in every language for a page of which a part did not arrive: it is written by none of its scripts, and
+    shows itself only after some seconds."""
+    tables = {language: Words(language, WORDS).table for language in sorted(available(WORDS), key="en".__ne__)}
+    return "".join(f'<p class="late" lang="{language}" dir="{t["dir"]}">{html.escape(t["late"])} <a href="">{html.escape(t["late_go"])}</a></p>' for language, t in tables.items()).encode()
 
 
 def test_server(server, url, key, user="") -> dict:
@@ -259,7 +267,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path in FILES:
                 name, kind = FILES[path]
                 with open(os.path.join(HERE, "static", name), "rb") as f:
-                    return self._send(200, f.read(), kind)
+                    data = f.read()
+                return self._send(200, data.replace(b"<!-- late -->", late()) if path == "/" else data, kind)
             if found := re.fullmatch(r"/art/([A-Za-z0-9_-]+)/([rsl])([0-9]{1,9})/([a-z]+)", path):
                 return self._picture(*found.groups())
             if path == "/app.webmanifest":
@@ -486,6 +495,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.desk.shelf.refresh(now)
         return rooms.today(self.desk, self._language(given), now)
 
+    def post_plan_more(self, given, now):
+        """Whoever is done with the plan of the day may have a few more."""
+        self.desk.shelf.more_today(rooms.day_of(self.desk, now))
+        return {}
+
     def get_repair(self, given, now):
         return rooms.repair(self.desk, self._language(given), now, given.get("levels", "high").split(","), given.get("aside") == "1", given.get("poor") == "1")
 
@@ -629,7 +643,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _torrent_settings(self, session, now):
         with self.desk.lock:
-            own = {"guard": self.desk.settings["guard"], "veil": self.desk.settings["veil"]}
+            own = {k: self.desk.settings[k] for k in ("guard", "veil", "share_hours")}
         return {**session, **own, "set": True, "guarded": self.desk.torrents.guarded_sites(now)}
 
     def post_torrent_settings(self, given, now):
@@ -784,8 +798,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def post_settings(self, given, now):
         desk, guard = self.desk, given.get("guard") if isinstance(given.get("guard"), dict) else {}
         guard = {k: guard[k] for k in ("more", "free") if k in guard}   # one that is not named stays as it is
-        if not all(isinstance(sites, list) for sites in guard.values()):
+        hours = given.get("share_hours", {})
+        if not all(isinstance(sites, list) for sites in guard.values()) or not isinstance(hours, dict):
             raise Answer(400, "not_json")
+        if not all(type(n) is int and 0 <= n <= 10_000 for n in hours.values()):
+            raise Answer(400, "out_of_range", "0–10000")
         with desk.lock:
             chosen = {}
             for key in ("language", "collection_language"):
@@ -793,6 +810,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     chosen[key] = given[key]
             if type(given.get("limit")) is int and 50 <= given["limit"] <= 99:
                 chosen["limit"] = given["limit"]
+            if "share_hours" in given:
+                chosen["share_hours"] = {site: n for site, n in ((torrents.site_of(s), n) for s, n in list(hours.items())[:100]) if site and n}
             if isinstance(given.get("veil"), list):
                 chosen["veil"] = [str(v).strip()[:300] for v in given["veil"] if str(v).strip()][:50]
             if isinstance(given.get("folders"), list):
@@ -811,9 +830,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if isinstance(part := given.get("message"), dict):
                     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(part.get("time", ""))):
                         raise ValueError
+                    if part.get("on") and not part.get("url"):
+                        raise ValueError
                     chosen["message"] = {"on": bool(part.get("on")), "url": judge.web_address(part["url"]) if part.get("url") else "", "time": part["time"]}
             except ValueError:
                 raise Answer(400, "address") from None
+            known = {site for sites in desk.settings["guard"].values() for site in sites}.union(*(r["sites"] for r in desk.torrents.rows.values()))
+            for line in (str(s).strip() for sites in guard.values() for s in sites):   # a name without a dot is one of the own network, or half a name: then only an address or a torrent can tell
+                if line and (re.search(r"[\s,;]", line) or not re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)+|[0-9a-f:.]*:[0-9a-f:.]*", site := torrents.site_of(line)) and not (re.fullmatch(r"[a-z0-9_-]+", site) and (site in known or "://" in line))):
+                    raise Answer(400, "tracker_odd", line[:100])
             if guard:
                 chosen["guard"] = {**desk.settings["guard"], **{k: [torrents.site_of(str(s).strip()) for s in sites if str(s).strip()][:100] for k, sites in guard.items()}}
             for server in SERVERS:   # once nothing of the rest was refused
@@ -860,7 +885,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # ---- the two books
 
     def get_log(self, given, now):
-        number = {k: int(given[k]) if re.fullmatch(r"[0-9]{1,9}", given.get(k, "")) else 0 for k in ("start", "one")}
+        number = {k: int(given[k]) if re.fullmatch(r"[0-9]{1,10}", given.get(k, "")) else 0 for k in ("start", "one", "since")}
         return views.log(self.desk, self._language(given), "faults" if given.get("book") == "faults" else "deeds", state=given.get("state", ""), program=given.get("program", ""), words=given.get("words", "")[:200],
                          most=records.KEPT if given.get("all") == "1" else records.MANY, **number)
 
@@ -939,11 +964,20 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 def beat(desk, stop, say):
-    """The clock of the desk, once a second, and in a thread of its own the look at the pages of links."""
+    """The clock of the desk, once a second, and in threads of their own the look at the pages of links and at the servers."""
     def links():
         while not stop.wait(5 if not desk.up else 300):
             desk.look_at_links()
-    threading.Thread(target=links, daemon=True).start()
+
+    def rounds():
+        while not stop.wait(30):
+            for ask in (desk.torrents.sample, desk.apps.rounds):
+                try:
+                    ask()
+                except Exception as error:   # half a minute later may be better
+                    say(store.fault(error))
+    for work in (links, rounds):
+        threading.Thread(target=work, daemon=True).start()
     while not stop.wait(1):
         try:
             desk.tick(time.time())

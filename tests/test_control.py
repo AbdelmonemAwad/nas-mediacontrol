@@ -169,6 +169,17 @@ class Torrents(Control):
         self.assertEqual(self.post("torrents", {"what": "remove", "ids": [2], "value": {"files": True}, "confirm": "false"}, 409)["error"], "confirm")
         self.assertEqual(self.client.changes(), [])
 
+    def test_the_hours_of_sharing_that_a_tracker_asks_for(self):
+        self.post("settings", {"share_hours": {"https://tracker.example.org/announce": 72, "example.com": 0, "": 5}})
+        self.assertEqual((self.get("settings")["share_hours"], self.get("torrent-settings")["share_hours"]), ({"example.org": 72}, {"example.org": 72}))
+        self.assertEqual({r["asks"] for r in self.get("torrents?site=example.org")["rows"]}, {72})
+        self.post("settings", {"guard": {"free": []}})
+        self.assertEqual(self.desk.settings["share_hours"], {"example.org": 72})
+        for wrong in ([], {"example.org": -1}, {"example.org": "72"}, {"example.org": True}, {"example.org": 10_001}):
+            self.post("settings", {"share_hours": wrong}, 400)
+        self.post("settings", {"share_hours": {}})
+        self.assertEqual({r["asks"] for r in self.get("torrents")["rows"]}, {0})
+
     def test_half_of_the_guard_leaves_the_other_half(self):
         self.post("settings", {"guard": {"more": ["example.com"], "free": ["example.org"]}})
         self.post("settings", {"guard": {"free": []}})

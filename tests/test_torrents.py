@@ -72,6 +72,64 @@ class Place(unittest.TestCase):
         return {k["id"]: k["why"] for k in answer["kept"]}
 
 
+class Line(Place):
+    network = False
+
+    def test_the_speeds_of_the_last_ten_minutes(self):
+        self.house.torrents[2].update(rateDownload=5 * 10**6)
+        for _ in range(30):
+            self.keeper.sample()
+            self.now += 30
+        line = self.keeper.drawn()
+        self.assertEqual((len(line), line[0][0], line[-1][0]), (20, 600, 30))
+        self.assertEqual(self.keeper.speeds(), {"down": line[-1][1], "up": line[-1][2]})
+        self.now += 61
+        self.assertIsNone(self.keeper.speeds())
+        self.assertEqual(self.keeper.pulse([2])["line"][-1][0], 0)
+        for _ in range(5):   # the page asks more often than the line needs
+            self.now += 2
+            self.keeper.pulse([2])
+        self.assertEqual([at for at, _, _ in self.keeper.drawn()][-2:], [10, 2])
+
+    def test_one_that_is_away_is_told_and_left_alone_for_a_while(self):
+        self.keeper.sample()
+        with mock.patch.object(Transmission, "ask", side_effect=Silent("server_silent", "Transmission")) as asked:
+            for seconds in (30, 30, 1, 30):
+                self.now += seconds
+                self.keeper.sample()
+            self.assertEqual(asked.call_count, 2)
+            self.assertEqual((self.keeper.rest, self.keeper.silent), (0, ""))   # a page that is opened asks for itself
+            asked.side_effect = Silent("key_refused", "Transmission")
+            self.now += 61
+            for _ in range(20):
+                self.keeper.sample()
+                self.now += 60
+            self.assertEqual(asked.call_count, 3)
+        self.keeper.anew()
+        self.keeper.sample()
+        self.assertEqual(len(self.keeper.drawn()), 1)
+
+    def test_nobody_disturbs_a_large_question(self):
+        self.keeper._server().at = [{}]
+        self.keeper.sample()
+        self.assertEqual((self.house.asked, self.keeper.drawn()), ([], []))
+
+    def test_the_hours_that_a_tracker_asks_for(self):
+        site = site_of(PRIVATE)
+        self.desk.settings["share_hours"] = {site: 72}
+        rows = {r["id"]: r for r in self.keeper.page(self.now)["rows"]}
+        self.assertEqual({r["asks"] for r in rows.values() if r["site"] == site}, {72})
+        self.assertEqual({r["asks"] for r in rows.values() if r["site"] != site}, {0})
+        self.assertEqual({r["shared"] for r in rows.values()}, {7200})
+        self.assertEqual(self.keeper.one(next(n for n, r in rows.items() if r["site"] == site))["asks"], 72)
+
+    def test_what_is_still_to_come(self):
+        rows = self.rows().values()
+        wished = sum(r["left"] for r in rows if r["state"] != "stopped")
+        self.assertGreater(wished, 0)
+        self.assertEqual(self.keeper.page(self.now)["to_come"], wished)
+
+
 class Small(unittest.TestCase):
     def test_the_site_of_a_tracker(self):
         for host, site in (("tracker.example.org", "example.org"), ("announce.site.co.uk", "site.co.uk"), ("Tracker.EXAMPLE.org.", "example.org"), ("tracker.example.org:2710", "example.org"), ("192.0.2.7:80", "192.0.2.7"), ("[2001:db8::1]:80", "2001:db8::1"),
@@ -290,7 +348,7 @@ class Reading(Place):
     def test_what_moves(self):
         now = self.keeper.pulse([3, 1])
         self.assertEqual((sorted(r["id"] for r in now["rows"]), now["down"], now["up"], now["free"], now["slow"]), ([1, 3], 5_000_000, 0, 900 * GB, False))
-        self.assertLess(len(now["rows"][0]), 18)
+        self.assertLess(len(now["rows"][0]), 19)
         self.assertEqual(self.keeper.pulse([])["rows"], [])
         self.assertTrue(all(a.get("ids") for m, a in self.house.calls("torrent-get")))   # without ids it would tell of all
         self.keeper.pulse([1])

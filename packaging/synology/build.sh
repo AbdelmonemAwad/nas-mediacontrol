@@ -54,7 +54,7 @@ mapfile -t leave_out < <(printf -- '--exclude=python/%s\n' "${leave_out[@]}")
 set +f
 
 fetch() {   # <address> <file> <sha256>
-    if [ ! -s "$2" ]; then curl -fsSL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; fi
+    if [ ! -s "$2" ]; then curl -fsSL --retry 8 --retry-max-time 420 -o "$2.part" "$1" && mv "$2.part" "$2"; fi
     echo "$3  $2" | sha256sum -c --quiet -
 }
 

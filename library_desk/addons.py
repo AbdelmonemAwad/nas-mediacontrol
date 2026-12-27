@@ -360,9 +360,9 @@ def repository(address, get=github) -> dict:
     With an addon.json the description is ready, and "table" is the file as it was read. Without one, what its Dockerfile and compose file say is a guess for a
     person to correct."""
     found = re.fullmatch(r"(?:https?://)?(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:/.*)?", str(address).strip()[:500])
-    _need(found, "", "notgithub")
+    _need(found, "", "not_github")
     owner, repo = found.groups()
-    _need(repo not in (".", ".."), "", "notgithub")
+    _need(repo not in (".", ".."), "", "not_github")
     raw = f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/"
     name = re.sub(r"[^a-z0-9]+", "-", repo.lower()).strip("-")[:40] or "tool"
     name = name if name[0].isalpha() else f"tool-{name}"[:40]

@@ -14,7 +14,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 
-from library_desk import addons, notify, store, views
+from library_desk import addons, notify, rooms, store, views
 from library_desk.desk import Desk, Refused
 
 TOOL = {"name": "Sweeper", "about": "Sweeps.", "changes": "It moves dust.", "run": {"in": "container", "image": "example/sweeper"},
@@ -29,6 +29,11 @@ START = datetime(2026, 1, 5, 12, 0, tzinfo=timezone.utc).timestamp()   # a Monda
 def result(films, *rows):
     return json.dumps({"result": 1, "rows": [{"group": "films", "id": str(i), "level": level, "title": f"Film {i}", "notes": [{"code": "short", "name": "Short", "text": "x"}]} for i, level in rows],
                        "facts": [{"code": "films", "label": "Films", "value": films}]}).encode()
+
+
+def seconds_until(now, hour):
+    """The seconds until this hour comes round again."""
+    return (hour * 3600 - now % 86400) % 86400
 
 
 class Case(unittest.TestCase):
@@ -372,6 +377,25 @@ class Schedules(Case):
             self.assertEqual((self.last()["state"], self.desk.troubles()), (end, ["sweeper"]))
         self.through(code="interrupted")
         self.assertEqual(self.desk.troubles(), [], "who started it by hand has seen it")
+
+    def test_how_the_last_night_went(self):
+        self.assertEqual(rooms.night(self.desk, "en", self.now), [])
+        self.plan("13:00")
+        self.assertEqual([(j["time"], j["usual"], j["last"]) for j in rooms.night(self.desk, "en", self.now)], [("13:00", None, None)])
+        for seconds, code in ((60, "0"), (100, "0"), (80, "0"), (10, "3")):
+            self.now += seconds_until(self.now, 13) - 10
+            self.hello()
+            self.later(15, 5)
+            run = self.hello()["id"]
+            self.desk.output("sweeper", run, 0, b"all done\n" if code == "0" else b"no\n", self.now)
+            self.assertEqual(rooms.night(self.desk, "en", self.now)[0]["last"]["state"], "running")
+            self.now += seconds
+            self.desk.done("sweeper", run, code, self.now)
+        night = rooms.night(self.desk, "en", self.now)[0]
+        self.assertEqual((night["usual"], night["last"]["state"], night["last"]["good"], night["last"]["start"], night["last"]["code"], night["last"]["detail"]), (80, "failed", False, "13:00", "run_exit", "3"))
+        self.assertIn(night["last"]["seconds"], range(10, 16))
+        self.assertEqual(self.desk.records.books["deeds"][night["last"]["deed"]]["run"], self.last()["id"])
+        self.assertIsNone(rooms.night(self.desk, "en", self.now + 86401)[0]["last"])
 
     def test_what_deletes_cannot_be_planned(self):
         with self.assertRaises(addons.Wrong):

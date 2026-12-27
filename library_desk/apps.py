@@ -26,6 +26,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from . import judge, store, wire
 from .records import undone
+from .rhythm import REFUSED, ROUND
 from .wire import Silent
 
 ORDER = ("transmission", "radarr", "sonarr", "lidarr", "prowlarr", "bazarr", "jackett", "sabnzbd", "slskd", "plex")
@@ -33,6 +34,7 @@ PORTS = {"transmission": 9091, "radarr": 7878, "sonarr": 8989, "lidarr": 8686, "
 NAMES = {**{name: name.capitalize() for name in ORDER}, "sabnzbd": "SABnzbd", "slskd": "slskd"}
 MOMENT = 4       # the cards wait so long, all of them together
 PATIENT = 8      # and a board for its parts; what takes longer is there at its next look
+SMALL = 39       # so long a busy program may take to say that it is there; from wire.LARGE on it would not count as slow
 KEPT = 60        # after so long a card is asked for anew
 AGAIN = 15       # and after so long a server that did not answer
 WAIT = 20        # so long a button waits for what may take minutes
@@ -164,23 +166,32 @@ class App(wire.Wire):
         silent.status, silent.told = 200, itself
         return silent
 
-    def read(self, call, body=None, method=None, timeout=60, order=None, **query) -> bytes:
+    def read(self, call, body=None, method=None, timeout=None, order=None, **query) -> bytes:
         call += "?" + urlencode(query) if query else ""
         order = (method or ("GET" if body is None else "POST")) != "GET" if order is None else order
         try:
             with self.open(call, body, method, timeout, self.KIND, order=order) as answer:
-                return wire.whole(answer, timeout)
+                return wire.whole(answer, timeout or wire.USUAL)
         except TimeoutError:
             raise self.broke("server_slow", order) from None
         except (OSError, http.client.HTTPException):
             raise self.broke("server_silent", order) from None
 
-    def ask(self, call, body=None, method=None, timeout=60, order=None, **query):
+    def ask(self, call, body=None, method=None, timeout=None, order=None, **query):
         data = self.read(call, body, method, timeout, order, **query)
         try:
             return wire.read(data) if data.strip() else {}
         except (ValueError, RecursionError):
             raise self.strange() from None
+
+    def rows_of(self, call, **query) -> list:
+        """The same, where only a list is an answer of this program."""
+        return self.whole_list(self.ask(call, **query))
+
+    def whole_list(self, data) -> list:
+        if not isinstance(data, list):
+            raise self.strange()
+        return data
 
     def keys(self, names, only="", start=0, words="") -> list:
         return [(n, *((start, words) if n == only else (0, ""))) if n in self.PAGED else (n,) for n in names]
@@ -189,7 +200,7 @@ class App(wire.Wire):
         """Asks for what is not known well enough, each part in a thread of its own, and gives the threads that are at it.
         One that is asked for already is not asked for twice, however slowly it comes."""
         with self.lock:
-            for part in [p for p, one in self.kept.items() if p not in parts and now - one["at"] > FORGOTTEN]:
+            for part in [p for p, one in self.kept.items() if p[0] in self.PAGED and p not in parts and now - one["at"] > FORGOTTEN]:
                 del self.kept[part]
             for part in parts:
                 one, good = self.kept.get(part), age or self.AGES[part[0]]
@@ -267,7 +278,7 @@ class App(wire.Wire):
         parts = self.keys(self.CARD)
         first, got = self.kept.get(parts[0]), self.known(parts)
         state = "asking" if not first else "up" if not first["fault"] else "refused" if first["fault"][0] == "key_refused" else "silent"
-        return {"set": True, "state": state, "version": self.version(got), "facts": [f for f in self.facts(got) if f][:3] if state == "up" else [], "problems": len(self.problems(got)) if state == "up" else 0}
+        return {"set": True, "state": state, "why": first["fault"][0] if first and first["fault"] else "", "version": self.version(got), "facts": [f for f in self.facts(got) if f][:3] if state == "up" else [], "problems": len(self.problems(got)) if state == "up" else 0}
 
     def board(self, now, only="", start=0, words="") -> dict:
         parts = self.keys(self.AGES, only, start, words)
@@ -365,13 +376,13 @@ class Arr(App):
         return "begun"
 
     def ask_status(self):
-        about = self.ask("system/status", timeout=15)
+        about = self.ask("system/status", timeout=SMALL)
         if str(about.get("appName", "")).lower() != self.name:
             raise self.strange(str(about.get("appName", ""))[:40])
         return {"version": about.get("version")}
 
     def ask_health(self):
-        return [{"tone": "bad" if h.get("type") == "error" else "warn", "text": sentence(h.get("message"))} for h in self.ask("health") if h.get("type") != "ok"]
+        return [{"tone": "bad" if h.get("type") == "error" else "warn", "text": sentence(h.get("message"))} for h in self.rows_of("health") if h.get("type") != "ok"]
 
     def ask_queue(self):
         return self.ask("queue/status").get("totalCount")
@@ -381,11 +392,11 @@ class Arr(App):
 
     def ask_disks(self):
         """What is free where the library lies. A container tells of several disks, and that is the largest of them."""
-        return max(self.ask("diskspace"), key=lambda d: d.get("totalSpace") or 0, default={}).get("freeSpace")
+        return max(self.rows_of("diskspace"), key=lambda d: d.get("totalSpace") or 0, default={}).get("freeSpace")
 
     def ask_tasks(self):
-        running = {c.get("name") for c in self.ask("command") if c.get("status") in ("queued", "started")}
-        rows = [self.row(t["taskName"], t["name"], facts=[fact("last", when(t.get("lastExecution")), "time"), fact("next", when(t.get("nextExecution")), "time")], state="runs" if t["taskName"] in running else "", acts=["run"]) for t in self.ask("system/task")]
+        running = {c.get("name") for c in self.rows_of("command") if c.get("status") in ("queued", "started")}
+        rows = [self.row(t["taskName"], t["name"], facts=[fact("last", when(t.get("lastExecution")), "time"), fact("next", when(t.get("nextExecution")), "time")], state="runs" if t["taskName"] in running else "", acts=["run"]) for t in self.rows_of("system/task")]
         return sorted(rows, key=lambda r: r["title"].casefold())
 
     def ask_history(self):
@@ -425,7 +436,7 @@ class Lidarr(Arr):
 
     def ask_artists(self):
         rows = []
-        for a in self.ask("artist"):
+        for a in self.rows_of("artist"):
             about = a.get("statistics") or {}
             rows.append(self.row(a["id"], a["artistName"], a.get("disambiguation"), [fact("albums", about.get("albumCount")), fact("songs", about.get("trackFileCount")), fact("size", about.get("sizeOnDisk"), "size")], on=bool(a.get("monitored")),
                                  acts=["refresh", "search_artist"], part=percent(about.get("percentOfTracks"))))
@@ -468,18 +479,18 @@ class Prowlarr(Arr):
 
     def ask_indexers(self):
         """Without `fields`, which hold the logins of the sites."""
-        rows = [{"id": int(i["id"]), "name": i["name"], "on": bool(i.get("enable")), "privacy": self.PRIVACY.get(i.get("privacy"), i.get("privacy")), "site": site((i.get("indexerUrls") or [""])[0])} for i in self.ask("indexer")]
+        rows = [{"id": int(i["id"]), "name": i["name"], "on": bool(i.get("enable")), "privacy": self.PRIVACY.get(i.get("privacy"), i.get("privacy")), "site": site((i.get("indexerUrls") or [""])[0])} for i in self.rows_of("indexer")]
         return sorted(rows, key=lambda i: i["name"].casefold())
 
     def ask_resting(self):
         """The sites it leaves alone for a while, since they did not answer: {number: until when}"""
-        return {r["indexerId"]: when(r.get("disabledTill")) for r in self.ask("indexerstatus")}
+        return {r["indexerId"]: when(r.get("disabledTill")) for r in self.rows_of("indexerstatus")}
 
     def ask_asked(self):
         return {r["indexerId"]: (total([r], "numberOfQueries", "numberOfRssQueries", "numberOfAuthQueries"), total([r], "numberOfGrabs"), total([r], *(k for k in r if k.startswith("numberOfFailed")))) for r in self.ask("indexerstats").get("indexers") or ()}
 
     def ask_apps(self):
-        return [self.row(a["id"], a["name"], a.get("implementationName") if a.get("implementationName") != a["name"] else "", state=self.SYNC.get(a.get("syncLevel"), "")) for a in self.ask("applications")]
+        return [self.row(a["id"], a["name"], a.get("implementationName") if a.get("implementationName") != a["name"] else "", state=self.SYNC.get(a.get("syncLevel"), "")) for a in self.rows_of("applications")]
 
     def facts(self, got):
         rows, resting, asked = got.get("indexers"), got.get("resting"), got.get("asked")
@@ -534,7 +545,7 @@ class Bazarr(App):
     ACTS = {"search": (False, ""), "search_series": (False, ""), "reset": (False, ""), "run": (False, "")}
 
     def ask_status(self):
-        about = self.ask("system/status", timeout=15).get("data")
+        about = self.ask("system/status", timeout=SMALL).get("data")
         if not isinstance(about, dict) or not about.get("bazarr_version"):
             raise self.strange()
         return {"version": about["bazarr_version"]}
@@ -709,7 +720,7 @@ class Slskd(App):
     ACTS = {"connect": (False, "go"), "disconnect": (True, ""), "rescan": (False, ""), "cancel": (False, "bad"), "retry": (False, "")}
 
     def ask_status(self):
-        about = self.ask("application", timeout=15)
+        about = self.ask("application", timeout=SMALL)
         server, version = about.get("server"), about.get("version")
         if not isinstance(server, dict) or not version:
             raise self.strange()
@@ -719,7 +730,7 @@ class Slskd(App):
     def _folders(self) -> list:
         """The downloads by the folder they come in, the newest first. With whom each is, is known here and told to nobody."""
         out = []
-        for person in self.ask("transfers/downloads"):
+        for person in self.rows_of("transfers/downloads"):
             for d in person.get("directories") or ():
                 files = [{**f, "is": self._is(str(f.get("state")))} for f in d.get("files") or ()]
                 if files:
@@ -744,7 +755,7 @@ class Slskd(App):
 
     def ask_shares(self):
         """By the machine they lie on, since other machines can lend it theirs."""
-        shares = [s for of in self.ask("shares").values() for s in of if not s.get("isExcluded")]
+        shares = [s for of in self.ask("shares").values() for s in self.whole_list(of) if not s.get("isExcluded")]
         return [self.row(n, s.get("alias") or s.get("localPath"), s.get("localPath") if s.get("alias") else "", [fact("folders", s.get("directories")), fact("files", s.get("files"))]) for n, s in enumerate(shares)]
 
     def facts(self, got):
@@ -811,7 +822,7 @@ class Jackett(App):
     ACTS = {"test": (False, "")}
     PRIVACY = {"semi-private": "semi_private"}
 
-    def table(self, site, timeout=60, **query) -> ET.Element:
+    def table(self, site, timeout=None, **query) -> ET.Element:
         try:
             top = tree(self.read(f"{site}/results/torznab/api", timeout=timeout, **query, apikey=self.key))
         except (ValueError, ET.ParseError):
@@ -1026,6 +1037,19 @@ class Apps:
             about = self.desk.settings["servers"].get(app.name)
             return bool(about) and self.desk.has(app.name) and (app.key, app.about["url"]) == (self.desk.key(app.name), about["url"])
 
+    def rounds(self):
+        """Whoever was not asked for a while is asked the smallest thing there is, also while nobody looks: that a server was
+        gone in the night stands in the book then, and not only that it is there again."""
+        now, records = self.desk.clock(), self.desk.records
+        for name in ORDER:
+            if name == "transmission" or records.rhythm.quiet(name) < (REFUSED if records.refuses(name) else ROUND):   # that one is asked by its own
+                continue
+            try:
+                app = self._app(name)
+            except self.refused:
+                continue   # it is not entered in the settings
+            app.begin(app.keys(app.CARD[:1]), now, ROUND)
+
     def cards(self, now) -> list:
         """One line of each. They are asked side by side and kept for a minute, and one that takes the call and says nothing
         keeps the page waiting for a moment only."""
@@ -1037,7 +1061,7 @@ class Apps:
                 pass   # it is not entered in the settings
         for thread, began in [one for app in apps.values() for one in app.begin(app.keys(app.CARD), now, KEPT)]:
             thread.join(max(0, began + MOMENT - time.monotonic()))
-        unset = {"set": False, "state": "unset", "version": "", "facts": [], "problems": 0}
+        unset = {"set": False, "state": "unset", "why": "", "version": "", "facts": [], "problems": 0}
         return self._shut([{"id": name, "name": NAMES[name], **(apps[name].card() if name in apps else unset)} for name in ORDER])
 
     def board(self, name, now, **query) -> dict:

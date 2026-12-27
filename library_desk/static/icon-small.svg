@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a7d69"/><stop offset="1" stop-color="#0c4e40"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ground)"/>
+  <path fill="#f4fcf9" fill-rule="evenodd" d="M148 64H364a20 20 0 0 1 20 20V438a8 8 0 0 1-12.8 6.400L256 356 140.8 444.400A8 8 0 0 1 128 438V84a20 20 0 0 1 20-20z
+    M160 96h32v32h-32z M160 160h32v32h-32z M160 224h32v32h-32z M320 96h32v32h-32z M320 160h32v32h-32z M320 224h32v32h-32z"/>
+</svg>
