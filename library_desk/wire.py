@@ -13,6 +13,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -21,6 +22,7 @@ import urllib.request
 from library_check.sources import read
 
 LARGEST = 400_000_000   # the list of 20,000 films is 80 of these
+TRIAL = 45               # a test of an address waits so long: a busy program answers a small question late, and is there all the same
 
 
 def whole(answer, seconds, limit=LARGEST) -> bytes:
@@ -36,11 +38,12 @@ def whole(answer, seconds, limit=LARGEST) -> bytes:
 
 
 class Silent(Exception):
-    """A server that did not do what it was asked. `code` is a word the page has a sentence for."""
+    """A server that did not do what it was asked. `code` is a word the page has a sentence for. `sent`: an order went out,
+    and only the answer to it is missing, so it may well have been carried out."""
 
-    def __init__(self, code, detail=""):
+    def __init__(self, code, detail="", sent=False):
         super().__init__(code)
-        self.code, self.detail = code, detail
+        self.code, self.detail, self.sent = code, detail, sent
 
 
 class Stay(urllib.request.HTTPRedirectHandler):
@@ -54,21 +57,34 @@ class Wire:
     """A server at one address. `label` is how it is called in a sentence, `headers` go with every question."""
 
     def __init__(self, label, url, headers=None, start=""):
-        self.label, self.url, self.headers, self.start = label, url.rstrip("/"), headers or {}, start
+        self.label, self.name, self.url, self.headers, self.start = label, label.lower(), url.rstrip("/"), headers or {}, start
+        self.heard = lambda server, code="", detail="", seconds=0.0: None   # who wants to know how it answers
 
-    def open(self, path, body=None, method=None, timeout=60, kind="application/json", data=None, headers=None):
-        """The answer while it comes. `body` is sent as JSON, `data` as it is."""
+    def open(self, path, body=None, method=None, timeout=60, kind="application/json", data=None, headers=None, order=None):
+        """The answer while it comes. `body` is sent as JSON, `data` as it is. `order` says whether this changes anything
+        there, for a server that does not tell so by its methods."""
         data = json.dumps(body).encode("utf-8") if body is not None else data
-        given = {**self.headers, "Accept": kind, **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
+        order = (method or ("GET" if data is None else "POST")) != "GET" if order is None else order
+        given, began = {**self.headers, "Accept": kind, **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}, time.monotonic()
         try:
-            return urllib.request.build_opener(Stay).open(urllib.request.Request(self.url + self.start + path, data, given, method=method), timeout=timeout)
+            answer = urllib.request.build_opener(Stay).open(urllib.request.Request(self.url + self.start + path, data, given, method=method), timeout=timeout)
         except urllib.error.HTTPError as error:
             with error:   # its connection is given back at once
-                raise self.fault(error) from None
+                silent = self.fault(error)
         except TimeoutError:
-            raise Silent("server_slow", self.label) from None
-        except (OSError, ValueError, http.client.HTTPException):
-            raise Silent("server_silent", self.label) from None
+            silent = Silent("server_slow", self.label, order)
+        except (OSError, ValueError, http.client.HTTPException) as error:   # a URLError says that it did not get as far as that
+            silent = Silent("server_silent", self.label, order and not isinstance(error, (urllib.error.URLError, ValueError)))
+        else:
+            self.heard(self.name, seconds=time.monotonic() - began)
+            return answer
+        self.heard(self.name, silent.code, silent.detail, time.monotonic() - began)
+        raise silent
+
+    def broke(self, code, order=False) -> Silent:
+        """An answer that began and did not come to its end."""
+        self.heard(self.name, code, self.label)
+        return Silent(code, self.label, order)
 
     def fault(self, error) -> Silent:
         """What is told of an answer that is an error."""
@@ -82,16 +98,19 @@ class Wire:
                 pass
         return Silent("server_said", said or str(error.code))
 
-    def ask(self, call, body=None, method=None, timeout=60, **query):
+    def ask(self, call, body=None, method=None, timeout=60, order=None, **query):
         """What the server answers, read as JSON."""
         call += "?" + urllib.parse.urlencode(query) if query else ""
+        order = (method or ("GET" if body is None else "POST")) != "GET" if order is None else order
         try:
-            with self.open(call, body, method, timeout) as answer:
+            with self.open(call, body, method, timeout, order=order) as answer:
                 data = whole(answer, timeout)
             return read(data) if data.strip() else {}
         except TimeoutError:
-            raise Silent("server_slow", self.label) from None
-        except (OSError, ValueError, RecursionError, http.client.HTTPException):
+            raise self.broke("server_slow", order) from None
+        except (OSError, http.client.HTTPException):
+            raise self.broke("server_silent", order) from None
+        except (ValueError, RecursionError):   # something else answers there
             raise Silent("server_silent", self.label) from None
 
 
@@ -101,10 +120,18 @@ def spoken(answer) -> str:
     return clean((one or {}).get("errorMessage") or (one or {}).get("message") or "") if isinstance(one, dict) else ""
 
 
+def reach(url, seconds=10):
+    """Whether anything takes a call at an address. A program can be there and need long for its answer; where nothing is
+    there, nobody has to wait that long to know."""
+    about = urllib.parse.urlsplit(url)
+    with socket.create_connection((about.hostname or "", about.port or (443 if about.scheme == "https" else 80)), seconds):
+        pass
+
+
 def clean(text, limit=200) -> str:
     """A sentence of a server without the addresses in it: one can have a key of an account as a part of it, and a magnet
     link has those of its trackers in another writing."""
     return re.sub(r"(?:magnet:|(?:https?|udp|wss?)(?::|%3a)(?:/|%2f){2})\S+", "…", str(text or ""), flags=re.I)[:limit]
 
 
-__all__ = ["LARGEST", "Silent", "Stay", "Wire", "clean", "read", "spoken", "whole"]
+__all__ = ["LARGEST", "Silent", "Stay", "TRIAL", "Wire", "clean", "reach", "read", "spoken", "whole"]

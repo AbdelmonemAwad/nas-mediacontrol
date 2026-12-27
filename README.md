@@ -72,7 +72,8 @@ In English or Arabic, light or dark, for a phone or a desktop:
 - **Torrents.** All of Transmission: search, filters by state, tracker and label, start, pause, verify, move, label, limit and
   remove; the files, trackers and peers of each; adding links and files; and its settings.
 - **Apps.** Transmission, Radarr, Sonarr, Lidarr, Prowlarr, Bazarr, Jackett, SABnzbd, slskd and Plex: what each is doing,
-  what is wrong with it, and its everyday actions. Every program is optional, and its key is typed in once.
+  what is wrong with it, and its everyday actions. Every program is optional, and its key is typed in once. Of Plex, every
+  library you tick is shown - films, series, music and photos - and one you leave out is never read.
 - **Private trackers are guarded.** They punish whoever stops sharing. So a torrent of a private tracker, and any other one
   that uses the same files, is never paused, verified, deleted, moved or limited by the desk. Only a speed limit for
   everything reaches it too. The settings of the torrents page can guard more trackers, or free one.
@@ -82,6 +83,10 @@ In English or Arabic, light or dark, for a phone or a desktop:
 - **Tools.** Python projects from GitHub are set up inside the desk, without a container: Kometa and ImageMaid are described
   already, any other joins with a short description. Tools in containers are started, watched or linked. Those that
   change something run one after another: [docs/addons.md](docs/addons.md).
+- **Logs.** One lists everything the desk was asked to do and how it ended: done, done in part, not carried out or failed,
+  with the reason in plain words, what can be done about it, and the server's own answer. The other lists every fault: a
+  program that stopped answering, since when and until when, an answer that was an error, a fault in the desk itself. Both
+  can be searched, saved as a text file and cleared. They stay on your machine, and no key or password gets into them.
 - **What went wrong.** A tool that says it failed and still ends with code 0 is shown as failed. A run that missed its
   time, never finished or went silent is named. If you like, one message in the morning, with counts and no titles.
 - **A disk that is missing** makes a library look small and clean: when the number of films or episodes falls by more
@@ -162,9 +167,9 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
   Prowlarr, Bazarr, Jackett, SABnzbd, slskd and Plex. Reading only, what it asks was also compared with the answers of a
   real Transmission 4.1, Lidarr 3, Prowlarr 2.6, Bazarr 1.6 and Jackett. What it reads of a film was held against ffprobe
   with some 25 files made for it, and what it unpacks against archives packed by WinRAR.
-- The package on DSM 7.2.1: version 0.2.0 was installed and checked the library named above there, and version 0.3.0 was
-  installed over it. The sign-in, the servers, the schedule, what was found and what was left out all stayed, the pages
-  read that library, and a search for a better copy listed what Radarr's indexers have.
+- The package on DSM 7.2.1: version 0.2.0 was installed and checked the library named above there, and versions 0.3.0 and
+  0.4.0 were each installed over the one before. The sign-in, the servers, the schedule, what was found and what was left
+  out all stayed, the pages read that library, and a search for a better copy listed what Radarr's indexers have.
 - The two collection files, read by Kometa 2.5.5 from a folder, made their collections in a real Plex.
 - **Not tested yet:** a tool set up inside the desk on DSM, a file taken into a real Radarr, Sonarr or Lidarr from the
   page, a download deleted or unpacked on a real server, a change made in Transmission or one of the other programs from

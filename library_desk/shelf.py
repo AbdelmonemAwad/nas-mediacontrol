@@ -21,6 +21,7 @@ import time
 from collections import Counter, defaultdict
 
 from . import arr, insights, look, store, stuck
+from .records import undone
 
 OLD = 1800           # a library read longer ago is read again when somebody looks at it
 FRESH = 20           # and the queue after so many seconds
@@ -96,6 +97,8 @@ class Shelf:
             said = process.communicate()[0].decode("utf-8", "replace").strip().splitlines()
         with self.lock:
             self.process, self.said = None, said[-1][:200] if process.returncode and said else ""
+            if process.returncode and not self.closed:
+                self.desk.records.fault("reading", self.said, place=str(process.returncode))
             if self.patched:
                 store.write_json(self.path, self.books().table)
                 self.stamp, self.patched = None, {}
@@ -114,7 +117,9 @@ class Shelf:
         if name not in arr.NAMES or not self.desk.has(name):
             raise self.refused("setup")
         with self.desk.lock:   # an address and its key are changed together, and are read together
-            return arr.Server(name, self.desk.settings["servers"][name]["url"], self.desk.key(name))
+            server = arr.Server(name, self.desk.settings["servers"][name]["url"], self.desk.key(name))
+        server.heard = self.desk.records.heard
+        return server
 
     def anew(self):
         """A server has another address or key: whatever is known of it is asked again at once."""
@@ -205,7 +210,6 @@ class Shelf:
             else:
                 self.decided[what][key] = {"title": str(title)[:200], "at": now}
             self._keep()
-        self.desk.journal("decided", back=back)
 
     def hide(self, rows, now):
         """Many downloads at once, as the page has them."""
@@ -213,7 +217,7 @@ class Shelf:
             for row in rows:
                 self.decided["hidden"][row["key"]] = {"title": (row["title"] or row["release"])[:200], "at": now}
             self._keep()
-        self.desk.journal("decided", back=False)
+        self.desk.records.note(count=len(rows), title=self.told(rows[0].get("server"), rows[0].get("n"), rows[0]["title"] or rows[0]["release"]) if len(rows) == 1 else "")
 
     def _keep(self):
         store.write_json(self.desk._path("decided.json"), self.decided)
@@ -229,7 +233,7 @@ class Shelf:
                 same = film is not None and (job["what"], job["film"]) == (what, film) or n is not None and (job["server"], job["n"]) == (server, n)
                 if job["state"] != "runs" and (self._old(job, now) or job["state"] != "done" and same):
                     del self.work[number]
-            job = {"id": next(self.numbers), "what": what, "title": title, "state": "runs", "code": "", "detail": "", "at": now, "film": film, "server": server, "n": n, "part": None, "rest": False, "read": False}
+            job = {"id": next(self.numbers), "what": what, "title": title, "state": "runs", "code": "", "detail": "", "at": now, "film": film, "server": server, "n": n, "part": None, "rest": False, "read": False, "told": self.told(server, n, title)}
             self.work[job["id"]] = job
         return job
 
@@ -237,9 +241,17 @@ class Shelf:
     def _old(job, now) -> bool:
         return job["state"] != "runs" and now - job["at"] > (LEAVING if job["state"] == "done" else 86400)
 
+    def told(self, server, n, title) -> str:
+        """A title as the book of the desk may have it: what somebody chose to leave out of the pages is not named there."""
+        item = next((i for i in self.rows if i["server"] == server and i["n"] == n), None) if n is not None else None
+        row = self.desk.torrents.of(item["download"]) if item and item["download"] else None
+        if row:
+            return title if self.desk.torrents.shows(row) else ""
+        return "" if item and item["protocol"] == "torrent" and self.desk.settings["veil"] else title   # Transmission has not told of it yet, so nobody knows
+
     def jobs(self) -> list:
         with self.lock:
-            return [dict(job) for job in self.work.values() if not self._old(job, self.desk.clock())]
+            return [{k: v for k, v in job.items() if k != "told"} for job in self.work.values() if not self._old(job, self.desk.clock())]
 
     def clear(self):
         """What somebody has read about works that ended badly is not shown again."""
@@ -267,15 +279,16 @@ class Shelf:
         """Runs the works one after the other, away from the request that asked for them."""
         def run():
             for job, act in jobs:
-                fault = None
+                fault = told = None
                 try:
                     code, detail = act() or ("", "")
                     end = {"state": "odd" if code else "done", "code": code, "detail": detail}
                 except (arr.Silent, self.refused) as error:
-                    end = {"state": "failed", "code": error.code, "detail": error.detail}
+                    end, told = {"state": "failed", "code": error.code, "detail": error.detail}, undone(error)
                 except Exception as error:   # a line that would run for ever helps nobody
                     fault, end = error, {"state": "failed", "code": "inside", "detail": type(error).__name__}
                 job.update(end, at=self.desk.clock())
+                self.desk.records.worked(job["id"], job["told"], *(told or (job["state"], job["code"], job["detail"])))
                 self.asked = 0
                 if fault:
                     self.trouble(f"{job['what']}: {store.fault(fault)}")
@@ -306,7 +319,7 @@ class Shelf:
                     continue
                 title = known["title"] if known else item["release"] if item else str(number)
                 jobs.append((self.job("bring", title, now, tmdb, number), lambda item=item, tmdb=tmdb, file=file, busy=number in busy: self._take(item, tmdb, file, busy)))
-        self.desk.journal("bring", count=len(jobs))
+        self.desk.records.note(server="radarr", count=len(jobs) + len(numbers), title=jobs[0][0]["told"] if len(jobs) == 1 and not numbers else "")
         return numbers + self.go(jobs)
 
     def _take(self, item, tmdb, file, busy=False):
@@ -354,12 +367,13 @@ class Shelf:
                 state, heard = server.done(command), time.monotonic()
             except arr.Silent as error:
                 if error.code == "key_refused" or time.monotonic() - heard > FAINT:
+                    error.sent = True   # the command itself was taken
                     raise
                 state = ""
             if state:
                 break
             if time.monotonic() > end:
-                raise arr.Silent("server_slow", arr.NAMES[server.name])
+                raise arr.Silent("server_slow", arr.NAMES[server.name], True)
             time.sleep(PAUSE)
         if state != "completed":
             raise arr.Silent("not_taken")
@@ -435,6 +449,7 @@ class Shelf:
             raise self.refused("gone") from None
         if found["has"] and not agreed:
             raise self.refused("confirm")
+        self.desk.records.note(server=found["server"], title=one["release"])
         server = self.server(found["server"])
         if found["server"] == "radarr":
             old = [server.ask(f"movie/{found['of']}").get("movieFile") or {}]
@@ -444,7 +459,6 @@ class Shelf:
         stuck.spare(self.desk, None, [f.get("path") for f in old])
         server.ask("release", {"guid": one["address"][0], "indexerId": one["address"][1]}, timeout=120)
         self.asked = 0
-        self.desk.journal("grab", server=found["server"])
 
     # ---- a missing part, and a film nobody recognised
 
@@ -454,7 +468,7 @@ class Shelf:
         titles = {p["tmdb"]: p["title"] for p in table["parts"]} if table else {}
         if not table or not parts or not set(parts) <= set(titles):
             raise self.refused("gone")
-        self.desk.journal("want", count=len(parts))
+        self.desk.records.note(server="radarr", count=len(parts), title=titles[parts[0]] if len(parts) == 1 else "")
         return self.go([(self.job("want", titles[tmdb], now, tmdb), lambda tmdb=tmdb: self._want(tmdb, table)) for tmdb in parts])
 
     def _want(self, tmdb, table):

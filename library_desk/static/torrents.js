@@ -70,7 +70,7 @@ async function torrentAdd(folders, given) {
     return out;
   });
   const held = all?.find(x => x.held);
-  if (all) tell(held || all.length === 1 ? t(held ? held.held === 'name_taken' ? 'torrent_there' : 'torrent_held' : all[0].twice ? 'torrent_twice' : 'torrent_added', { name: `\u2068${(held || all[0]).name}\u2069` }) : many('torrents_done', all.length));
+  if (all) tell(held || all.length === 1 ? t(held ? { name_taken: 'torrent_there', not_looked: 'torrent_unlooked' }[held.held] || 'torrent_held' : all[0].twice ? 'torrent_twice' : 'torrent_added', { name: `\u2068${(held || all[0]).name}\u2069` }) : many('torrents_done', all.length));
   return all;
 }
 
@@ -112,7 +112,7 @@ async function torrentsPage(mine, id, tab) {
       own.length < rows.length && button(t('torrent_remove'), async () => { if (await torrentRemove(rows.filter(r => !r.guarded))) { chosen.clear(); await read(); } }, { class: 'btn small bad' }), button(t('choose_none'), async () => { chosen.clear(); draw(); }, { class: 'btn small quiet' }))));
   };
   const draw = () => {
-    swap(list, data.rows.length ? data.rows.map(row) : h('p', { class: 'dim empty' }, t('nothing_here')));
+    swap(list, data.rows.length ? data.rows.map(row) : h('p', { class: 'dim empty' }, data.taken || data.silent ? t('nothing_here') : of('app_up', 'asking')));
     const from = data.start + 1, to = data.start + data.rows.length;
     swap(foot, data.count > 0 && h('span', { class: 'sm dim n' }, t('from_to', { from: number(from), to: number(to), all: number(data.count) }), t('comma'), size(data.size)), data.start > 0 && button(t('before_these'), async () => { flow.start = Math.max(0, flow.start - 100); await read(); window.scrollTo(0, 0); }, { class: 'btn small' }), to < data.count && button(t('after_these'), async () => { flow.start += 100; await read(); window.scrollTo(0, 0); }, { class: 'btn small' }),
       data.rows.length > 0 && button(t('choose_page'), async () => { for (const r of data.rows) chosen.set(r.hash, r); draw(); }, { class: 'btn small quiet' }), data.veiled > 0 && h('span', { class: 'xs faint' }, t('veiled', { count: number(data.veiled) })));
@@ -122,7 +122,7 @@ async function torrentsPage(mine, id, tab) {
   const read = async (changed = []) => {
     const now = await get('torrents', flow);
     if (mine !== turn) return;
-    if (now.set && !now.silent) {   // what the list is narrowed to can be gone by now, and nobody could choose it away
+    if (now.set && now.taken && !now.silent) {   // what the list is narrowed to can be gone by now, and nobody could choose it away
       const lost = [flow.site && !now.sites.some(([s]) => (s || '-') === flow.site) && 'site', flow.label && !now.labels.some(([l]) => l === flow.label) && 'label'].filter(Boolean);
       for (const what of lost) flow[what] = '';
       if (lost.length) { await read(changed); return; }
@@ -144,8 +144,10 @@ async function torrentsPage(mine, id, tab) {
       return;
     }
     if (mine !== turn) return;
-    live = now; quiet = '';
-    if (data.silent) { await read(); return; }   // it answers again
+    quiet = '';
+    if (!data.taken || data.silent && !now.busy) { live = now; await read(); return; }   // the list is there by now, or it answers again
+    if (now.busy) return;   // it is at a question of the desk that takes long, so what was known stays
+    live = now;
     drawTop(); draw();
   };
   await read();

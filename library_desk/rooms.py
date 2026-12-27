@@ -82,7 +82,7 @@ def frame(desk, now) -> dict:
     shelf = desk.shelf
     disk = next(iter(shelf.books().table.get("disks") or ()), None)
     down, series = _down(desk, now), _sagas(desk)
-    return {"fix": sum(r["level"] == "high" for r in _rows(desk, now)), "sagas": len(series["one"]) + len(series["more"]), "down": sum(g["count"] for g in down["stuck"]), "disk": disk, "limit": desk.settings["limit"]}
+    return {"fix": sum(r["level"] == "high" for r in _rows(desk, now)), "sagas": len(series["one"]) + len(series["more"]), "down": sum(g["count"] for g in down["stuck"]), "disk": disk, "limit": desk.settings["limit"], "log": desk.records.unread()}
 
 
 def today(desk, language, now) -> dict:

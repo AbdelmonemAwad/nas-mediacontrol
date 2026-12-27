@@ -24,12 +24,17 @@ import urllib.parse
 from collections import Counter, defaultdict
 
 from . import judge, store
-from .wire import Silent, Wire, clean
+from .records import AWAY
+from .wire import TRIAL, Silent, Wire, clean
 
 SESSION = "X-Transmission-Session-Id"
 OLD = 60             # a full reading is large, so it is made once in so many seconds at most, and only while somebody looks
 MOMENT = 4           # a page waits so long for it; what takes longer is there at its next look
 QUIET = 60           # a server that did not answer is left alone for so long
+SHARE = 12           # a reading that took long is made again after so many times its length at the earliest: Transmission does nothing else meanwhile
+REST = 600           # and after so many seconds at the latest
+LONG = 150           # so long the list of a few thousand torrents may take when it is busy
+SHORT = 25           # and a small question
 MOST = 500           # torrents that are changed at once
 LIVELY = 100         # and those whose moving parts are asked for at once
 BLINK, LEARNS = 1, 7200   # a link is looked at so often, and for so long, until Transmission knows the files it brings
@@ -72,6 +77,10 @@ SECOND = {"ac", "co", "com", "edu", "go", "gob", "gov", "mil", "ne", "net", "or"
 SHARED = {"eu.org", "duckdns.org", "ddns.net", "dyndns.org", "no-ip.org"}
 
 
+# What only asks. Everything goes to one address in the same way, so nothing else tells an order from a question.
+ASKS = {"torrent-get", "session-get", "session-stats", "free-space", "port-test"}
+
+
 class Again(Silent):
     """The session has another word now. Nothing was done, so the same can be asked once more."""
 
@@ -83,6 +92,7 @@ class Transmission(Wire):
         login = base64.b64encode(f"{user}:{password}".encode()).decode()
         super().__init__("Transmission", f"{parts.scheme}://{parts.netloc}{path + '/rpc' if path == '/transmission' else path}", {"Authorization": f"Basic {login}"} if user or password else {})
         self.status = 0   # of the last answer, or 0 when there was none
+        self.at = []      # what it was asked for that takes long, and has not answered yet
 
     def open(self, *args, **more):
         self.status = 0
@@ -99,11 +109,14 @@ class Transmission(Wire):
             return Silent("not_let_in", self.label) if error.code in (403, 421) else super().fault(error)   # its lists of addresses and of names; a wrong login is a 401
 
     def call(self, method, arguments=None, timeout=60) -> dict:
-        body = {"method": method, "arguments": arguments or {}}
+        body, order = {"method": method, "arguments": arguments or {}}, method not in ASKS
+        self.at += [body] if timeout >= LONG else []
         try:
-            answer = self.ask("", body, timeout=timeout)
+            answer = self.ask("", body, timeout=timeout, order=order)
         except Again:
-            answer = self.ask("", body, timeout=timeout)
+            answer = self.ask("", body, timeout=timeout, order=order)
+        finally:
+            self.at = [one for one in self.at if one is not body]
         if not isinstance(answer, dict) or answer.get("result") != "success":
             raise Silent("server_said", said(answer.get("result")) if isinstance(answer, dict) else "")
         return answer.get("arguments") or {}
@@ -113,10 +126,10 @@ def test(url, user, password) -> dict:
     """Whether a Transmission answers there and lets us in, by a question about nothing but its version."""
     try:
         server = Transmission(judge.web_address(url), user, password)
-        return {"code": "ok", "detail": version(server.call("session-get", {"fields": ["version"]}, 10)["version"])}
-    except Silent:
+        return {"code": "ok", "detail": version(server.call("session-get", {"fields": ["version"]}, TRIAL)["version"])}
+    except Silent as error:
         status = server.status
-        return {"code": "no_answer" if not status else "key_refused" if status in (401, 403, 421) else "redirects" if 300 <= status < 400 else "not_this_server", "detail": str(status) if status > 200 else ""}
+        return {"code": "slow" if error.code == "server_slow" else "no_answer" if not status else "key_refused" if status in (401, 403, 421) else "redirects" if 300 <= status < 400 else "not_this_server", "detail": str(status) if status > 200 else ""}
     except (ValueError, KeyError, TypeError, AttributeError):
         return {"code": "not_this_server", "detail": ""}
 
@@ -344,7 +357,7 @@ class Keeper:
         self.desk, self.refused = desk, refused
         self.lock, self.asking, self.began, self.era, self.turn = threading.RLock(), None, 0, 0, 0
         self.rows, self.rules, self.seen, self.silent = {}, None, 0, ""
-        self.asked = self.taken = self.rest = 0
+        self.asked = self.taken = self.rest = self.took = 0
         self.server, self.room = None, (0, None)
         self.setting, self.unnamed, self.watching = threading.Lock(), {}, False   # links that do not know their files yet, each with the end of the watch
         self.trouble = lambda words: None   # the log of the package, once the pages are served
@@ -356,7 +369,7 @@ class Keeper:
         """Another address may be another Transmission: what was known is forgotten, and an answer that is still to come does not count."""
         with self.lock:
             self.rows, self.silent, self.server, self.asking, self.room = {}, "", None, None, (0, None)
-            self.asked = self.taken = self.rest = 0
+            self.asked = self.taken = self.rest = self.took = 0
             self.era, self.seen = self.era + 1, self.seen + 1
 
     def _server(self) -> Transmission:
@@ -367,6 +380,7 @@ class Keeper:
             if not self.server:
                 about = self.desk.settings["servers"]["transmission"]
                 self.server = Transmission(about["url"], about.get("user", ""), self.desk.key("transmission"))
+                self.server.heard = self.desk.records.heard
             return self.server
 
     def _rules(self) -> tuple:
@@ -376,11 +390,12 @@ class Keeper:
 
     def all(self, now, old=OLD) -> dict:
         """{hash: row} as Transmission told it last. It is asked beside the request, so that one that takes a call and
-        then says nothing keeps a page waiting for a moment and not for minutes."""
+        then says nothing keeps a page waiting for a moment and not for minutes. It answers one question after the other, so
+        the longer it needed for all of them, the less often it is asked."""
         if not self.ready():
             return {}
         with self.lock:
-            if not self.asking and now - self.asked >= old and self.desk.clock() >= self.rest:
+            if not self.asking and now - self.asked >= (max(old, min(REST, self.took * SHARE)) if self.asked else 0) and self.desk.clock() >= self.rest:
                 asking = threading.Thread(target=self._read, args=(now, self.era, self.turn), daemon=True)
                 asking.start()   # one that was not to be had is not waited for, and is tried again
                 self.asking, self.asked, self.began = asking, now, time.monotonic()
@@ -391,10 +406,10 @@ class Keeper:
 
     def _read(self, now, era, turn):
         """What was read before a change is older than the change, and is read again at the next look."""
-        rows, error = {}, None
+        rows, error, began = {}, None, time.monotonic()
         try:
             rules = self._rules()
-            rows = self._rows(self._server().call("torrent-get", {"fields": ROW}, 45), rules)
+            rows = self._rows(self._server().call("torrent-get", {"fields": ROW}, LONG), rules)
         except Exception as fault:
             error = fault
             if not isinstance(error, (Silent, self.refused)):
@@ -403,9 +418,12 @@ class Keeper:
             if era != self.era:
                 return
             self.asking = None
-            if error:
+            if error:   # how long a whole list takes says nothing about how soon this one is back, so only the short rest counts
                 self._fell(error)
-            elif turn != self.turn:
+                self.asked = 0
+                return
+            self.took = time.monotonic() - began
+            if turn != self.turn:
                 self.asked = 0
             else:
                 self.seen += rows != self.rows
@@ -440,6 +458,9 @@ class Keeper:
             return any(x.casefold() in labels for x in row["labels"]) or any(spot[:len(f)] == f for f in folders)
         return [r for r in rows if not hidden(r)] if veil else list(rows)
 
+    def shows(self, row) -> bool:
+        return bool(self._shown([row]))
+
     def page(self, now, state="", site="", label="", words="", sort="added", back=True, start=0, many=100) -> dict:
         """One page of the list. `site` may be "-": those without a tracker."""
         rows = list(self.all(now).values())
@@ -470,21 +491,26 @@ class Keeper:
         server, now, ids = self._server(), self.desk.clock(), [i for i in ids if type(i) is int and i > 0][:LIVELY]
         if now < self.rest:
             raise Silent(self.silent, server.label)
+        if server.at:   # it answers one question after the other, and is at one of ours: that this one would come late says nothing
+            return {"busy": True}
         try:
-            rows = server.call("torrent-get", {"ids": ids, "fields": LIVE}, 10).get("torrents") or () if ids else ()   # without ids it would tell of all
-            speeds, about = server.call("session-stats", timeout=10), server.call("session-get", {"fields": ["alt-speed-enabled", "download-dir"]}, 10)
+            rows = server.call("torrent-get", {"ids": ids, "fields": LIVE}, SHORT).get("torrents") or () if ids else ()   # without ids it would tell of all
+            speeds, about = server.call("session-stats", timeout=SHORT), server.call("session-get", {"fields": ["alt-speed-enabled", "download-dir"]}, SHORT)
             if now - self.room[0] >= OLD:
                 self.room = now, self._free(server, about.get("download-dir"))
         except Silent as error:
             if server is self.server:
                 self._fell(error)
             raise
+        with self.lock:
+            if server is self.server and self.silent in AWAY:   # it answers, whatever became of the question before
+                self.silent = ""
         return {"rows": [lively(t) for t in rows], "down": speeds.get("downloadSpeed") or 0, "up": speeds.get("uploadSpeed") or 0, "free": self.room[1], "slow": bool(about.get("alt-speed-enabled"))}
 
     @staticmethod
     def _free(server, folder):
         try:
-            free = server.call("free-space", {"path": folder}, 10).get("size-bytes") if folder else None
+            free = server.call("free-space", {"path": folder}, SHORT).get("size-bytes") if folder else None
         except Silent as error:
             if error.code != "server_said":
                 raise
@@ -512,7 +538,7 @@ class Keeper:
         """{id: torrent} as it is at this moment, with what decides about it and the places of its data. While it loads that
         may lie in the folder for what is not complete, where two of one name meet."""
         rules, out = self._rules(), {}
-        for t in server.call("torrent-get", {"fields": [*GROUND, *more], **({"ids": ids} if ids else {})}).get("torrents") or ():
+        for t in server.call("torrent-get", {"fields": [*GROUND, *more], **({"ids": ids} if ids else {})}, LONG).get("torrents") or ():
             if t.get("id") and t.get("hashString"):
                 spot = place(t.get("downloadDir") or "", t.get("name") or "")
                 out[t["id"]] = {**t, "name": t.get("name") or "", "hash": t["hashString"].upper(), "guarded": owner(t, rules)["guarded"], "places": [spot, ("\0", *place(t.get("name") or ""))] if t.get("leftUntilDone") or t.get("metadataPercentComplete", 1) < 1 else [spot]}
@@ -530,6 +556,7 @@ class Keeper:
         if what == "remove" and value["files"] and confirm is not True:
             raise self.refused("confirm")
         from . import stuck   # it builds on this module
+        self.desk.records.note(server="transmission", count=len(ids), title=self.called(ids[0]) if len(ids) == 1 else "")
         server, names = self._server(), {key: (h, r["name"]) for h, r in self.rows.items() for key in (h, r["id"])}
         now = self._torrents(server, LIMITS if what == "limits" else (), None if risky(what, value) else ids)
         found = {**now, **{t["hash"]: t for t in now.values()}}
@@ -547,12 +574,15 @@ class Keeper:
         try:
             for order, hashes in orders.items():
                 if order != "{}" or METHODS[what] != "torrent-set":
-                    server.call(METHODS[what], {"ids": hashes, **json.loads(order)})
+                    server.call(METHODS[what], {"ids": hashes, **json.loads(order)}, LONG)
         finally:   # whatever came of it, what is known is older now
             self._changed(server, going, what == "remove")
-        if going:
-            self.desk.journal("torrents", act=what, count=len(going))
         return {"done": len(going), "kept": [{"id": found[i]["id"] if i in found else i, "name": names[i][1] if i in names else found[i]["name"] if i in found else "", "why": why[i]} for i in ids if i in why]}
+
+    def called(self, number) -> str:
+        """The name of a torrent for the book of the desk. One that somebody chose to leave out of the pages is not named there."""
+        rows = [r for r in self.rows.values() if number in (r["id"], r["hash"])]
+        return rows[0]["name"] if rows and self._shown(rows) else ""
 
     @staticmethod
     def _order(what, value, t) -> dict:
@@ -563,16 +593,21 @@ class Keeper:
         return {"priority": lambda: {"bandwidthPriority": value}, "labels": lambda: {"labels": value}, "in_order": lambda: {"sequential_download": value}, "limits": lambda: limited(value, t), "remove": lambda: {"delete-local-data": value["files"]},
                 "move": lambda: {"location": value["folder"], "move": value["data"]}}.get(what, dict)()
 
-    def _changed(self, server, torrents, gone=False):
-        """Only these are read again. What cannot be read now is read with all at the next look."""
+    def _changed(self, server, torrents, gone=False, last=False):
+        """Only these are read again. When that comes late, it is tried once more beside everything else, and after that
+        they are read with all."""
         if not torrents:
             return
         with self.lock:
             self.turn += 1
         try:
-            rows = self._rows(server.call("torrent-get", {"ids": [t["hashString"] for t in torrents], "fields": ROW}, 15), self._rules())
-        except Silent:
-            rows, self.asked = {}, 0
+            rows = self._rows(server.call("torrent-get", {"ids": [t["hashString"] for t in torrents], "fields": ROW}, LONG if last else SHORT), self._rules())
+        except Silent as error:
+            rows = {}
+            if last or error.code != "server_slow":
+                self.asked = 0
+            else:
+                threading.Thread(target=self._changed, args=(server, torrents, gone, True), daemon=True).start()
         with self.lock:
             if server is not self.server:   # another address was entered meanwhile, and these are not of that one
                 return
@@ -637,6 +672,7 @@ class Keeper:
                     stop = [now[i] for i in named if i in now and any(o["guarded"] for o in ground.beside(now[i]["places"], now[i]))]
                     if stop:
                         server.call("torrent-stop", {"ids": [t["hashString"] for t in stop]})
+                        self.desk.records.deed("torrents_stop", "odd", "shared_guarded", by="desk", server="transmission", count=len(stop), title=self.called(stop[0]["hash"]) if len(stop) == 1 else "")
                         self._changed(server, stop)
             except (Silent, self.refused):
                 continue
@@ -730,20 +766,28 @@ class Keeper:
         if not about.get("hashString"):
             raise Silent("server_said")
         held = ""
+        if self.shows({"labels": order.get("labels") or [], "folder": order.get("download-dir") or "/", "name": about.get("name") or ""}):
+            self.desk.records.note(title=about.get("name") or "")
         if new:
-            self.asked = 0
-            known = self._torrents(server)
-            t = known.get(new["id"])
-            if not t or any(o["guarded"] for o in Ground(known.values()).beside(t["places"], t)):
-                held = "shared_guarded"
-            elif t.get("leftUntilDone") and self._lies(server, _path(t)):
-                held = "name_taken"
-            elif not given.get("paused"):
-                self._watch([t])
-                server.call("torrent-start", {"ids": [new["hashString"]]})
-            self._changed(server, [t] if t else [])
-            self.desk.journal("torrent_added")
+            try:
+                held = self._begin(server, new, bool(given.get("paused")))
+            except Silent:   # it is there, whatever became of the questions after that
+                held, self.asked = "not_looked", 0
         return {"id": about.get("id"), "name": about.get("name") or "", "hash": about["hashString"].upper(), "twice": not new, "held": held}
+
+    def _begin(self, server, new, paused) -> str:
+        """Starts a torrent that was added, unless there is a reason not to, which is given back."""
+        held, self.asked, known = "", 0, self._torrents(server)
+        t = known.get(new["id"])
+        if not t or any(o["guarded"] for o in Ground(known.values()).beside(t["places"], t)):
+            held = "shared_guarded"
+        elif t.get("leftUntilDone") and self._lies(server, _path(t)):
+            held = "name_taken"
+        elif not paused:
+            self._watch([t])
+            server.call("torrent-start", {"ids": [new["hashString"]]})
+        self._changed(server, [t] if t else [])
+        return held
 
     def _source(self, given) -> dict:
         """Transmission would also take the path of a file on its own machine for a link, so nothing but these two is let through."""
@@ -768,13 +812,14 @@ class Keeper:
     def _settings(self, server) -> dict:
         return server.call("session-get", {"fields": ["version", *(name for _, name, *_ in SETTINGS)]})
 
-    def session(self) -> dict:
+    def session(self, now=None) -> dict:
+        """The settings with what may be put in them. `now`: what is known of them already, so that it is not asked again."""
         server = self._server()
-        now = self._settings(server)
+        free = self._free(server, (now := self._settings(server)).get("download-dir")) if now is None else None
         groups = {}
         for field in fields(now):
             groups.setdefault(field.pop("group"), []).append(field)
-        return {"version": version(now.get("version")), "free": self._free(server, now.get("download-dir")), "groups": [{"id": group, "fields": rows} for group, rows in groups.items()], "acts": ["blocklist-update", "port-test"]}
+        return {"version": version(now.get("version")), "free": free, "groups": [{"id": group, "fields": rows} for group, rows in groups.items()], "acts": ["blocklist-update", "port-test"]}
 
     def set_session(self, values) -> dict:
         """Changes all of them or none. One that would end or choke all sharing is refused while there is anything guarded:
@@ -793,8 +838,7 @@ class Keeper:
                 server.call("session-set", values)
         if values:
             self.room = 0, None
-            self.desk.journal("torrent_settings", count=len(values))
-        return self.session()
+        return self.session({**now, **values})   # it said that they are changed, so nothing that is asked after that can make it look as if they were not
 
     def _setting(self, field, value):
         kind = field["kind"] if field else ""
@@ -815,7 +859,6 @@ class Keeper:
         if what != "blocklist-update":
             raise self.refused("no_action")
         self._server().call("blocklist-update", timeout=120)
-        self.desk.journal("torrent_settings", count=1)
         return "updated"
 
 

@@ -26,13 +26,13 @@ import urllib.request
 
 from library_check.words import Words, available
 
-from . import __version__, addons, apps, arr, insights, judge, notify, rooms, store, stuck, torrents, views, wire
+from . import __version__, addons, apps, arr, insights, judge, notify, records, rooms, store, stuck, torrents, views, wire
 from .access import host_name, known_host
 from .desk import SERVERS, Refused
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS = os.path.join(HERE, "i18n")
-FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "down", "torrents", "apps", "tools", "app")},
+FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "down", "torrents", "apps", "tools", "log", "app")},
          **{f"/font-{n}.woff2": (f"font-{n}.woff2", "font/woff2") for n in ("400", "500", "600", "700")},
          "/icon.svg": ("icon.svg", "image/svg+xml"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
          "/icon-512.png": ("icon-512.png", "image/png")}
@@ -68,13 +68,15 @@ def test_server(server, url, key, user="") -> dict:
         return torrents.test(url, user, key) if server == "transmission" else apps.test(server, url, key)
     try:
         request = urllib.request.Request(judge.web_address(url).rstrip("/") + "/api/v3/system/status", headers={"X-Api-Key": key})
-        with urllib.request.build_opener(_Stay).open(request, timeout=10) as answer:
-            about = wire.read(wire.whole(answer, 10, 100_000))
+        with urllib.request.build_opener(_Stay).open(request, timeout=wire.TRIAL) as answer:
+            about = wire.read(wire.whole(answer, wire.TRIAL, 100_000))
         if str(about.get("appName", "")).lower() != server:
             return {"code": "not_this_server", "detail": str(about.get("appName", ""))[:40]}
         return {"code": "ok", "detail": str(about.get("version", ""))[:40]}
     except urllib.error.HTTPError as error:
         return {"code": "key_refused" if error.code in (401, 403) else "redirects" if 300 <= error.code < 400 else "not_this_server", "detail": str(error.code)}
+    except TimeoutError:
+        return {"code": "slow", "detail": ""}
     except (OSError, http.client.HTTPException):
         return {"code": "no_answer", "detail": ""}
     except (ValueError, AttributeError, RecursionError):
@@ -82,20 +84,78 @@ def test_server(server, url, key, user="") -> dict:
 
 
 def test_plex(url, key) -> dict:
-    """The same for Plex, with the names of its film libraries: which of them the desk may read is chosen on the page."""
+    """The same for Plex, with the names of its libraries: which of them the desk may read is chosen on the page."""
     def ask(path):
         request = urllib.request.Request(judge.web_address(url).rstrip("/") + path, headers={"X-Plex-Token": key, "Accept": "application/json"})
-        with urllib.request.build_opener(_Stay).open(request, timeout=10) as answer:
-            return wire.read(wire.whole(answer, 10, 2_000_000))["MediaContainer"]
+        with urllib.request.build_opener(_Stay).open(request, timeout=wire.TRIAL) as answer:
+            return wire.read(wire.whole(answer, wire.TRIAL, 2_000_000))["MediaContainer"]
     try:
         version = str(ask("/identity").get("version", ""))[:20]
-        return {"code": "ok", "detail": version.split("-")[0], "films": [{"id": str(d["key"]), "name": str(d["title"])[:80]} for d in ask("/library/sections").get("Directory", ()) if d.get("type") == "movie"]}
+        return {"code": "ok", "detail": version.split("-")[0], "libraries": [{"id": str(d["key"]), "name": str(d["title"])[:80], "kind": d["type"]} for d in ask("/library/sections").get("Directory", ()) if d.get("type") in apps.Plex.COUNTS]}
     except urllib.error.HTTPError as error:
         return {"code": "key_refused" if error.code in (401, 403) else "redirects" if 300 <= error.code < 400 else "not_this_server", "detail": str(error.code)}
+    except TimeoutError:
+        return {"code": "slow", "detail": ""}
     except (OSError, http.client.HTTPException):
         return {"code": "no_answer", "detail": ""}
     except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
         return {"code": "not_this_server", "detail": ""}
+
+
+# What somebody asks for is written into the book of the desk, with what came of it. The number in a request that names a
+# tool, for those that are about one; what is only a question, or has a book entry of its own (a run), is not among them.
+TOOLS = {"give_back": "id", "uninstall": "id", "stop": "id", "configure": "id", "token": "id", "remove": "id", "add": "id", "aside": "tool", "back": "tool", "import": "tool", "held": "tool", "run": "id", "install": "id"}
+PLAIN = {"password", "grab", "bring", "want", "unpack", "take", "drop", "hide", "torrent_add", "test_message"}
+LATER = {"run", "install"}   # written down where they are begun, since most of them are begun by the clock
+
+
+def deed_of(name, given):
+    """(how the book calls what is asked for, what the request itself tells of it), or None for what is not written down."""
+    def word(key):
+        return found[0] if (found := re.match(r"[a-z][a-z0-9_-]{0,40}", str(given.get(key) or ""))) else ""
+    if name == "add" and given.get("try"):
+        return None
+    if name in TOOLS:
+        return f"held_{'yes' if given.get('accept') else 'no'}" if name == "held" else name, {"tool": word(TOOLS[name]), **({"act": word("action")} if name == "run" else {})}
+    if name in PLAIN:
+        return name, {}
+    if name == "logout":
+        return "logout_all" if given.get("everyone") else "logout", {}
+    if name == "decide":
+        return "decide_back" if given.get("back") else f"decide_{word('what')}", {"title": str(given.get("title") or "")}
+    if name == "torrents":
+        value = given.get("value")
+        return f"torrents_{word('what')}" + ("_files" if given.get("what") == "remove" and isinstance(value, dict) and value.get("files") else ""), {"server": "transmission"}
+    if name == "torrent_settings":
+        values = given.get("values")
+        return "torrent_settings" if "act" not in given else f"torrent_{word('act').replace('-', '_')}", {"server": "transmission", **({"count": len(values)} if isinstance(values, dict) else {})}
+    if name == "app":
+        return "app", {"server": word("app"), "act": ("switch_on" if given.get("value") else "switch_off") if given.get("act") == "switch" else word("act")}
+    if name == "test":
+        return "test", {"server": word("server")}
+    if name == "settings":
+        servers = [s for s in SERVERS if isinstance(given.get(s), dict)]
+        return (("server_set" if given[servers[0]].get("url") else "server_removed"), {"server": servers[0], "title": ", ".join(servers[1:])}) if servers else ("settings", {"parts": sorted(k for k in given if re.fullmatch("[a-z_]{1,30}", k))[:10]})
+    return None
+
+
+def outcome(name, answer, called) -> dict:
+    """How something ended that is over with its answer, for the book. `called` gives the name of a torrent, as far as it is to be told."""
+    kept = [{"title": called(k["id"]), "state": "refused", "code": k["why"], "detail": ""} for k in (answer["kept"] if name == "torrents" else ())]
+    if name == "torrents" and kept:
+        return {"state": "part" if answer["done"] else "refused", "code": kept[0]["code"], "rows": kept}
+    if name == "torrent_add":
+        name = called(answer["hash"])
+        return {**({"title": name} if name else {}), **({"state": "odd", "code": answer["held"] or "there_already"} if answer["held"] or answer["twice"] else {})}
+    if name == "test":
+        return {"detail": answer["detail"]} if answer["code"] == "ok" else {"state": "failed", "code": f"test_{answer['code']}", "detail": answer["detail"]}
+    if name == "test_message" and not answer["sent"]:
+        return {"state": "failed", "code": "message_not_sent"}
+    if name == "app":
+        return {"state": "odd" if answer["said"] == "some_fail" else "done", "code": answer["said"] if answer["said"] != "begun" else ""}
+    if name == "torrent_settings" and answer.get("said") == "closed":
+        return {"state": "odd", "code": "port_closed"}
+    return {}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -106,7 +166,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # ---- in and out
 
     def log_message(self, *args):
-        pass   # addresses hold the names of tools and runs; what was done is in the journal
+        pass   # addresses hold the names of tools and runs; what was done is in the book of the desk
 
     def _send(self, status, body=b"", kind="application/json; charset=utf-8", more=(), keep="no-store"):
         if not self.body_read and (self.command == "POST" or self.headers.get("Content-Length") or self.headers.get("Transfer-Encoding")):
@@ -157,7 +217,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pass
 
     def _handle(self):
-        self.body_read = False
+        self.body_read, self.told = False, 0
         try:
             if not known_host(self.headers.get("Host"), self.server.desk.settings["names"]):
                 self.close_connection = True
@@ -166,24 +226,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self._route()
         except Answer as answer:
-            self._send(answer.status, {"error": answer.code, "detail": answer.detail})
+            self._refuse(answer.status, answer.code, answer.detail)
         except Refused as refused:
-            self._send(409, {"error": refused.code, "detail": refused.detail})
+            self._refuse(409, refused.code, refused.detail)
         except arr.Silent as silent:
-            self._send(502, {"error": silent.code, "detail": silent.detail})
+            if not self.told and silent.code not in records.AWAY:   # a question that a server answered with an error; that one is out of reach is known by itself
+                self.server.desk.records.fault(silent.code, silent.detail, place=f"{self.command} {self.path.split('?')[0][:100]}")
+            self._refuse(502, silent.code, silent.detail)
         except addons.Wrong as wrong:
-            self._send(400, {"error": wrong.code, "detail": str(wrong)})
+            self._refuse(400, wrong.code, str(wrong))
         except (ConnectionError, TimeoutError):
             self.close_connection = True
         except Exception as error:   # the page gets a sentence, the log of the package the place
             self.close_connection = True
-            self.server.trouble(f"{self.command} {self.path.split('?')[0][:100]}: {store.fault(error)}")
-            self._send(500, {"error": "inside", "detail": type(error).__name__})
+            self.server.trouble(f"{self.command} {self.path.split('?')[0][:100]}: {store.fault(error)}", self.told)
+            self._refuse(500, "inside", type(error).__name__)
+
+    def _refuse(self, status, code, detail):
+        """An error, with the number under which the book of the desk has it."""
+        self._send(status, {"error": code, "detail": detail, **({"log": self.told} if self.told and self.server.desk.records.has(self.told) else {})})
 
     do_GET = do_POST = _handle
 
     def _route(self):
-        address = urllib.parse.urlsplit(self.path)
+        try:
+            address = urllib.parse.urlsplit(self.path)
+        except ValueError:   # a visitor can write anything there, and it is no fault of the desk
+            raise Answer(404, "no_page") from None
         path, query = address.path, dict(urllib.parse.parse_qsl(address.query))
         desk = self.server.desk
         if self.command == "GET":
@@ -219,11 +288,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
         now, anyone = desk.clock(), (self.command, found.group(1)) in OPEN
         if not anyone and not self.server.access.signed_in(self.headers.get("X-Desk-Session", ""), now):
             raise Answer(401, "sign_in")
-        self._send(200, act(self._given(SMALL if anyone else LARGE if found.group(1) in BIG else USUAL) if self.command == "POST" else query, now))
+        if self.command == "POST":
+            given, name = self._given(SMALL if anyone else LARGE if found.group(1) in BIG else USUAL), found.group(1).replace("-", "_")
+            return self._send(200, self._recorded(name, act, given, now))
+        self._send(200, act(query, now))
+
+    def _recorded(self, name, act, given, now) -> dict:
+        """Does what was asked for, and writes down what came of it, whatever that is."""
+        about, book = deed_of(name, given), self.server.desk.records
+        if not about:
+            return act(given, now)
+        self.told = n = 0 if name in LATER else book.begin(about[0], **about[1])
+
+        def end(state, code, detail=""):
+            if code == "confirm":   # the page asks somebody first
+                return book.forget(n) if n else None
+            self.told = n or book.begin(about[0], **about[1])
+            book.end(self.told, state, code, detail)
+        try:
+            with book.of(n):
+                answer = act(given, now)
+        except (Answer, Refused) as error:
+            end("refused", error.code, error.detail)
+            raise
+        except addons.Wrong as error:
+            end("refused", error.code, str(error))
+            raise
+        except arr.Silent as error:
+            end(*records.undone(error))
+            raise
+        except Exception as error:
+            end("failed", "inside", type(error).__name__)
+            raise
+        try:
+            if n and "work" in answer:
+                works, kept = answer["work"], answer.get("kept") or ()
+                book.follow(n, works if isinstance(works, list) else [works], [{"title": self.desk.shelf.told(k["server"], k["n"], k["title"]), "state": "refused", "code": k["why"], "detail": k["detail"]} for k in kept])
+            elif n and not book.stays(n):
+                book.end(n, **outcome(name, answer, self.desk.torrents.called))
+        except Exception as error:   # it is done: a fault in writing it down must not make it look as if it was not
+            book.end(n)
+            self.server.trouble(f"{name}, written down: {type(error).__name__}: {error}", n)
+        return answer
 
     def _given(self, limit) -> dict:
         origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlsplit(origin).netloc.lower() != self.headers.get("Host", "").lower():
+        try:
+            other = origin and urllib.parse.urlsplit(origin).netloc.lower() != self.headers.get("Host", "").lower()
+        except ValueError:
+            other = True
+        if other:
             raise Answer(403, "other_site")
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             raise Answer(415, "not_json")
@@ -320,7 +434,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.desk.settings["language"] = language
             self.desk.settings["collection_language"] = self.desk.settings["collection_language"] or language
             self.desk.other_art()   # it saves the settings
-            self.desk.journal("password")
+        self.desk.records.deed("setup")   # only this one is told: whoever comes by could fill the book with those that are refused
         return self._let_in(now)
 
     def _check(self, password, now, who):
@@ -335,9 +449,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not self.server.access.set_up():
             raise Answer(409, "not_set_up")
         if not self._check(given.get("password", ""), now, self.client_address[0]):
-            self.desk.journal("wrong_password")
+            self.desk.records.fault("wrong_password", place=self.client_address[0])
             raise Answer(403, "wrong_password")
-        self.desk.journal("signed_in")
+        self.desk.records.deed("login", place=self.client_address[0])
         return self._let_in(now)
 
     def post_logout(self, given, now):
@@ -355,7 +469,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as error:
             raise Answer(400, str(error)) from None
         with self.desk.lock:
-            self.desk.journal("password")
             self.desk.other_art()
         return self._let_in(now)
 
@@ -512,11 +625,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def get_torrent_settings(self, given, now):
         keeper = self.desk.torrents
-        if not keeper.ready():
-            return {"set": False}
+        return self._torrent_settings(keeper.session(), now) if keeper.ready() else {"set": False}
+
+    def _torrent_settings(self, session, now):
         with self.desk.lock:
             own = {"guard": self.desk.settings["guard"], "veil": self.desk.settings["veil"]}
-        return {**keeper.session(), **own, "set": True, "guarded": keeper.guarded_sites(now)}
+        return {**session, **own, "set": True, "guarded": self.desk.torrents.guarded_sites(now)}
 
     def post_torrent_settings(self, given, now):
         keeper = self._kept()
@@ -524,8 +638,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return {"said": keeper.act_session(str(given["act"]))}
         if not isinstance(given.get("values"), dict):
             raise Answer(400, "not_json")
-        keeper.set_session(given["values"])
-        return self.get_torrent_settings(given, now)
+        return self._torrent_settings(keeper.set_session(given["values"]), now)
 
     # ---- the other programs
 
@@ -542,7 +655,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.desk.apps.board(self._app(given), now, list=given.get("list", ""), start=start, words=given.get("words", "")[:200])
 
     def post_app(self, given, now):
-        return self.desk.apps.act(self._app(given), str(given.get("act")), str(given.get("id", "")), given.get("value"), given.get("confirm") is True)
+        return self.desk.apps.act(self._app(given), str(given.get("act")), str(given.get("id", "")), given.get("value"), given.get("confirm") is True, str(given.get("list") or "")[:40])
 
     def post_hide(self, given, now):
         rooms.hide(self.desk, str(given.get("cause")), now)
@@ -706,14 +819,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             for server in SERVERS:   # once nothing of the rest was refused
                 if isinstance(part := given.get(server), dict):
                     try:
-                        desk.set_server(server, str(part.get("url", "")).strip(), str(part.get("key", "")).strip(), str(part.get("page", "")).strip(), part.get("films") if isinstance(part.get("films"), list) else None, str(part.get("user", "")).strip())
+                        desk.set_server(server, str(part.get("url", "")).strip(), str(part.get("key", "")).strip(), str(part.get("page", "")).strip(), part.get("films") if isinstance(part.get("films"), list) else None, str(part.get("user", "")).strip(), part.get("more") if isinstance(part.get("more"), list) else None)
                     except ValueError:
                         raise Answer(400, "address") from None
             desk.settings.update(chosen)
             if guard:
                 desk.torrents.seen += 1
             desk.save_settings()
-            desk.journal("settings")
             return views.settings(desk)
 
     def post_test(self, given, now):
@@ -727,14 +839,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if kept.get("url") != url or kept.get("user", "") != user:
                     raise Answer(409, "key_needed")
                 key = self.desk.key(server)
+        try:   # whether anything is there at all is known soon; only what is there is given its time
+            if re.match(r"https?://[^/]", url):
+                wire.reach(url)
+        except (OSError, ValueError):
+            return {"code": "no_answer", "detail": ""}
         return test_server(server, url, key, user)
+
+    def get_plex_libraries(self, given, now):
+        """The names of the libraries, for whoever is about to choose among them."""
+        with self.desk.lock:
+            about, key = dict(self.desk.settings["servers"].get("plex", {})), self.desk.key("plex")
+        found = test_server("plex", about["url"], key) if about.get("url") and key else {}
+        return {"libraries": found.get("libraries")}
 
     def post_test_message(self, given, now):
         url = self.desk.settings["message"]["url"]
         return {"sent": bool(url) and notify.send(url, Words(self.desk.settings["language"], WORDS)("message_test"))}
 
-    def get_journal(self, given, now):
-        return {"rows": views.journal(self.desk)}
+    # ---- the two books
+
+    def get_log(self, given, now):
+        number = {k: int(given[k]) if re.fullmatch(r"[0-9]{1,9}", given.get(k, "")) else 0 for k in ("start", "one")}
+        return views.log(self.desk, self._language(given), "faults" if given.get("book") == "faults" else "deeds", state=given.get("state", ""), program=given.get("program", ""), words=given.get("words", "")[:200],
+                         most=records.KEPT if given.get("all") == "1" else records.MANY, **number)
+
+    def post_log_seen(self, given, now):
+        self.desk.records.looked()
+        return {}
+
+    def post_log_clear(self, given, now):
+        if given.get("confirm") is not True:
+            raise Answer(409, "confirm")
+        self.desk.records.clear("faults" if given.get("book") == "faults" else "deeds")
+        return {}
+
+    def post_page_fault(self, given, now):
+        """What went wrong in the page itself, which nobody would see otherwise."""
+        self.desk.records.fault("page", str(given.get("words") or "")[:300], place=str(given.get("place") or "")[:120])
+        return {}
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -775,9 +918,11 @@ class Server(http.server.ThreadingHTTPServer):
             if not self.guests[who]:
                 del self.guests[who]
 
-    def trouble(self, words):
-        """Into the log of the package, each only once an hour and not without end: a visitor can bring them about."""
+    def trouble(self, words, deed=0):
+        """Into the book of the desk, and into the log of the package: there each only once an hour and not without end, since
+        a visitor can bring them about."""
         words = re.sub(r"[\x00-\x1f]", " ", words)[:400]
+        self.desk.records.fault("inside", words, deed=deed)
         with self.counting:
             if self.hour != time.time() // 3600:
                 self.hour, self.told = time.time() // 3600, set()

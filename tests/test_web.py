@@ -17,10 +17,11 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from library_check.words import Words, available
-from library_desk import access, store, web
-from library_desk.desk import Desk
+from library_desk import access, records, store, torrents, web, wire
+from library_desk.desk import Desk, Refused
 from tests import standin
 from tests.test_desk import TOOL, result
 
@@ -58,6 +59,115 @@ class Site(unittest.TestCase):
         status, answer = self.ask("POST", "/api/setup", {"password": "correct horse", "language": "ar"})
         self.assertEqual(status, 200)
         self.session = answer["session"]
+
+
+class Books(Site):
+    """What is asked for on a page stands in the book, with what came of it."""
+
+    def entry(self, **about):
+        rows = self.ask("GET", "/api/log?book=deeds")[1]["rows"]
+        return next((r for r in rows if all(r.get(k) == v for k, v in about.items())), None)
+
+    def test_whatever_a_page_can_ask_for_is_written_down_or_only_a_question(self):
+        quiet = {"setup", "login", "clear", "look", "candidates", "recognise", "who", "read", "seen", "log_seen", "log_clear", "page_fault"}   # who came in and what the page itself broke is written down where it is known
+        for name in [n[5:] for n in dir(web.Handler) if n.startswith("post_")]:
+            self.assertEqual(web.deed_of(name, {}) is None, name in quiet, name)
+
+    def test_a_stranger_cannot_fill_the_books(self):
+        self.sign_in()
+        self.session = ""
+        for _ in range(5):
+            self.assertGreaterEqual(self.ask("POST", "/api/setup", {"password": "another long one", "language": "en"})[0], 400)
+        self.assertEqual(self.ask("GET", "//[x")[0], 404)
+        self.assertEqual(self.ask("POST", "/api/login", {"password": "x"}, Origin="http://[")[0], 403)
+        self.assertEqual(([e["what"] for e in self.desk.records.page("deeds")["rows"] if e["what"] == "setup"], self.desk.records.page("faults")["count"]), (["setup"], 0))
+
+    def test_an_order_whose_answer_never_came(self):
+        """Nobody knows whether it was carried out, and to say that it failed would ask for doing it twice."""
+        self.sign_in()
+        for sent, told in ((True, ("broken", "sent_unheard", "Transmission")), (False, ("failed", "server_slow", "Transmission"))):
+            with mock.patch.object(web.Handler, "_kept", return_value=self.desk.torrents), mock.patch.object(self.desk.torrents, "act", side_effect=wire.Silent("server_slow", "Transmission", sent)):
+                self.assertEqual(self.ask("POST", "/api/torrents", {"what": "stop", "ids": [1]})[1]["error"], "server_slow")
+            entry = self.desk.records.page("deeds")["rows"][0]
+            self.assertEqual((entry["state"], entry["code"], entry["detail"]), told)
+
+    def test_an_order_that_is_not_carried_out(self):
+        self.sign_in()
+        self.assertEqual(self.entry(what="setup")["state"], "done")
+        status, said = self.ask("POST", "/api/grab", {"film": 5, "guid": "x", "indexer": 1})
+        entry = self.entry(what="grab")
+        self.assertEqual((status >= 400, entry["state"], entry["code"], said["log"]), (True, "refused", said["error"], entry["n"]))
+        self.assertEqual(self.ask("GET", f"/api/log?book=faults&one={entry['n']}")[1]["rows"][0]["n"], entry["n"])
+
+    def test_a_question_back_is_not_written_down(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/log-clear", {"book": "deeds"})[1]["error"], "confirm")
+        before = self.ask("GET", "/api/log?book=deeds")[1]["count"]
+        with mock.patch.object(web.Handler, "_kept", return_value=self.desk.torrents), mock.patch.object(self.desk.torrents, "act", side_effect=Refused("confirm")):
+            self.assertEqual(self.ask("POST", "/api/torrents", {"what": "remove", "ids": [1], "value": {"files": True}})[1], {"error": "confirm", "detail": ""})
+        self.assertEqual(self.ask("GET", "/api/log?book=deeds")[1]["count"], before)
+
+    def test_what_goes_wrong_inside_is_told_with_its_place(self):
+        self.sign_in()
+        with mock.patch.object(web.Handler, "_kept", return_value=self.desk.torrents), mock.patch.object(self.desk.torrents, "act", side_effect=KeyError("lost")):
+            status, said = self.ask("POST", "/api/torrents", {"what": "stop", "ids": [1]})
+        entry, fault = self.entry(what="torrents_stop"), self.ask("GET", "/api/log?book=faults")[1]["rows"][0]
+        self.assertEqual((status, said["log"], entry["state"], entry["code"]), (500, entry["n"], "failed", "inside"))
+        self.assertEqual((fault["code"], fault["deed"], "test_web.py" in fault["detail"] or "KeyError" in fault["detail"]), ("inside", entry["n"], True))
+
+    def test_what_is_done_stays_done_when_it_cannot_be_written_down(self):
+        self.sign_in()
+        with mock.patch.object(web, "outcome", side_effect=KeyError("held")):
+            self.assertEqual(self.ask("POST", "/api/settings", {"limit": 77})[0], 200)
+        self.assertEqual((self.entry(what="settings")["state"], self.desk.settings["limit"]), ("done", 77))
+        self.assertIn("held", self.ask("GET", "/api/log?book=faults")[1]["rows"][0]["detail"])
+
+    def test_what_was_left_alone_is_told_one_by_one(self):
+        self.sign_in()
+        with mock.patch.object(web.Handler, "_kept", return_value=self.desk.torrents), mock.patch.object(self.desk.torrents, "act", return_value={"done": 1, "kept": [{"id": 7, "name": "One", "why": "guarded"}]}), mock.patch.object(self.desk.torrents, "called", lambda n: f"name {n}"):
+            self.ask("POST", "/api/torrents", {"what": "stop", "ids": [7, 8]})
+        entry = self.entry(what="torrents_stop")
+        self.assertEqual((entry["state"], entry["code"], [(r["title"], r["state"], r["code"]) for r in entry["rows"]]), ("part", "guarded", [("name 7", "refused", "guarded")]))
+
+    def test_a_test_that_fails_is_a_deed_with_its_reason(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/test", {"server": "radarr", "url": "http://127.0.0.1:1", "key": "x" * 32})[1]["code"], "no_answer")
+        entry = self.entry(what="test")
+        self.assertEqual((entry["server"], entry["state"], entry["code"]), ("radarr", "failed", "test_no_answer"))
+        self.assertNotIn("x" * 32, json.dumps(self.ask("GET", "/api/log?book=deeds&all=1")[1]))
+
+    def test_the_name_of_whoever_could_not_come_in(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/login", {"password": "wrong wrong"})[1]["error"], "wrong_password")
+        fault = self.ask("GET", "/api/log?book=faults")[1]["rows"][0]
+        self.assertEqual((fault["code"], fault["place"]), ("wrong_password", "127.0.0.1"))
+        self.assertNotIn("wrong wrong", json.dumps(fault))
+
+    def test_what_breaks_in_the_page_itself(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/page-fault", {"words": "x is not a function", "place": "log.js:12"})[0], 200)
+        fault = self.ask("GET", "/api/log?book=faults")[1]["rows"][0]
+        self.assertEqual((fault["code"], fault["detail"], fault["place"], self.ask("GET", "/api/frame")[1]["log"]), ("page", "x is not a function", "log.js:12", 1))
+        self.ask("POST", "/api/log-seen", {})
+        self.assertEqual(self.ask("GET", "/api/frame")[1]["log"], 0)
+
+    def test_a_run_ends_in_the_book(self):
+        self.sign_in()
+        self.assertEqual(self.ask("POST", "/api/run", {"id": "library-check", "action": "nothing"})[1]["error"], "no_action")
+        self.assertEqual((self.entry(what="run")["state"], self.entry(what="run")["code"], self.entry(what="run")["tool"]), ("refused", "no_action", "library-check"))
+
+
+class Busy(Site):
+    """A program that takes the call and then has no time for it. That is something else than one that is not there."""
+
+    def test_it_is_told_apart_from_one_that_is_not_there(self):
+        with socket.create_server(("127.0.0.1", 0)) as deaf, mock.patch.object(wire, "TRIAL", .4), mock.patch.object(torrents, "TRIAL", .4):
+            url = f"http://127.0.0.1:{deaf.getsockname()[1]}"
+            self.sign_in()
+            for server in ("transmission", "radarr", "plex"):
+                began = time.monotonic()
+                self.assertEqual(self.ask("POST", "/api/test", {"server": server, "url": url, "key": "a key of it", "user": "x"})[1], {"code": "slow", "detail": ""}, server)
+                self.assertLess(time.monotonic() - began, 5)
 
 
 class SignIn(Site):
@@ -327,7 +437,7 @@ class Language(unittest.TestCase):
 
     def setUp(self):
         self.tables = {n: Words(n, web.WORDS).table for n in available(web.WORDS)}
-        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "tools", "app"))
+        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "down", "torrents", "apps", "tools", "log", "app"))
 
     def test_the_languages_say_the_same_things(self):
         def shape(value):
@@ -356,8 +466,23 @@ class Language(unittest.TestCase):
         source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "torrents.py", "apps.py"))
         codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\(|Packed\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
         self.assertEqual(sorted(codes - set(self.tables["en"]["errors"]) - set(self.tables["en"]["cannot"])), [])
-        journal = set(re.findall(r'journal\("([a-z_]+)"', source))
-        self.assertEqual(sorted(journal ^ set(self.tables["en"]["journal_whats"])), [])
+        table, deeds = self.tables["en"], set(re.findall(r'(?:deed|begin)\("([a-z_]+)"', source + text_of(HERE, "records.py"))) - {"log_read"}
+        deeds |= web.PLAIN | set(web.TOOLS) - {"held"} | {"held_yes", "held_no", "logout", "logout_all", "server_set", "server_removed", "settings", "test", "app", "desk_updated", "desk_started", "held", "torrent_settings"}
+        deeds |= {f"torrents_{what}" for what in torrents.METHODS} | {"torrents_remove_files"} | {f"decide_{what}" for what in ("fine", "parts", "hidden", "back")} | {"torrent_port_test", "torrent_blocklist_update"} | set(records.OLDER.values())
+        self.assertEqual(sorted(deeds ^ set(table["deeds"])), ["other"])
+        faults = set(re.findall(r'\bfault\("([a-z_]+)"', source + text_of(HERE, "records.py"))) | set(records.AWAY) | {"server_said"}
+        self.assertEqual(sorted(faults ^ set(table["faults"])), ["other"])
+        told = set(re.findall(r'"code": "([a-z_]+)"', source)) - {"ok", "damaged", "code", "tool", "unread"}
+        tests = set(table["tests"]) - {"ok"}
+        self.assertEqual(sorted(code for code in tests if f'"{code}"' not in source), [])
+        self.assertEqual(sorted({f"test_{code}" for code in tests} - set(table["log_reasons"])), [])
+        reasons = set(re.findall(r'(?:end|deed)\([^)\n]*"(?:done|odd|refused|failed|broken)", "([a-z_]+)"', source + text_of(HERE, "records.py")))
+        self.assertGreater(len(reasons), 5)
+        words = [set(table[name]) for name in ("log_reasons", "errors", "cannot", "why", "app_said")]
+        self.assertEqual(sorted(code for code in (reasons | told) - tests - {"code"} if not any(code in w for w in words)), [])
+        self.assertEqual(sorted(set(table["log_help"]) - set.union(*words)), [])
+        self.assertEqual(sorted({f"run_{state}" for state in ("failed", "exit", *records.ENDS)} - {"run_finished", "run_stopped", "run_skipped"} - set(table["log_reasons"])), [])
+        self.assertEqual(sorted(set(records.SURE) | {"runs", "all", "now", "over", "order"}), sorted(table["log_states"]))
         from library_desk.engine import WHY
         self.assertEqual(sorted(set(WHY.values()) - set(self.tables["en"]["why"])), [])
         from library_desk.judge import STATES

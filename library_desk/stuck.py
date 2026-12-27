@@ -174,6 +174,7 @@ def drop(desk, rows, block, again, now) -> dict:
     """Deletes downloads with their files, through the server they came for. What must not go is left alone and told with
     its reason. The library keeps what it has. `block`: this release is not taken again. `again`: another one is looked for."""
     shelf, items, kept, works, details = desk.shelf, {}, {}, [], {}
+    desk.records.note(count=len(rows), block=bool(block), again=bool(again), server=rows[0]["server"] if len({r["server"] for r in rows}) == 1 else "")
     if not 1 <= len(rows) <= MANY:
         raise shelf.refused("out_of_range", f"1–{MANY}")
     if again and not block:   # the same one would be the first to be found
@@ -195,7 +196,6 @@ def drop(desk, rows, block, again, now) -> dict:
             kept[key] = error.code
     if works:
         going = [item for _, item in works]
-        desk.journal("drop", count=len(works), block=bool(block), again=bool(again))
         shelf.go([(job, lambda item=item: _drop(desk, item, going, block, again)) for job, item in works])
     return {"work": [job["id"] for job, _ in works], "kept": [{"server": key[0], "n": key[1], "title": _title(desk, items[key]) if key in items else "", "why": why, "detail": details.get(key, "")} for key, why in kept.items() if why]}
 
@@ -468,7 +468,7 @@ def examine(desk, server, n, now, series=None) -> dict:
         has = rows[0]["has"]
     files, whence = (disk["files"], "disk") if disk["files"] is not None else _told(torrent, found.get("listed"))
     names = [name for name, _ in [*files, *disk["unpacked"]]]
-    known = {"waits": _waits(row), "language": (one or {}).get("language", ""), "other": server == "radarr" and bool(one) and _another(library, item, one), "disc": item["cause"] == "disc" or any(DISC.search(name) for name in names), "names": names if whence else None, "title": about["title"]}
+    known = {"waits": _waits(torrent or row), "language": (one or {}).get("language", ""), "other": server == "radarr" and bool(one) and _another(library, item, one), "disc": item["cause"] == "disc" or any(DISC.search(name) for name in names), "names": names if whence else None, "title": about["title"]}
     several = sum(_kind(name, about["title"]) == "film" for name in names) > 1   # which of them it is, nobody can say here
     new = None if server == "lidarr" or several and server == "sonarr" else _new(item, BLIND if several else disk, (film or one or {}).get("language", ""))
     if server == "sonarr" and rows:   # a dub is not chosen beforehand where it would take the place of the original
@@ -626,8 +626,17 @@ def _beside_has(film, has, new) -> str:
 def _ready(desk, server, n, now) -> dict:
     """A download that something can be done with: it is there, whole, and nothing is being done with it already."""
     item = _item(desk, server, n, now)
-    if desk.shelf.busy(server, n) or _waits(_torrent_of(desk, item, now)):
-        raise desk.shelf.refused("busy" if desk.shelf.busy(server, n) else "not_whole")
+    desk.records.note(server=server, title=desk.shelf.told(server, n, _title(desk, item)))
+    if desk.shelf.busy(server, n):
+        raise desk.shelf.refused("busy")
+    row = _torrent_of(desk, item, now)
+    if _waits(row):   # the list can be some minutes old, and by now it may be whole. What is not known anew stays as it was
+        try:
+            row = _known(desk, item, row) or row
+        except (arr.Silent, desk.shelf.refused):
+            pass
+    if _waits(row):
+        raise desk.shelf.refused("not_whole")
     return item
 
 
@@ -646,7 +655,6 @@ def unpack(desk, server, n, now) -> int:
     if why:
         raise desk.shelf.refused(why)
     job = _begin(desk, "unpack", item, now)
-    desk.journal("unpack", server=server)
     return desk.shelf.go([(job, lambda: _unpack(desk, job, item, boxes))])[0]
 
 
@@ -676,7 +684,6 @@ def take(desk, server, n, files, now, series=None) -> int:
         raise desk.shelf.refused("disc")
     _agreed(desk, item, _chosen(desk, item, files, series)[0], files)
     job = _begin(desk, "take", item, now)
-    desk.journal("take", server=server, count=len(files))
     return desk.shelf.go([(job, lambda: _take(desk, job, item, files, series))])[0]
 
 

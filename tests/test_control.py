@@ -14,6 +14,7 @@ import time
 from unittest import mock
 
 from library_desk import access, web
+from library_desk.wire import Silent
 from tests import apps, library, test_stuck, test_web, transmission
 from tests.transmission import KEY, PRIVATE
 
@@ -121,10 +122,48 @@ class Torrents(Control):
 
     def test_one_is_added(self):
         self.post("torrent-add", {"link": "ftp://somewhere"}, 409)
-        with mock.patch.object(type(self.desk.torrents), "add", return_value={"id": 1, "name": "A", "hash": "B", "twice": False}) as add:
+        with mock.patch.object(type(self.desk.torrents), "add", return_value={"id": 1, "name": "A", "hash": "B", "twice": False, "held": ""}) as add:
             large = base64.b64encode(bytes(2_000_000)).decode()   # larger than what a page usually may send
             self.assertEqual(self.post("torrent-add", {"file": large})["name"], "A")
         self.assertEqual(add.call_args.args[0]["file"], large)
+
+    def late(self, *methods):
+        """Transmission does what these say, and its answer does not come in time. After that it says nothing any more."""
+        real, given = type(self.desk.torrents._server()).call, []
+
+        def call(server, method, *args, **more):
+            if given:
+                raise Silent("server_slow", "Transmission")
+            out = real(server, method, *args, **more)
+            if method in methods:
+                given.append(method)
+                if methods[-1] == "":
+                    raise Silent("server_slow", "Transmission", True)
+            return out
+        return mock.patch.object(type(self.desk.torrents._server()), "call", call)
+
+    def entry(self):
+        return {k: self.desk.records.page("deeds")["rows"][0][k] for k in ("what", "state", "code", "title")}
+
+    def test_what_was_done_does_not_look_failed(self):
+        """Only the questions after an order were not answered."""
+        with self.late("session-set"):
+            self.assertTrue(self.post("torrent-settings", {"values": {"alt-speed-enabled": True}})["set"])
+        self.assertEqual((self.entry()["state"], self.client.settings["alt-speed-enabled"]), ("done", True))
+        self.client.brings["magnet:?xt=urn:btih:" + "4d" * 20] = transmission.torrent(77, "New.Film.2020")
+        with self.late("torrent-add"):
+            self.assertEqual(self.post("torrent-add", {"link": "magnet:?xt=urn:btih:" + "4d" * 20})["held"], "not_looked")
+        self.assertEqual(self.entry(), {"what": "torrent_add", "state": "odd", "code": "not_looked", "title": "New.Film.2020"})
+        self.fresh()
+        with self.late("torrent-stop", ""):
+            self.post("torrents", {"what": "stop", "ids": [2]}, 502)
+        self.assertEqual((self.entry()["state"], self.entry()["code"], self.client.torrents[2]["status"]), ("broken", "sent_unheard", 0))
+
+    def test_a_torrent_that_is_hidden_is_not_named_in_the_book(self):
+        self.desk.settings["veil"] = ["music"]
+        self.fresh()
+        self.post("torrents", {"what": "stop", "ids": [7]})
+        self.assertNotIn("Twin", json.dumps(self.desk.records.page("deeds")))
 
     def test_a_word_is_no_yes(self):
         self.assertEqual(self.post("torrents", {"what": "remove", "ids": [2], "value": {"files": True}, "confirm": "false"}, 409)["error"], "confirm")

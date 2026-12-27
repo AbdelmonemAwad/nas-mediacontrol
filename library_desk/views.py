@@ -9,9 +9,6 @@
 """What the pages show, put together from the desk in one language."""
 from __future__ import annotations
 
-import json
-import os
-
 from . import addons, apps, engine, judge, store
 from .desk import GOOD, SERVERS, Refused
 
@@ -203,18 +200,15 @@ def settings(desk):
             "guard": desk.settings["guard"], "veil": desk.settings["veil"], "folders": desk.settings["folders"], "ports": apps.PORTS, "names_of": apps.NAMES}
 
 
-def journal(desk):
-    try:
-        lines = store.read(os.path.join(desk.data, "journal.log"), 60_000, end=True).decode("utf-8", "replace").splitlines()[-150:]
-    except OSError:
-        return []
-    out = []
-    for line in reversed(lines):
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            continue   # the first line may be cut
-    return out
+def log(desk, language, book, **query) -> dict:
+    """A page of one of the two books, with the names of the tools that stand in it and how each server answers."""
+    out = desk.records.page(book, **query)
+    names = {n: addons.say(d, d["name"], language) for n, d in desk.tools.items()}
+    acts = {n: {a["id"]: addons.say(d, a["label"], language) for a in d["actions"]} for n, d in desk.tools.items()}
+    for row in out["rows"]:
+        if row["tool"]:
+            row["act_name"] = acts.get(row["tool"], {}).get(row.get("act"), "")
+    return {**out, "names": {p: names.get(p) or apps.NAMES.get(p, p) for p in out["programs"]}, "tools": [p for p in out["programs"] if p in desk.tools], "servers": {s: a for s, a in desk.records.answers().items() if desk.has(s)}}
 
 
-__all__ = ["Refused", "card", "findings", "home", "journal", "output", "settings", "tool"]
+__all__ = ["Refused", "card", "findings", "home", "log", "output", "settings", "tool"]

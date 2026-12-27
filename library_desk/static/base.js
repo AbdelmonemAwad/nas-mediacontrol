@@ -62,6 +62,8 @@ const ICONS = {
   pause: 'M8.5 6v12M15.5 6v12',
   plus: 'M12 5v14M5 12h14',
   flow: 'M7.5 4v13m-3.5-3.5L7.5 17l3.5-3.5M16.5 20V7M13 10.5 16.5 7l3.5 3.5',
+  log: 'M6 3.5h9l3.5 3.5v13.5H6zM9.5 9.5h5M9.5 13h5.5M9.5 16.5h3.5',
+  more: 'm7 10 5 5 5-5',
   apps: 'M12 3.5 19.5 8v8L12 20.5 4.5 16V8zM4.5 8l7.5 4.2L19.5 8M12 12.2v8.3',
   slow: 'M5 17a7.5 7.5 0 1 1 14 0M12 13.5 9 9.5M4 20h16',
   falls: 'M7 5v14m-3.5-3.5L7 19l3.5-3.5M13 7h7M13 12h5M13 17h3',
@@ -120,7 +122,7 @@ async function api(method, path, body) {
   }
   if (answer.ok) return data;
   if (answer.status === 401 && about.signed_in) { about.signed_in = false; show(); }
-  throw Object.assign(new Wrong(because(data.error, data.detail)), { code: data.error });
+  throw Object.assign(new Wrong(because(data.error, data.detail)), { code: data.error, log: data.log });
 }
 const get = (path, values = {}) => api('GET', path + '?' + new URLSearchParams({ l: about.language, ...values }));
 const post = (path, body = {}) => api('POST', path, body);
@@ -144,7 +146,7 @@ const doing = (what, answer) => async event => {
   try { await what(); }
   catch (error) {
     if (!(error instanceof Wrong)) throw error;
-    if (answer) { answer.className = 'answer bad'; answer.textContent = error.message; } else tell(error.message);
+    if (answer) { answer.className = 'answer bad'; answer.textContent = error.message; } else if (error.log) tell(error.message, t('log_why'), () => go(`#/log/deeds/${error.log}`)); else tell(error.message);
   } finally { button.removeAttribute('aria-disabled'); }
 };
 const button = (text, what, given = {}) => h('button', { type: 'button', class: 'btn', onclick: doing(what), ...given }, text);

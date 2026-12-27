@@ -46,7 +46,7 @@ class Place(unittest.TestCase):
         if self.network:
             self.url = self.start(self.house)
         else:
-            near = mock.patch.object(Transmission, "ask", lambda server, call, body, timeout: self.house.ask(body))
+            near = mock.patch.object(Transmission, "ask", lambda server, call, body, timeout, order: self.house.ask(body))
             near.start()
             self.addCleanup(near.stop)
         self.desk.clock, self.desk.settings = lambda: self.now, copy.deepcopy(self.plain)
@@ -186,6 +186,28 @@ class Reading(Place):
         self.rows()
         self.assertEqual(self.keeper.silent, "")
         self.assertEqual(self.keeper.pulse([1])["rows"][0]["id"], 1)
+
+    def test_one_that_is_slow_and_was_away_is_read_again_soon(self):
+        self.rows()
+        self.keeper.took = 60
+        self.now += torrents.REST
+        with mock.patch.object(Transmission, "call", side_effect=Silent("server_slow", "Transmission")):
+            self.rows()
+        self.assertEqual(self.keeper.silent, "server_slow")
+        self.now += torrents.QUIET
+        self.assertEqual((len(self.rows()), self.keeper.silent), (10, ""))
+
+    def test_what_moves_is_not_asked_for_beside_a_long_question(self):
+        self.rows()
+        self.keeper.server.at = [{}]
+        asked = len(self.house.asked)
+        self.assertEqual((self.keeper.pulse([1]), len(self.house.asked)), ({"busy": True}, asked))
+
+    def test_an_answer_ends_what_was_said_of_its_silence(self):
+        self.rows()
+        self.keeper.silent = "server_slow"
+        self.keeper.pulse([1])
+        self.assertEqual(self.keeper.silent, "")
 
     def test_one_that_never_answers_keeps_a_page_waiting_for_a_moment(self):
         self.house.hold = threading.Event()
@@ -547,11 +569,22 @@ class Guard(Place):
         self.house.mute = 500
         self.refused("server_said", self.keeper.may_go, ["02" * 20])
 
-    def test_a_line_in_the_journal_without_titles(self):
-        self.keeper.act("stop", [1, 2, 3])
-        with open(self.desk._path("journal.log"), encoding="utf-8") as f:
-            last = json.loads(f.read().splitlines()[-1])
-        self.assertEqual(last, {"at": NOW, "what": "torrents", "act": "stop", "count": 2})
+    def test_the_longer_it_needs_the_less_often_it_is_asked(self):
+        """Transmission does nothing else while it tells of thousands of torrents."""
+        def asked():
+            return len([1 for m, a in self.house.calls("torrent-get") if "ids" not in a])
+        self.keeper.page(NOW)
+        first, self.keeper.took = asked(), 70
+        for later, more in ((100, 0), (torrents.REST - 1, 0), (torrents.REST + 1, 1)):
+            self.now = NOW + later
+            self.keeper.page(self.now)
+            self.assertEqual(asked(), first + more, later)
+
+    def test_what_is_hidden_is_not_named_in_the_book(self):
+        rows = {r["id"]: r for r in self.keeper.page(NOW)["rows"]}
+        self.assertEqual((self.keeper.called(7), self.keeper.called(rows[7]["hash"])), (rows[7]["name"],) * 2)
+        self.desk.settings["veil"] = [rows[7]["folder"]]
+        self.assertEqual((self.keeper.called(7), self.keeper.called(999)), ("", ""))
 
     def test_by_chance(self):
         """Many small lists and acts, looked over with a measure of its own: what a guarded torrent has does not change, and no file of one that stays goes."""
@@ -779,7 +812,7 @@ class Adding(Place):
             return out
         with mock.patch.object(torrents, "BLINK", .05):
             with mock.patch.object(Transmission, "call", call):
-                self.assertRaises(Silent, self.keeper.add, {"link": self.MAGNET}, NOW)
+                self.assertEqual(self.keeper.add({"link": self.MAGNET}, NOW)["held"], "not_looked")   # it is there, and that has to be told
             self.assertEqual(self.learns(30), [0])
 
     def test_a_file_that_is_wanted_again(self):
