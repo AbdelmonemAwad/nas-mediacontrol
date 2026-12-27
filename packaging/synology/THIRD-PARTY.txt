@@ -30,5 +30,5 @@ a zip archive, in the folder pip-*.dist-info/licenses. Source: https://github.co
 The typeface of the pages is IBM Plex Sans Arabic, unchanged: app/mediacontrol/static/font-*.woff2. Copyright (c) 2017 IBM
 Corp. with Reserved Font Name "Plex", SIL Open Font License 1.1, licences/ibm-plex.txt. Source: https://github.com/IBM/plex
 
-A project that is set up inside the desk is not part of this package. The desk gets it from GitHub, and its packages from
+A project that is set up inside the app is not part of this package. The app gets it from GitHub, and its packages from
 PyPI, when that is asked for on its page; each is under the licence of its own authors.

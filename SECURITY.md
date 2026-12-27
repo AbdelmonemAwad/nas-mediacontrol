@@ -13,15 +13,15 @@ and the reporter credited in it, unless they ask not to be.
 
 ## What is supported
 
-The newest version on `main`, and the newest release where there are releases.
+The newest release, and the newest version on `main`.
 
 ## Worth knowing
 
 - The check holds an API key of Radarr and one of Sonarr while it runs. Such a key can do everything in
   that server. The check sends GET requests only, prints no key, and writes none; a way to make it do
   otherwise is a vulnerability.
-- **NAS MediaControl keeps the keys** of Radarr, Sonarr and, when it is given one, Plex, in files only its own account can
-  read, because it works at night. They are as readable as that account's files are: an administrator of the machine can read them. The
+- **NAS MediaControl keeps the keys** of Radarr, Sonarr and every other program it is given one of, and the login of
+  Transmission, in files only its own account can read, because it works at night. They are as readable as that account's files are: an administrator of the machine can read them. The
   page never shows a key again, and a new address needs its key again.
 - NAS MediaControl is made for the network at home and speaks plain HTTP: who can listen there can read the password
   as it is typed. Do not open its port to the internet. The password is kept as a scrypt hash; until one is
@@ -33,13 +33,15 @@ The newest version on `main`, and the newest release where there are releases.
   Nothing separates the two. So nothing is downloaded before somebody who is signed in asks for it, and for a project
   that does not ship with the app the password is asked for again. What ships is pinned to one commit; its packages come
   from PyPI in the versions the project names, without a checksum. *Update* takes the newest release as it is.
-- The app changes something in Radarr or Sonarr only when a button is pressed, and asks before anything that replaces a file:
+- The app changes something in another program only when a button is pressed, and asks before anything that replaces a file:
   before a download is taken in, and before another copy is chosen, which the server puts in the place of the present
-  one when it has come. A file that came after the page was read is not replaced. A way to
+  one when it has come. When a download is taken in, a file that came after the page was read is not
+  replaced. A way to
   bring that about from another page, or without a session, is a vulnerability.
 - Posters come through the app, from an address that holds a secret word only the page is told. It is another one
   after *Sign out every device* and after a new password.
-- A tool in a container runs the commands of its own compose file; the app sends the name of one of them. A tool's token lets it report its own runs and nothing else. It stands in
+- A tool in a container runs the commands of its own compose file; the app sends the name of one of them and values for the variables listed there, never a
+  command. A tool's token lets it report its own runs and nothing else. It stands in
   that compose file, so whoever can read the file has it; the tool's page makes a new one.
 - The files for Kometa are given to whoever knows their address, which holds a secret word, since Kometa cannot
   sign in. They name titles.

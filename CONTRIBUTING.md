@@ -9,7 +9,7 @@ whose result can be shown inside Plex.
 - **English** in code and documentation. The words of the pages and the collections are in
   `library_check/i18n/` and `mediacontrol/i18n/`, one file for each language, those of a tool in its
   `addon.<language>.json`, and the description in the Package Center in `packaging/synology/i18n/`; Arabic script
-  belongs there only. Every text has to be there in every language: one you cannot write yet stands there in English
+  belongs there and in `README.ar.md` only. Every text has to be there in every language: one you cannot write yet stands there in English
   until it follows.
 - **A new language** is these files under its two letters, and one line in `packaging/synology/check.py` with the
   letters DSM has for it. Every form its numbers take has to be there (`counted`); the tests say which are missing.

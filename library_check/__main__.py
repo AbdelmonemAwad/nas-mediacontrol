@@ -83,7 +83,7 @@ def main(argv=None) -> int:
     parser.add_argument("--result", metavar="FILE", help="also write the findings here in every language, for a program that shows them")
     parser.add_argument("--lang", default="en", choices=words.available(), help="the language of the page and the collections")
     parser.add_argument("--kometa-lang", choices=words.available(), help="the language of the collections when it differs; their name is in it, and another name is another collection in Plex")
-    parser.add_argument("--ignore", metavar="FILE", help="JSON of what was looked at and is right; see the README")
+    parser.add_argument("--ignore", metavar="FILE", help="JSON of what was looked at and is right; see docs/library-check.md")
     parser.add_argument("--save", metavar="DIR", help="keep what was read, to check it again without the servers")
     parser.add_argument("--load", metavar="DIR", help="read what --save kept instead of the servers")
     parser.add_argument("--version", action="version", version=__version__)

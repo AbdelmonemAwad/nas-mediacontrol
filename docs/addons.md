@@ -117,8 +117,8 @@ Many tools end with exit code 0 although they failed. So what a tool prints coun
 4. Otherwise: **finished**.
 
 These are plain text, looked for as they stand, and so is `started`, which only a tool that is watched may need (see
-below). `facts` takes what follows a text up to the end of the line or a `|`. The descriptions that come with Library
-Desk use regular expressions there; one that is added cannot, since a pattern can be written that never comes to an end.
+below). `facts` takes what follows a text up to the end of the line or a `|`. The descriptions that come with the
+app use regular expressions there; one that is added cannot, since a pattern can be written that never comes to an end.
 
 ### A tool that is watched
 

@@ -8,16 +8,18 @@ are, so that a newer version finds the settings and the rights of the one before
 
 ## Install
 
-1. Get `NAS-MediaControl-<version>-x86_64.spk`: from the *package* run of a commit under Actions, or built on Linux with
+1. Get `NAS-MediaControl-<version>-x86_64.spk` from
+   [Releases](https://github.com/AbdelmonemAwad/nas-mediacontrol/releases/latest), or build it on Linux with
    `packaging/synology/build.sh`.
 2. Package Center, **Manual Install**, choose the file. DSM says that the publisher is unknown: the package is not
    signed by Synology. Its sum is in the `.sha256` beside it.
 3. Open **NAS MediaControl** from the main menu, or `http://<address of the NAS>:8780`, and choose a password **right
    away**: until one is chosen, whoever opens the page first chooses it.
 4. Under **Apps**, enter the addresses and API keys of Radarr and Sonarr, and of any other program you want to see and
-   control from here. When they run on the same NAS, use `http://127.0.0.1:<port>`, and give the address your browser uses
-   in the last field. Transmission wants the name and password of its own page.
-5. Start the first check, and set its schedule.
+   control from here. When they run on the same NAS, use `http://127.0.0.1:<port>`, and enter the address you open them
+   with under **Address for your browser**. Transmission wants the name and password of its own page.
+5. Under **Tools**, **Library check**, press *Check now*. Then tick *Start by itself* under *Schedule*; until then the check runs only
+   when you start it. 03:30 every night is filled in.
 
 **A newer version** is installed the same way, over the one that is there. Settings, findings, history and the tools set up
 inside the app stay.
@@ -25,6 +27,9 @@ inside the app stay.
 If the page does not open, the firewall of DSM may be closed for it: Control Panel, Security, Firewall. Allow port 8780
 for your home network only. The page speaks plain HTTP and is made for the network at home; do not forward the port on
 the router.
+
+Open the page by the address of the NAS or by its short name, such as `http://nas:8780` or `http://nas.local:8780`. Another name with a
+dot in it, such as `nas.example.com`, is refused until it is entered in Settings under **Other names of this machine**.
 
 Tools in containers come from another network, Docker's own. For them allow the subnet that Container Manager shows
 under Network as well, or give the container `network_mode: host` and the address `http://127.0.0.1:8780`.
@@ -89,19 +94,15 @@ Shared Folder, Edit, Permissions, **System internal user**, `librarydesk`, read 
 | Keys and the hash of the password, readable by the account only | `/var/packages/LibraryDesk/var/data/keys` |
 | Tools set up inside the app, each with what it keeps | `/var/packages/LibraryDesk/var/data/addons/<tool>/inside` |
 | Log of the package | `/var/packages/LibraryDesk/var/desk.log` |
-| What was asked for and what went wrong, as shown under **Logs** | `/var/packages/LibraryDesk/var/data/deeds.log` and `faults.log` |
+| What was asked for and what went wrong, as shown under **Log** | `/var/packages/LibraryDesk/var/data/deeds.log` and `faults.log` |
 
-**Forgotten password:** stop the package, delete `keys/password.json` there as an administrator, start it again.
+**Forgotten password:** stop the package, sign in over SSH as an administrator, run
+`sudo rm /var/packages/LibraryDesk/var/data/keys/password.json`, and start the package again. Then choose a new password right away.
+Everything else stays.
 
 **Removing the package** also removes the `keys` folder. DSM keeps the rest of that folder, so that a later installation
 finds its settings and what was found; an administrator can delete it once it is no longer wanted. After the removal it is found as `@appdata/LibraryDesk` on the volume the package was installed on.
 
 ## What was tested
 
-At every change the package is built on Linux, taken apart, and started with its own scripts as an ordinary account: it
-starts, checks a stand-in Radarr and Sonarr, keeps what it found over a restart, says so when its port is taken, and
-leaves no process behind.
-By hand: version 0.2.0 was installed on DSM 7.2.1 and checked a library of several thousand films there.
-Versions 0.3.0 and 0.4.0 were then installed one over the other through **Manual Install**: the sign-in, the servers, the
-schedule, what was found and what was left out all stayed.
-**Not tested yet:** a tool set up inside the app on DSM, and the right to the download folder.
+What was tried on DSM 7.2.1, with which versions, and what was not: [testing.md](testing.md#on-a-synology-nas).
