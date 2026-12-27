@@ -14,7 +14,7 @@
 
   * a source file opens with the licence and copyright lines, as at the top of this one;
   * no address but those kept for examples, no hardware address, no key or token;
-  * Arabic only in the translation files, so that the code can be read, and changed, by everyone;
+  * Arabic only in the translation files and the Arabic README, so that the code can be read, and changed, by everyone;
   * a page builds no markup out of text, since the text comes from file names and from other programs.
 """
 import ipaddress
@@ -25,7 +25,7 @@ import sys
 
 SOURCE = {".py", ".yml", ".yaml", ".sh"}
 PAGES = {".js", ".css"}   # the same lines in a comment of their own kind
-TRANSLATIONS = re.compile(r"/i18n/|/addon\.ar\.json$")
+TRANSLATIONS = re.compile(r"/i18n/|/addon\.ar\.json$|^README\.ar\.md$")
 EXAMPLES = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "127.0.0.0/8", "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "192.168.1.0/24", "10.0.0.0/24")]
 ADDRESS = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 SECRETS = {

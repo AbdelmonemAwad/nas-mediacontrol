@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" width="1200" height="300" role="img" aria-label="NAS MediaControl - The films, series and music on your NAS, looked after from one page">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="100%" stop-color="#E6F3EE"/></linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.1" fill="#0C1A16" opacity=".07"/></pattern>
+  </defs>
+  <rect x=".5" y=".5" width="1199" height="299" rx="14" fill="url(#bg)" stroke="#BFD5CC" stroke-opacity=".7"/>
+  <rect width="1200" height="300" rx="14" fill="url(#dots)"/>
+  <g transform="translate(862 160) rotate(-14)"><rect x="-46" y="-66" width="92" height="132" rx="10" fill="#FFFFFF" stroke="#BFD5CC" stroke-width="1.5"/><path d="M-24 -34 L8 -14 L-24 6 Z" fill="#0C7F63"/><rect x="-28" y="34" width="56" height="5" rx="2.5" fill="#BFD5CC"/><rect x="-28" y="45" width="36" height="5" rx="2.5" fill="#BFD5CC"/></g>
+  <g transform="translate(1102 160) rotate(14)"><rect x="-46" y="-66" width="92" height="132" rx="10" fill="#FFFFFF" stroke="#BFD5CC" stroke-width="1.5"/><g transform="translate(8 -4)" fill="#B97A14"><ellipse cx="-13" cy="8" rx="9" ry="7"/><ellipse cx="17" cy="2" rx="9" ry="7"/><path d="M-8 8 V-34 L26 -41 V2 H21.500 V-26 L-3.500 -21 V8 Z"/></g><rect x="-28" y="34" width="56" height="5" rx="2.5" fill="#BFD5CC"/><rect x="-28" y="45" width="36" height="5" rx="2.5" fill="#BFD5CC"/></g>
+  <g transform="translate(904 72)"><svg width="156" height="156" viewBox="0 0 512 512"><defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a7d69"/><stop offset="1" stop-color="#0a4438"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset=".3" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="ribbon" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#f1fbf7"/><stop offset="1" stop-color="#c4f0e1"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ground)"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="url(#edge)" stroke-width="3"/>
+  <path fill="url(#ribbon)" fill-rule="evenodd" d="M164 80H348a28 28 0 0 1 28 28V420a12 12 0 0 1-19 9.800L256 356 155 429.800A12 12 0 0 1 136 420V108a28 28 0 0 1 28-28z
+    M170 112h20a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10h-20a10 10 0 0 1-10-10v-12a10 10 0 0 1 10-10z
+    M170 184h20a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10h-20a10 10 0 0 1-10-10v-12a10 10 0 0 1 10-10z
+    M170 256h20a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10h-20a10 10 0 0 1-10-10v-12a10 10 0 0 1 10-10z
+    M322 112h20a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10h-20a10 10 0 0 1-10-10v-12a10 10 0 0 1 10-10z
+    M322 184h20a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10h-20a10 10 0 0 1-10-10v-12a10 10 0 0 1 10-10z
+    M322 256h20a10 10 0 0 1 10 10v12a10 10 0 0 1-10 10h-20a10 10 0 0 1-10-10v-12a10 10 0 0 1 10-10z"/>
+</svg></g>
+  <rect x="64" y="96" width="4" height="108" rx="2" fill="#0C7F63"/>
+  <text x="92" y="140" font-family="ui-sans-serif,-apple-system,Segoe UI,Inter,Helvetica,Arial,sans-serif" font-size="54" font-weight="700" fill="#0C1A16" letter-spacing="-1">NAS MediaControl</text>
+  <text x="94" y="182" font-family="ui-sans-serif,-apple-system,Segoe UI,Inter,Helvetica,Arial,sans-serif" font-size="20" font-weight="500" fill="#4D6059">The films, series and music on your NAS, looked after from one page</text>
+  <text x="94" y="216" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" fill="#5F736B">Plex &#183; Radarr &#183; Sonarr &#183; Lidarr &#183; Transmission &#183; Synology DSM 7.2 package</text>
+</svg>
