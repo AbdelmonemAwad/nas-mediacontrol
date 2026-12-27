@@ -18,6 +18,7 @@ import io
 import json
 import os
 import pathlib
+import random
 import re
 import socket
 import struct
@@ -91,11 +92,22 @@ def ask(port, path, body=None, session=""):
         return json.loads(answer.read())
 
 
+def free_port():
+    """One below those the system hands out by itself: the port is free for a moment between two starts, and another
+    test that asks for any port could be given it."""
+    for port in random.sample(range(20000, 30000), 50):
+        with socket.socket() as s:
+            try:
+                s.bind(("0.0.0.0", port))
+                return port
+            except OSError:
+                pass
+    raise SystemExit("no free port between 20000 and 30000")
+
+
 def life(path, info):
     """Installed, started, used, upgraded, stopped."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     with tempfile.TemporaryDirectory() as place:
         place = pathlib.Path(place)
         for folder in ("spk", "target", "var"):
