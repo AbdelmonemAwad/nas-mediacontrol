@@ -46,10 +46,10 @@ def _down(desk, now):
     shelf = desk.shelf
     shelf.queue(now)
     shelf.torrents(now)   # both are asked for first: how often they changed is a part of the version
-    library, begun, keeper = shelf.books(), shelf.under_way(), shelf.keeper
+    library, begun, keeper, vain = shelf.books(), shelf.under_way(), shelf.keeper, shelf.in_vain()
     of = [library.of(r["link"]) for r in _rows(desk, now) if r["level"] == "high"]
     faulty = {one["id"] for server, one in of if one and server == "radarr"}
-    return shelf.once("down", lambda: insights.downloads(shelf.books(), shelf.rows, shelf.without("hidden"), begun, faulty, shelf.torrents(now), set(shelf.unpacked)), keeper and keeper.seen, *begun.items(), *sorted(faulty), *sorted(shelf.unpacked))
+    return shelf.once("down", lambda: insights.downloads(shelf.books(), shelf.rows, shelf.without("hidden"), begun, faulty, shelf.torrents(now), set(shelf.unpacked), vain), keeper and keeper.seen, *begun.items(), *sorted(faulty), *sorted(shelf.unpacked), *sorted(vain))
 
 
 def hide(desk, cause, now):

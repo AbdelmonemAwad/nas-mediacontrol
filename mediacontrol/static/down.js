@@ -162,7 +162,7 @@ async function downPage(mine) {
   const advised = (r, d) => d.advice === 'take' && films(r) && d.has ? 'short' : d.advice === 'take' && d.rows.some(x => x.has) ? 'pieces' : d.advice === 'sharper' && d.has?.spoken.length && r.language && !speaks(d.has.spoken, r.language) && speaks(d.new.spoken, r.language) ? 'both' : d.advice === 'who' && r.doubt && films(r) ? 'doubt' : d.advice === 'who' && !films(r) && r.of ? 'strange' : r.cause === 'sample' && !d.new?.sure ? 'sample' : d.advice === 'worse' && r.helps === 'fault' ? 'fault' : d.advice;
   /** What to do with one that is of no use is only said as far as it can be done from here. */
   const advice = (word, can) => of('advice_text', can.drop && ['broken', 'fake'].includes(word) ? word + '_held' : word === 'broken' && can.verify ? 'broken_drop' : word);
-  const ADVICE = { who: 'ask', strange: 'ask', doubt: 'ask', unpack: 'ask', disc: 'odd', unknown: 'ask', wait: 'wait', sample: 'no', fake: 'no', broken: 'no' };
+  const ADVICE = { who: 'ask', strange: 'ask', doubt: 'ask', unpack: 'ask', disc: 'odd', halves: 'odd', unknown: 'ask', wait: 'wait', sample: 'no', fake: 'no', broken: 'no' };
 
   /** What came beside the file of the library that it would replace, and what is different about it. */
   const versus = (r, d, good) => {
@@ -240,7 +240,7 @@ async function downPage(mine) {
     const replaced = data.bin === false ? 'down_replaces_gone' : 'down_replaces';
     if (['bring', 'take'].includes(busy)) step('runs', t('bring_busy'), '', t('down_goes_in'));
     else if (waits) step('wait', t('down_step_take'), '', t('down_after_unpack'), button(t(d.has ? 'down_in_place' : 'bring_it'), async () => {}, { 'aria-disabled': 'true' }));
-    else if (can.take) step(['disc', 'who'].includes(can.take) ? 'odd' : 'off', t('down_step_take'), '', !films(r) && can.take === 'no_file' && d.files.count ? t('down_pieces_none') : why(can.take), other);
+    else if (can.take) step(['disc', 'halves', 'who'].includes(can.take) ? 'odd' : 'off', t('down_step_take'), '', !films(r) && can.take === 'no_file' && d.files.count ? t('down_pieces_none') : why(can.take), other);
     else if (!films(r)) {
       const { sum } = picks(d), some = d.rows.some(x => x.ids.length);
       step(some ? 'now' : 'ask', t('down_step_take'), '', d.rows.length ? t(some && !sum.length ? 'down_pieces_choose' : some ? sum.some(x => x.has) ? 'down_pieces_replace' : 'down_pieces' : 'down_pieces_none') : of('advice_text', 'unknown'),

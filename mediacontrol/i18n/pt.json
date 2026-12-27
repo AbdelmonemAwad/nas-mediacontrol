@@ -867,7 +867,7 @@
   "server_slow": "{detail} está demorando demais. O que ele começou continua por lá.", "server_silent": "{detail} não responde.", "key_refused": "{detail} recusa a chave das configurações.",
   "no_file": "Não há um arquivo de filme neste download.", "not_taken": "O servidor não aceitou o arquivo. A página dele diz o motivo.",
   "python": "O comando precisa começar com python e dizer o que executar: {detail}", "env": "Este nome não pode ser usado para uma variável: {detail}", "odd_short": "O novo arquivo é curto demais ({detail} minutos).",
-  "several": "Há mais de um filme inteiro neste download, e os nomes não dizem qual é o certo. Escolha no Radarr.",
+  "several": "Há mais de um filme inteiro neste download, e os nomes não dizem qual é o certo. Escolha no Radarr.", "halves": "Este filme veio em várias partes, e o Radarr aceita só um arquivo por filme. Antes, junte as partes, por exemplo com o MKVToolNix.",
   "another_file": "Chegou outro arquivo para este filme depois que a página foi lida, então nada foi substituído. Confira de novo.",
   "odd_language": "O novo arquivo está em outro idioma ({detail}).", "disc": "Isto é um disco inteiro, não um só arquivo."
  },
@@ -1088,13 +1088,13 @@
  "advice": {
   "take": "Pode ser importado", "pieces": "Escolha o que importar", "sharper": "Mais nítida que a sua cópia", "both": "Mais nítida que a sua e no idioma original",
   "language": "No idioma original do filme", "lossless": "Sem perdas, e a sua não", "fault": "Sua cópia tem um problema", "short": "Sua cópia está cortada", "worse": "Não é melhor que a sua cópia",
-  "unpack": "Veio compactado", "who": "Ainda não reconhecido", "doubt": "Pode ser outro filme", "strange": "Os arquivos não foram reconhecidos", "disc": "Uma cópia de um disco inteiro", "sample": "Só uma amostra",
+  "unpack": "Veio compactado", "who": "Ainda não reconhecido", "doubt": "Pode ser outro filme", "strange": "Os arquivos não foram reconhecidos", "disc": "Uma cópia de um disco inteiro", "halves": "O filme veio em partes", "sample": "Só uma amostra",
   "fake": "Isto não é um filme", "broken": "Cortado ou danificado", "wait": "Ainda não está completo", "unknown": "Ainda não se sabe o que há nele", "done": "Já importado"
  },
  "cannot": {
   "guarded": "É de um tracker privado que conta o que você compartilha.", "shared_guarded": "Os arquivos dele também são de um torrent de um tracker privado.", "shared": "Os arquivos dele também são de outro torrent.", "source_unknown": "Não se sabe qual é o tracker, então pode ser um que conta o que você compartilha.",
   "no_transmission": "O Transmission não está conectado.", "no_right": "O app não tem permissão na pasta de downloads. As configurações explicam como concedê-la.", "packed_tight": "O conteúdo do arquivo compactado está comprimido, e o app só extrai o que foi guardado sem compressão.", "packed_locked": "O arquivo compactado tem senha.",
-  "packed_gap": "Falta uma parte do arquivo compactado.", "no_file": "Não há um arquivo de filme nele.", "disc": "Um disco inteiro, e não um só arquivo.", "busy": "Já há algo sendo feito com ele.",
+  "packed_gap": "Falta uma parte do arquivo compactado.", "no_file": "Não há um arquivo de filme nele.", "disc": "Um disco inteiro, e não um só arquivo.", "halves": "O filme está em vários arquivos, e o Radarr aceita só um.", "busy": "Já há algo sendo feito com ele.",
   "not_packed": "Não está compactado.", "gone": "Não existe mais.", "who": "Não foi reconhecido.", "in_library": "Está na pasta da própria biblioteca, então excluí-lo apagaria o filme ou os episódios.", "own_file": "Este é exatamente o arquivo que está na biblioteca.",
   "not_whole": "Ainda não foi baixado por completo ou está sendo verificado.", "only_there": "Só dá para escolher qual é o álbum no próprio Lidarr.", "packed_alone": "O arquivo compactado está sozinho, sem uma pasta própria, então nada pode ser colocado ao lado dele.", "packed_room": "Não há espaço livre suficiente no disco para descompactar.",
   "name_taken": "Já existe algo com este nome nessa pasta, e o Transmission gravaria por cima.", "packed_damaged": "O arquivo compactado está danificado."
@@ -1114,7 +1114,7 @@
   "both": "Sua cópia é dublada. Vale a pena importar esta no lugar dela.", "language": "Sua cópia é dublada. Vale a pena importar esta no lugar dela.", "lossless": "Vale a pena importar no lugar da sua.",
   "fault": "A verificação encontrou o problema. Compare as duas e depois decida.", "short": "Sua cópia termina muito antes do fim do filme. Vale a pena importar esta no lugar dela.",
   "worse": "A sua é igual ou melhor, então esta não é necessária.", "unpack": "Descompacte primeiro e depois importe.", "who": "Diga primeiro o que é, e então pode ser importado.",
-  "doubt": "Verifique primeiro qual é o filme.", "disc": "Antes, precisa virar um só arquivo, por exemplo com o MakeMKV.", "sample": "Não há um filme inteiro na pasta.",
+  "doubt": "Verifique primeiro qual é o filme.", "disc": "Antes, precisa virar um só arquivo, por exemplo com o MakeMKV.", "halves": "O Radarr aceita só um arquivo por filme. Antes, junte as partes em um só arquivo, por exemplo com o MKVToolNix.", "sample": "Não há um filme inteiro na pasta.",
   "fake": "O nome diz que é um filme, mas o arquivo é outra coisa. Não o abra. Exclua o download.", "broken": "Verifique os dados ou exclua o download.", "broken_drop": "Do jeito que está, não serve para nada. Você pode excluí-lo.", "broken_held": "Do jeito que está, não serve para nada, então não o importe.",
   "fake_held": "O nome diz que é um filme, mas o arquivo é outra coisa. Não o abra.",
   "wait": "Pode ser importado quando tudo tiver chegado.", "unknown": "O servidor não respondeu. Examine de novo daqui a pouco.", "done": "Só resta o item na lista."

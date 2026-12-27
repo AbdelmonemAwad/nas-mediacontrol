@@ -243,11 +243,12 @@ def moving(torrent) -> dict:
 ORDER = ("better", "title", "worse", "unread", "packed", "disc", "sample", "done", "other")
 
 
-def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpacked=()) -> dict:
+def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpacked=(), in_vain=()) -> dict:
     """What comes now, what waits, and what has come and was not taken, by its reason. `begun` says of a download what is
     being done with it, or that it is done: such a one leaves the page before it leaves the queue. A server calls a copy no
     upgrade by its picture alone. One that is sharper all the same, or in the original language where the film is only
-    dubbed, or for one of the `faulty` films, stands by itself, so that it is not put away with the others."""
+    dubbed, or for one of the `faulty` films, stands by itself, so that it is not put away with the others. What was tried
+    `in_vain` is not offered again as one that can go in without a question."""
     active, waits, stuck, best = [], 0, [], {}
     for item in queue:
         films, (busy, part) = item["server"] == "radarr", begun.get((item["server"], item["n"]), ("", None))
@@ -266,7 +267,7 @@ def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpac
             row["helps"] = "" if not has or not row["right"] or row["doubt"] else "sharper" if row["better"] else "language" if spoken(has) and one["language"] in LANGUAGES and one["language"] not in spoken(has) else "fault" if one["id"] in faulty else ""
             cause = "sample" if films and one and extra(item["release"], one["title"]) else "better" if item["cause"] == "worse" and row["helps"] else item["cause"]
             stuck.append((cause, row))
-            if sure and not has and row["right"] and cause not in NO_FILM:
+            if sure and not has and row["right"] and cause not in NO_FILM and (item["server"], item["n"]) not in in_vain:
                 rank = (item["resolution"], item["size"])
                 if one["id"] not in best or rank > best[one["id"]][0]:
                     best[one["id"]] = (rank, row)

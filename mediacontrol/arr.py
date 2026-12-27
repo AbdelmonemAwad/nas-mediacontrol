@@ -26,6 +26,7 @@ CAUSES = [("unread", "Unable to determine if file is a sample"),
 CAUSES = [(name, re.compile(pattern, re.I | re.M)) for name, pattern in CAUSES]
 EXTRA = re.compile(r"\b(sample|trailer|featurette)\b", re.I)
 VIDEO = re.compile(r"\.(mkv|mp4|avi|m2ts|mts|ts|m4v|mov|wmv|asf|mpg|mpeg|m2v|vob|webm|iso|divx|rmvb|rm|flv|ogm|ogv|3gp)$", re.I)
+PART = re.compile(r"(?<![^\W_])(?:cd|dis[ck]|dvd|part|pt|parte|partie|teil)[ ._-]*(\d{1,2}|i{1,3}|iv|v)(?![^\W_])", re.I)   # "CD1", "Part 2"
 SLICE = re.compile(r"(^|[/\\])(VTS_\d\d_\d+|VIDEO_TS)\.VOB$", re.I)   # a piece of a DVD, and never a whole film
 
 
@@ -132,6 +133,8 @@ class Server(Wire):
         found = self.files_of(item["path"], title) if item["path"] else []
         if not found:
             raise Silent("no_file")
+        if all(path.lower().endswith(".iso") for _, path in found):   # a disc in one file, which nothing plays as a film
+            raise Silent("disc")
         how, path = item["how"], the_one(found, fits)
         return self.command("ManualImport", importMode="copy", files=[{"path": path, "movieId": film, "quality": how["quality"], "languages": how["languages"] or [],
                                                                        "releaseGroup": group_of(item["release"]), "downloadId": item["download"]}]), path
@@ -153,12 +156,24 @@ def the_one(found, fits) -> str:
     apart by the names is left to whoever can look."""
     said = {path: fits(re.split(r"[/\\]", path)[-1]) for _, path in found}
     large, named = [path for size, path in found if size >= found[0][0] * .4], [path for path in said if said[path]]
+    if halves(list(said), named):
+        raise Silent("halves")
     films = sum(one is not None for one in said.values())   # those whose name has a title and a year of its own
     if len(large) == 1 and (large[0] in named or not named and (said[large[0]] is None or films == 1)):   # the rest are extras
         return large[0]
     if len(named) == 1 and (named[0] in large or all(said[path] is False for path in large)):
         return named[0]
     raise Silent("several")
+
+
+def halves(names, named=()) -> bool:
+    """Whether the first of these is a piece of a film and another one goes on with it: a name that differs in nothing but
+    the number of the part. `named` are those that have the title of the film: where it is a single one, the number is a
+    part of that title, and the other is the next film."""
+    if len(named) == 1:
+        return False
+    first, *rest = [(PART.sub("", re.sub(r"\.\w+$", "", name)).casefold(), [n.casefold() for n in PART.findall(name)]) for name in names] or [("", [])]
+    return bool(first[1]) and any(other[0] == first[0] and other[1] and other[1] != first[1] for other in rest)
 
 
 def cause(said) -> str:

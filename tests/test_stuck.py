@@ -447,6 +447,13 @@ class Looking(Place):
         self.came(4, "Night.Fear.2015.Old-GRP", 5, "Movie title mismatch", files=("film.rmvb",))
         self.came(5, "Night.Fear.2015.DVD-GRP", 5, "Movie title mismatch", files=("VTS_01_1.VOB", "VTS_01_2.VOB"))
         self.assertEqual([self.look(n)["advice"] for n in (2, 3, 4, 5)], ["unpack", "broken", "worse", "disc"])
+        self.came(6, "Night.Fear.2015.CDs-GRP", 5, "Movie title mismatch", files=("Night.Fear.2015.CD1.mkv", "Night.Fear.2015.CD2.mkv"))
+        self.came(7, "Night.Fear.2015.ISO-GRP", 5, "Movie title mismatch", files=("night_dvd1.ISO", "night_dvd2.ISO"))
+        self.assertEqual([(one["advice"], one["can"]["take"]) for one in map(self.look, (6, 7))], [("halves", "halves"), ("disc", "disc")])
+        for name, code in (("Night.Fear.2015.CD{}.mkv", "halves"), ("night_dvd{}.ISO", "disc")):
+            self.house.pack = [(name.format(n), 40) for n in (1, 2)]
+            self.assertEqual(self.ended(self.shelf.bring([(6, 5, None, 50)], NOW))[0]["code"], code)
+            self.assertIn(("radarr", 6), self.shelf.in_vain())
         self.house.pack = [("VTS_01_1.VOB", 40), ("VTS_01_2.VOB", 40)]
         self.assertEqual(self.ended(self.shelf.bring([(5, 5, None, 50)], NOW))[0]["code"], "no_file")
 

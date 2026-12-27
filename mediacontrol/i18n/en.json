@@ -867,7 +867,7 @@
   "server_slow": "{detail} takes too long. What it began goes on there.", "server_silent": "{detail} does not answer.", "key_refused": "{detail} refuses the key in the settings.",
   "no_file": "There is no film file in this download.", "not_taken": "The server did not take the file. Its own page says why.",
   "python": "The command has to begin with python and name what to run: {detail}", "env": "This name cannot be used for a variable: {detail}", "odd_short": "The new file is too short ({detail} minutes).",
-  "several": "There is more than one whole film in this download, and the names do not say which one is meant. Choose it in Radarr.",
+  "several": "There is more than one whole film in this download, and the names do not say which one is meant. Choose it in Radarr.", "halves": "This film came in several parts, and Radarr takes only one file for a film. Join the parts first, for example with MKVToolNix.",
   "another_file": "Another file has come for this film since the page was read, so nothing was replaced. Look at it again.",
   "odd_language": "The new file is in another language ({detail}).", "disc": "This is a whole disc, not one file."
  },
@@ -1088,13 +1088,13 @@
  "advice": {
   "take": "It can go in", "pieces": "Choose what goes in", "sharper": "Sharper than your copy", "both": "Sharper than yours, and in the original language",
   "language": "In the original language of the film", "lossless": "Lossless, and yours is not", "fault": "Your copy has a fault", "short": "Your copy is cut short", "worse": "Not better than your copy",
-  "unpack": "It came packed", "who": "Not recognised yet", "doubt": "It may be another film", "strange": "Its files were not recognised", "disc": "A copy of a whole disc", "sample": "Only a sample",
+  "unpack": "It came packed", "who": "Not recognised yet", "doubt": "It may be another film", "strange": "Its files were not recognised", "disc": "A copy of a whole disc", "halves": "The film came in parts", "sample": "Only a sample",
   "fake": "This is no film", "broken": "Cut short or damaged", "wait": "Not complete yet", "unknown": "What is in it is not known yet", "done": "Taken in already"
  },
  "cannot": {
   "guarded": "It is from a private tracker that counts what you share.", "shared_guarded": "Its files are also those of a torrent of a private tracker.", "shared": "Its files are also those of another torrent.", "source_unknown": "Its tracker is not known, so it may be one that counts what you share.",
   "no_transmission": "Transmission is not connected.", "no_right": "The app has no right to the download folder. The settings say how to give it.", "packed_tight": "The archive is really compressed, and the app takes out only what is stored in it.", "packed_locked": "The archive has a password.",
-  "packed_gap": "A part of the archive is missing.", "no_file": "There is no film file in it.", "disc": "A whole disc and not one file.", "busy": "It is being worked on.",
+  "packed_gap": "A part of the archive is missing.", "no_file": "There is no film file in it.", "disc": "A whole disc and not one file.", "halves": "The film is in several files, and Radarr takes only one.", "busy": "It is being worked on.",
   "not_packed": "It is not packed.", "gone": "It is not there any more.", "who": "It was not recognised.", "in_library": "It lies in the folder of the library itself, so deleting it would take the film or the episodes away.", "own_file": "This very file is the one in the library.",
   "not_whole": "It has not been downloaded completely yet, or it is being checked.", "only_there": "Which album it is can only be chosen in Lidarr itself.", "packed_alone": "The archive lies there alone, without a folder of its own, so nothing can be put beside it.", "packed_room": "There is not enough free space on the disk to unpack it.",
   "name_taken": "Something of this name is in that folder already, and Transmission would write over it.", "packed_damaged": "The archive is damaged."
@@ -1114,7 +1114,7 @@
   "both": "Your copy is a dub. This one is worth taking in its place.", "language": "Your copy is a dub. This one is worth taking in its place.", "lossless": "It is worth taking in place of yours.",
   "fault": "The check found it. Compare the two, then decide.", "short": "Your copy ends long before the film does. This one is worth taking in its place.",
   "worse": "Yours is as good or better, so this one is not needed.", "unpack": "Unpack it first, then take it in.", "who": "Say first what it is, then it can go in.",
-  "doubt": "Check first which film it is.", "disc": "It has to be made one file first, for example with MakeMKV.", "sample": "There is no whole film in the folder.",
+  "doubt": "Check first which film it is.", "disc": "It has to be made one file first, for example with MakeMKV.", "halves": "Radarr takes only one file for a film. Join the parts into one file first, for example with MKVToolNix.", "sample": "There is no whole film in the folder.",
   "fake": "Its name says that it is one, but the file is something else. Do not open it, and delete the download.", "broken": "Verify the data, or delete the download.", "broken_drop": "It is of no use as it is. You can delete it.", "broken_held": "It is of no use as it is, so do not take it in.",
   "fake_held": "Its name says that it is one, but the file is something else. Do not open it.",
   "wait": "It can go in once everything has come.", "unknown": "The server has not answered. Look again in a moment.", "done": "Only the entry is left."

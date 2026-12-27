@@ -364,6 +364,10 @@ class Shelf:
                 out.setdefault((job["server"], job["n"]), ("gone", None))
         return out
 
+    def in_vain(self) -> set:
+        """Downloads that were tried and hold no single film: what their files are was seen only then."""
+        return {(job["server"], job["n"]) for job in self.jobs() if job["what"] == "bring" and job["code"] in ("halves", "several", "disc", "no_file")}
+
     def busy(self, server, n) -> str:
         """What is being done with a download at this moment."""
         with self.lock:

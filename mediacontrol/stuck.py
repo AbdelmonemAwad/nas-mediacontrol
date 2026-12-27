@@ -485,8 +485,10 @@ def examine(desk, server, n, now, series=None) -> dict:
         has = rows[0]["has"]
     files, whence = (disk["files"], "disk") if disk["files"] is not None else _told(torrent, found.get("listed"))
     names = [name for name, _ in [*files, *disk["unpacked"]]]
-    known = {"waits": _waits(torrent or row), "language": (one or {}).get("language", ""), "other": server == "radarr" and bool(one) and _another(library, item, one), "disc": item["cause"] == "disc" or any(DISC.search(name) for name in names), "names": names if whence else None, "title": about["title"]}
-    several = sum(_kind(name, about["title"]) == "film" for name in names) > 1   # which of them it is, nobody can say here
+    films = [name for name, _ in sorted([*files, *disk["unpacked"]], key=lambda f: -f[1]) if _kind(name, about["title"]) == "film"]
+    known = {"waits": _waits(torrent or row), "language": (one or {}).get("language", ""), "other": server == "radarr" and bool(one) and _another(library, item, one), "disc": item["cause"] == "disc" or any(DISC.search(name) for name in names) or bool(films) and all(name.lower().endswith(".iso") for name in films), "names": names if whence else None, "title": about["title"]}
+    known["halves"] = server == "radarr" and arr.halves(films, [name for name in films if one and insights.known(library, name.split("/")[-1]) is one])
+    several = len(films) > 1   # which of them it is, nobody can say here
     new = None if server == "lidarr" or several and server == "sonarr" else _new(item, BLIND if several else disk, (film or one or {}).get("language", ""))
     if server == "sonarr" and rows:   # a dub is not chosen beforehand where it would take the place of the original
         rows = [{**r, "fits": r["fits"] and (not r["has"] or _heard(new, r, known["language"]))} for r in rows]
@@ -585,6 +587,8 @@ def _takes(item, known, disk, rows) -> str:
         return "disc"
     if known["waits"]:
         return "not_whole"
+    if known["halves"]:
+        return "halves"
     if item["server"] != "radarr":
         return "" if rows is None or any(r["ids"] for r in rows) else "no_file"
     here = rows if known["names"] is None else [name for name in known["names"] if _kind(name, known["title"]) == "film"]
@@ -604,6 +608,8 @@ def _advice(item, known, disk, film, has, new, rows) -> str:
         if disk["worth"] or "archive" in kinds and (disk["files"] is None or any(FOREIGN.search(name) for name in known["names"])):
             return "broken" if disk["why"] in ("packed_locked", "packed_gap", "packed_damaged") else "unpack"
         return "sample" if "sample" in kinds else "fake" if any(PROGRAM.search(name) for name in known["names"]) else "broken"
+    if known["halves"]:
+        return "halves"
     if item["server"] == "radarr":
         return _beside_has(film, has, new) if film and not known["other"] else "who"
     if not (any(r["ids"] for r in rows) if rows is not None else item["of"]):
