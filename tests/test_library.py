@@ -80,10 +80,26 @@ class Names(unittest.TestCase):
         for files, wished in (([(50, "d/abc.mkv"), (3, "d/extra.mkv")], "d/abc.mkv"), ([three, one, two], two[1]), ([(60, "d/Voyage.I.2010.mkv"), (10, "d/Voyage.II.2013.mkv")], "d/Voyage.II.2013.mkv"),
                               ([(50, "d/Voyage.II.2013.mkv"), (4, "d/Voyage.II.2013.featurette.mkv")], "d/Voyage.II.2013.mkv"), ([(50, "d/Reise.2.2013.mkv"), (4, "d/extra.mkv")], "d/Reise.2.2013.mkv")):
             self.assertEqual(arr.the_one(files, fits), wished)
-        for files in ([three, one], [(50, "d/cd1.mkv"), (45, "d/cd2.mkv")], [(50, "d/Voyage.II.2013.CD1.mkv"), (45, "d/Voyage.II.2013.CD2.mkv")], [(60, "d/00001.mkv"), (10, "d/Voyage.II.2013.mkv")], [(60, "d/Voyage.I.2010.mkv"), (10, "d/Voyage.2.2013.mkv")]):
+        for files in ([three, one], [(50, "d/Reise.Part.1.2010.mkv"), (45, "d/Reise.Part.2.2011.mkv")], [(50, "d/one.mkv"), (45, "d/two.mkv")], [(60, "d/00001.mkv"), (10, "d/Voyage.II.2013.mkv")], [(60, "d/Voyage.I.2010.mkv"), (10, "d/Voyage.2.2013.mkv")]):
             with self.assertRaises(arr.Silent) as said:
                 arr.the_one(files, fits)
             self.assertEqual(said.exception.code, "several")
+
+    def test_a_film_that_came_in_pieces(self):
+        """Half a film is never taken for the whole one, also where the second piece is a short one."""
+        def fits(name):
+            title, year = insights.named(name)
+            return (title, year) in (("voyage ii", 2013), ("long night part 2", 2013)) if title else None
+        for files in (("cd1.mkv", "cd2.mkv"), ("Voyage.II.2013.CD1.mkv", "Voyage.II.2013.CD2.mkv"), ("Voyage.II.2013.Part.1.1080p-GRP.mkv", "Voyage.II.2013.Part.2.1080p-GRP.mkv"), ("Voyage II (2013 2160p CD2 ENG (by someone).mkv", "Voyage II (2013 2160p CD1 ENG (by someone).mkv"),
+                      ("CD1/voyage.avi", "CD2/voyage.avi"), ("voyage_dvd1.mkv", "voyage_dvd2.mkv"), ("Voyage Part I.mkv", "Voyage Part II.mp4", "Voyage Part III.mkv")):
+            for second in (45, 6):
+                with self.assertRaises(arr.Silent) as said:
+                    arr.the_one([(50, f"d/{files[0]}"), *((second, f"d/{name}") for name in files[1:])], fits)
+                self.assertEqual(said.exception.code, "halves", files)
+        two = [(50, "d/Long.Night.Part.1.2013.mkv"), (45, "d/Long.Night.Part.2.2013.mkv")]   # two films of one year, of which the second is asked for
+        self.assertEqual(arr.the_one(two, fits), two[1][1])
+        for names in ((), ("a.mkv",), ("Part 1.mkv",), ("a part.mkv", "b part.mkv"), ("Voyage.CD1.mkv", "Reise.CD2.mkv"), ("Voyage.CD1.mkv", "Voyage.CD1.avi"), ("Voyage.Department.1.mkv", "Voyage.Department.2.mkv")):
+            self.assertFalse(arr.halves(names), names)
 
     def test_small_readings(self):
         self.assertEqual([arr.seconds(t) for t in ("00:01:05", "1.02:00:00", "00:00:00", None, "soon")], [65, 93600, None, None, None])
@@ -143,6 +159,9 @@ class Reading(Place):
         self.assertIsNone(rows["Nobod"]["of"])
         self.assertEqual([(a["title"], a["part"], a["rest"]) for a in found["active"]], [("Night Fear", 66.7, 3600)])
         self.assertEqual([g["cause"] for g in insights.downloads(self.shelf.books(), self.shelf.queue(NOW), {"radarr:D1"})["stuck"]], ["title", "disc"])
+        sure = next(r for g in found["stuck"] for r in g["rows"] if r["ready"])   # one that was tried and is no single film is not offered as a sure one again
+        again = insights.downloads(self.shelf.books(), self.shelf.queue(NOW), in_vain={(sure["server"], sure["n"])})
+        self.assertNotIn((sure["server"], sure["n"]), [(r["server"], r["n"]) for g in again["stuck"] for r in g["rows"] if r["ready"]])
 
     def test_a_disc_is_shown_as_sharp_as_it_is_and_never_taken_for_a_film(self):
         disc = self.item("COMPLETE")

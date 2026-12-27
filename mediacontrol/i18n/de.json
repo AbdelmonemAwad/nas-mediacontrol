@@ -867,7 +867,7 @@
   "server_slow": "{detail} braucht zu lange. Was dort begonnen hat, läuft dort weiter.", "server_silent": "{detail} antwortet nicht.", "key_refused": "{detail} lehnt den Schlüssel aus den Einstellungen ab.",
   "no_file": "In diesem Download ist keine Filmdatei.", "not_taken": "Der Server hat die Datei nicht übernommen. Der Grund steht auf seiner eigenen Seite.",
   "python": "Der Befehl muss mit python beginnen und nennen, was laufen soll: {detail}", "env": "Dieser Name ist für eine Variable nicht erlaubt: {detail}", "odd_short": "Die neue Datei ist zu kurz ({detail} Minuten).",
-  "several": "In diesem Download ist mehr als ein ganzer Film, und die Namen sagen nicht, welcher gemeint ist. Wähle ihn in Radarr.",
+  "several": "In diesem Download ist mehr als ein ganzer Film, und die Namen sagen nicht, welcher gemeint ist. Wähle ihn in Radarr.", "halves": "Dieser Film kam in mehreren Teilen, und Radarr nimmt für einen Film nur eine Datei. Füge die Teile erst zusammen, zum Beispiel mit MKVToolNix.",
   "another_file": "Seit dem Laden der Seite ist für diesen Film eine andere Datei gekommen, deshalb wurde nichts ersetzt. Sieh es dir noch einmal an.",
   "odd_language": "Die neue Datei ist in einer anderen Sprache ({detail}).", "disc": "Das ist eine ganze Disc, keine einzelne Datei."
  },
@@ -1088,13 +1088,13 @@
  "advice": {
   "take": "Kann übernommen werden", "pieces": "Wähle, was übernommen wird", "sharper": "Schärfer als deine Fassung", "both": "Schärfer als deine und in der Originalsprache",
   "language": "In der Originalsprache des Films", "lossless": "Verlustfrei, anders als deine", "fault": "Deine Fassung hat einen Fehler", "short": "Deine Fassung ist unvollständig", "worse": "Nicht besser als deine Fassung",
-  "unpack": "Kam gepackt an", "who": "Noch nicht erkannt", "doubt": "Vielleicht ein anderer Film", "strange": "Die Dateien wurden nicht erkannt", "disc": "Kopie einer ganzen Disc", "sample": "Nur ein Ausschnitt",
+  "unpack": "Kam gepackt an", "who": "Noch nicht erkannt", "doubt": "Vielleicht ein anderer Film", "strange": "Die Dateien wurden nicht erkannt", "disc": "Kopie einer ganzen Disc", "halves": "Der Film kam in Teilen", "sample": "Nur ein Ausschnitt",
   "fake": "Das ist kein Film", "broken": "Unvollständig oder beschädigt", "wait": "Noch nicht vollständig", "unknown": "Was darin ist, ist noch nicht bekannt", "done": "Schon übernommen"
  },
  "cannot": {
   "guarded": "Der Torrent stammt von einem privaten Tracker, der zählt, was du verteilst.", "shared_guarded": "Die Dateien gehören auch zu einem Torrent eines privaten Trackers.", "shared": "Die Dateien gehören auch zu einem anderen Torrent.", "source_unknown": "Der Tracker ist nicht bekannt. Er könnte also einer sein, der zählt, was du verteilst.",
   "no_transmission": "Transmission ist nicht verbunden.", "no_right": "Die App hat keinen Zugriff auf den Download-Ordner. Wie du das änderst, steht in den Einstellungen.", "packed_tight": "Das Archiv ist wirklich komprimiert, und die App holt nur heraus, was unkomprimiert darin liegt.", "packed_locked": "Das Archiv hat ein Passwort.",
-  "packed_gap": "Ein Teil des Archivs fehlt.", "no_file": "Darin ist keine Filmdatei.", "disc": "Eine ganze Disc, keine einzelne Datei.", "busy": "Daran wird gerade gearbeitet.",
+  "packed_gap": "Ein Teil des Archivs fehlt.", "no_file": "Darin ist keine Filmdatei.", "disc": "Eine ganze Disc, keine einzelne Datei.", "halves": "Der Film besteht aus mehreren Dateien, und Radarr nimmt nur eine.", "busy": "Daran wird gerade gearbeitet.",
   "not_packed": "Es ist nicht gepackt.", "gone": "Es ist nicht mehr da.", "who": "Es wurde nicht erkannt.", "in_library": "Es liegt im Ordner der Bibliothek selbst. Beim Löschen wären auch der Film oder die Folgen weg.", "own_file": "Das ist genau die Datei, die in der Bibliothek liegt.",
   "not_whole": "Es ist noch nicht ganz heruntergeladen oder wird gerade geprüft.", "only_there": "Welches Album es ist, lässt sich nur in Lidarr selbst wählen.", "packed_alone": "Das Archiv liegt dort allein, ohne eigenen Ordner, deshalb kann nichts daneben abgelegt werden.", "packed_room": "Auf der Festplatte ist nicht genug Platz zum Entpacken.",
   "name_taken": "In diesem Ordner liegt schon etwas mit diesem Namen, und Transmission würde es überschreiben.", "packed_damaged": "Das Archiv ist beschädigt."
@@ -1114,7 +1114,7 @@
   "both": "Deine Fassung ist nur synchronisiert. Es lohnt sich, sie durch diese zu ersetzen.", "language": "Deine Fassung ist nur synchronisiert. Es lohnt sich, sie durch diese zu ersetzen.", "lossless": "Es lohnt sich, deine damit zu ersetzen.",
   "fault": "Die Prüfung hat ihn gefunden. Vergleiche die beiden Fassungen und entscheide dann.", "short": "Deine Fassung hört lange vor dem Ende des Films auf. Es lohnt sich, sie durch diese zu ersetzen.",
   "worse": "Deine ist genauso gut oder besser, also wird diese nicht gebraucht.", "unpack": "Entpacke den Download zuerst und übernimm ihn dann.", "who": "Sag zuerst, was es ist. Dann kann es übernommen werden.",
-  "doubt": "Prüfe zuerst, welcher Film es ist.", "disc": "Sie muss erst zu einer einzigen Datei werden, zum Beispiel mit MakeMKV.", "sample": "Im Ordner ist kein ganzer Film.",
+  "doubt": "Prüfe zuerst, welcher Film es ist.", "disc": "Sie muss erst zu einer einzigen Datei werden, zum Beispiel mit MakeMKV.", "halves": "Radarr nimmt für einen Film nur eine Datei. Füge die Teile erst zu einer Datei zusammen, zum Beispiel mit MKVToolNix.", "sample": "Im Ordner ist kein ganzer Film.",
   "fake": "Der Name behauptet es, aber die Datei ist etwas anderes. Öffne sie nicht und lösche den Download.", "broken": "Prüfe die Daten oder lösche den Download.", "broken_drop": "So ist der Download nicht zu gebrauchen. Du kannst ihn löschen.", "broken_held": "So ist der Download nicht zu gebrauchen. Übernimm ihn nicht.",
   "fake_held": "Der Name behauptet es, aber die Datei ist etwas anderes. Öffne sie nicht.",
   "wait": "Der Download kann übernommen werden, sobald alles da ist.", "unknown": "Der Server hat nicht geantwortet. Sieh gleich noch einmal nach.", "done": "Nur der Eintrag ist noch da."

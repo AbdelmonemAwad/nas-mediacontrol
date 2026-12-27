@@ -867,7 +867,7 @@
   "server_slow": "{detail} yanıt vermekte çok gecikiyor. Başlattığı iş orada devam ediyor.", "server_silent": "{detail} yanıt vermiyor.", "key_refused": "{detail} ayarlardaki anahtarı kabul etmiyor.",
   "no_file": "Bu indirmede film dosyası yok.", "not_taken": "Sunucu dosyayı içe aktarmadı. Nedeni kendi sayfasında yazıyor.",
   "python": "Komut python ile başlamalı ve neyin çalıştırılacağını belirtmelidir: {detail}", "env": "Bu ad bir değişken için kullanılamaz: {detail}", "odd_short": "Yeni dosya çok kısa ({detail} dakika).",
-  "several": "Bu indirmede birden fazla tam film var ve adlarından hangisinin istendiği anlaşılmıyor. Radarr'da seçin.",
+  "several": "Bu indirmede birden fazla tam film var ve adlarından hangisinin istendiği anlaşılmıyor. Radarr'da seçin.", "halves": "Bu film birkaç parça hâlinde geldi ve Radarr bir film için yalnızca tek dosya kabul eder. Önce parçaları birleştirin, örneğin MKVToolNix ile.",
   "another_file": "Sayfa okunduğundan beri bu film için başka bir dosya geldi, bu yüzden hiçbir şey değiştirilmedi. Yeniden bakın.",
   "odd_language": "Yeni dosya başka bir dilde ({detail}).", "disc": "Bu, tek bir dosya değil, tam bir disk kopyası."
  },
@@ -1088,13 +1088,13 @@
  "advice": {
   "take": "İçe aktarılabilir", "pieces": "İçe aktarılacakları seçin", "sharper": "Sizdeki kopyadan daha net", "both": "Sizdekinden daha net ve orijinal dilde",
   "language": "Filmin orijinal dilinde", "lossless": "Kayıpsız, sizdeki ise değil", "fault": "Sizdeki kopyada bir sorun var", "short": "Sizdeki kopya yarıda kesiliyor", "worse": "Sizdeki kopyadan iyi değil",
-  "unpack": "Arşiv olarak geldi", "who": "Henüz tanınmadı", "doubt": "Başka bir film olabilir", "strange": "Dosyaları tanınmadı", "disc": "Tam disk kopyası", "sample": "Yalnızca örnek dosya",
+  "unpack": "Arşiv olarak geldi", "who": "Henüz tanınmadı", "doubt": "Başka bir film olabilir", "strange": "Dosyaları tanınmadı", "disc": "Tam disk kopyası", "halves": "Film parçalar hâlinde geldi", "sample": "Yalnızca örnek dosya",
   "fake": "Bu bir film değil", "broken": "Yarıda kesilmiş ya da bozuk", "wait": "Henüz tam değil", "unknown": "İçinde ne olduğu henüz bilinmiyor", "done": "Zaten içe aktarıldı"
  },
  "cannot": {
   "guarded": "Paylaşımlarınızı takip eden özel bir tracker'dan geldi.", "shared_guarded": "Dosyaları özel bir tracker'ın torrentine de ait.", "shared": "Dosyaları başka bir torrente de ait.", "source_unknown": "Tracker'ı bilinmiyor; paylaşımlarınızı takip eden bir tracker olabilir.",
   "no_transmission": "Transmission bağlı değil.", "no_right": "Uygulamanın indirme klasörü için izni yok. Nasıl verileceği ayarlarda yazıyor.", "packed_tight": "Arşiv sıkıştırılmış; uygulama yalnızca sıkıştırılmadan paketlenmiş dosyaları çıkarabilir.", "packed_locked": "Arşivin parolası var.",
-  "packed_gap": "Arşivin bir parçası eksik.", "no_file": "İçinde film dosyası yok.", "disc": "Tek bir dosya değil, tam bir disk kopyası.", "busy": "Üzerinde bir işlem sürüyor.",
+  "packed_gap": "Arşivin bir parçası eksik.", "no_file": "İçinde film dosyası yok.", "disc": "Tek bir dosya değil, tam bir disk kopyası.", "halves": "Film birkaç dosyadan oluşuyor ve Radarr yalnızca bir dosya kabul eder.", "busy": "Üzerinde bir işlem sürüyor.",
   "not_packed": "Arşiv içinde değil.", "gone": "Artık yok.", "who": "Tanınmadı.", "in_library": "Kütüphanenin kendi klasöründe duruyor; silinirse film ya da bölümler de silinir.", "own_file": "Bu dosya, kütüphanedeki dosyanın ta kendisi.",
   "not_whole": "Henüz tam olarak indirilmedi ya da doğrulanıyor.", "only_there": "Hangi albüm olduğu yalnızca Lidarr'ın kendisinde seçilebilir.", "packed_alone": "Arşiv orada kendi klasörü olmadan, tek başına duruyor; bu yüzden yanına bir şey konulamaz.", "packed_room": "Diskte arşivi açmaya yetecek boş alan yok.",
   "name_taken": "O klasörde bu adda bir şey zaten var ve Transmission onun üzerine yazardı.", "packed_damaged": "Arşiv bozuk."
@@ -1114,7 +1114,7 @@
   "both": "Sizdeki kopyada yalnızca dublaj var. Onun yerine bunu almaya değer.", "language": "Sizdeki kopyada yalnızca dublaj var. Onun yerine bunu almaya değer.", "lossless": "Sizdekinin yerine almaya değer.",
   "fault": "Kontrolde bulundu. İkisini karşılaştırın, sonra karar verin.", "short": "Sizdeki kopya film bitmeden çok önce kesiliyor. Onun yerine bunu almaya değer.",
   "worse": "Sizdeki aynı düzeyde ya da daha iyi, bu yüzden buna gerek yok.", "unpack": "Önce arşivi açın, sonra içe aktarın.", "who": "Önce ne olduğunu belirtin, sonra içe aktarılabilir.",
-  "doubt": "Önce hangi film olduğuna bakın.", "disc": "Önce tek dosyaya dönüştürülmelidir, örneğin MakeMKV ile.", "sample": "Klasörde filmin tamamı yok.",
+  "doubt": "Önce hangi film olduğuna bakın.", "disc": "Önce tek dosyaya dönüştürülmelidir, örneğin MakeMKV ile.", "halves": "Radarr bir film için yalnızca tek dosya kabul eder. Önce parçaları tek dosyada birleştirin, örneğin MKVToolNix ile.", "sample": "Klasörde filmin tamamı yok.",
   "fake": "Adında film olduğu yazıyor, ama dosya başka bir şey. Açmayın ve indirmeyi silin.", "broken": "Verileri doğrulayın ya da indirmeyi silin.", "broken_drop": "Bu hâliyle bir işe yaramaz. Silebilirsiniz.", "broken_held": "Bu hâliyle bir işe yaramaz, içe aktarmayın.",
   "fake_held": "Adında film olduğu yazıyor, ama dosya başka bir şey. Açmayın.",
   "wait": "Her şey geldiğinde içe aktarılabilir.", "unknown": "Sunucu yanıt vermedi. Birazdan yeniden bakın.", "done": "Yalnızca listedeki kaydı kaldı."

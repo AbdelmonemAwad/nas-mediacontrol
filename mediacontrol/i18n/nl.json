@@ -867,7 +867,7 @@
   "server_slow": "{detail} doet er te lang over. Wat daar is begonnen, gaat daar verder.", "server_silent": "{detail} reageert niet.", "key_refused": "{detail} weigert de sleutel uit de instellingen.",
   "no_file": "Er zit geen filmbestand in deze download.", "not_taken": "Het programma heeft het bestand niet geïmporteerd. De reden staat op de pagina van dat programma.",
   "python": "Het commando moet met python beginnen en noemen wat er wordt uitgevoerd: {detail}", "env": "Deze variabele kan niet worden gebruikt: {detail}", "odd_short": "Het nieuwe bestand is te kort ({detail} minuten).",
-  "several": "Er zit meer dan één hele film in deze download, en uit de namen blijkt niet welke bedoeld is. Kies hem in Radarr.",
+  "several": "Er zit meer dan één hele film in deze download, en uit de namen blijkt niet welke bedoeld is. Kies hem in Radarr.", "halves": "Deze film kwam in meerdere delen, en Radarr accepteert maar één bestand per film. Voeg de delen eerst samen, bijvoorbeeld met MKVToolNix.",
   "another_file": "Er is een ander bestand voor deze film gekomen sinds de pagina is gelezen, dus er is niets vervangen. Kijk er nog eens naar.",
   "odd_language": "Het nieuwe bestand is in een andere taal ({detail}).", "disc": "Dit is een complete disc, niet één bestand."
  },
@@ -1088,13 +1088,13 @@
  "advice": {
   "take": "Kan worden geïmporteerd", "pieces": "Kies wat je wilt importeren", "sharper": "Scherper dan jouw versie", "both": "Scherper dan jouw versie, en in de originele taal",
   "language": "In de originele taal van de film", "lossless": "Lossless, en jouw versie niet", "fault": "Jouw versie heeft een fout", "short": "Jouw versie is afgekapt", "worse": "Niet beter dan jouw versie",
-  "unpack": "Ingepakt binnengekomen", "who": "Nog niet herkend", "doubt": "Misschien een andere film", "strange": "De bestanden zijn niet herkend", "disc": "Een kopie van een complete disc", "sample": "Alleen een fragment",
+  "unpack": "Ingepakt binnengekomen", "who": "Nog niet herkend", "doubt": "Misschien een andere film", "strange": "De bestanden zijn niet herkend", "disc": "Een kopie van een complete disc", "halves": "De film kwam in delen", "sample": "Alleen een fragment",
   "fake": "Dit is geen film", "broken": "Afgekapt of beschadigd", "wait": "Nog niet compleet", "unknown": "Wat erin zit, is nog niet bekend", "done": "Al geïmporteerd"
  },
  "cannot": {
   "guarded": "Dit komt van een privétracker die bijhoudt wat je deelt.", "shared_guarded": "Een torrent van een privétracker gebruikt dezelfde bestanden.", "shared": "Een andere torrent gebruikt dezelfde bestanden.", "source_unknown": "De tracker is niet bekend, dus het kan er een zijn die bijhoudt wat je deelt.",
   "no_transmission": "Transmission is niet gekoppeld.", "no_right": "De app heeft geen recht op de downloadmap. In de instellingen staat hoe je dat geeft.", "packed_tight": "Het archief is echt gecomprimeerd, en de app pakt alleen uit wat er ongecomprimeerd in zit.", "packed_locked": "Er zit een wachtwoord op het archief.",
-  "packed_gap": "Een deel van het archief ontbreekt.", "no_file": "Er zit geen filmbestand in.", "disc": "Een complete disc, niet één bestand.", "busy": "Er wordt nu aan gewerkt.",
+  "packed_gap": "Een deel van het archief ontbreekt.", "no_file": "Er zit geen filmbestand in.", "disc": "Een complete disc, niet één bestand.", "halves": "De film bestaat uit meerdere bestanden, en Radarr accepteert er maar één.", "busy": "Er wordt nu aan gewerkt.",
   "not_packed": "Het is niet ingepakt.", "gone": "Het is er niet meer.", "who": "Het is niet herkend.", "in_library": "Het staat in de map van de bibliotheek zelf, dus bij verwijderen zou je de film of de afleveringen kwijtraken.", "own_file": "Dit is precies het bestand dat in de bibliotheek staat.",
   "not_whole": "Het is nog niet volledig gedownload, of het wordt nog gecontroleerd.", "only_there": "Welk album het is, kun je alleen in Lidarr zelf kiezen.", "packed_alone": "Het archief staat los, zonder eigen map, dus er kan niets naast worden gezet.", "packed_room": "Er is niet genoeg vrije ruimte op de schijf om het uit te pakken.",
   "name_taken": "Er staat al iets met deze naam in die map, en Transmission zou het overschrijven.", "packed_damaged": "Het archief is beschadigd."
@@ -1114,7 +1114,7 @@
   "both": "Jouw versie is nagesynchroniseerd. Het is de moeite waard om die door deze te vervangen.", "language": "Jouw versie is nagesynchroniseerd. Het is de moeite waard om die door deze te vervangen.", "lossless": "Het is de moeite waard om jouw versie door deze te vervangen.",
   "fault": "De controle heeft die gevonden. Vergelijk de twee en beslis dan.", "short": "Jouw versie stopt lang voordat de film is afgelopen. Het is de moeite waard om die door deze te vervangen.",
   "worse": "Jouw versie is even goed of beter, dus deze is niet nodig.", "unpack": "Pak het eerst uit en importeer het dan.", "who": "Geef eerst aan wat het is, dan kan het worden geïmporteerd.",
-  "doubt": "Kijk eerst welke film het is.", "disc": "De film moet eerst één bestand worden, bijvoorbeeld met MakeMKV.", "sample": "Er staat geen hele film in de map.",
+  "doubt": "Kijk eerst welke film het is.", "disc": "De film moet eerst één bestand worden, bijvoorbeeld met MakeMKV.", "halves": "Radarr accepteert maar één bestand per film. Voeg de delen eerst samen tot één bestand, bijvoorbeeld met MKVToolNix.", "sample": "Er staat geen hele film in de map.",
   "fake": "Volgens de naam is het een film, maar het bestand is iets anders. Open het niet en verwijder de download.", "broken": "Controleer de gegevens, of verwijder de download.", "broken_drop": "Zo is het onbruikbaar. Je kunt het verwijderen.", "broken_held": "Zo is het onbruikbaar, dus importeer het niet.",
   "fake_held": "Volgens de naam is het een film, maar het bestand is iets anders. Open het niet.",
   "wait": "Je kunt het importeren zodra alles binnen is.", "unknown": "Het programma heeft niet gereageerd. Kijk zo meteen nog eens.", "done": "Alleen de regel in de lijst is nog over."

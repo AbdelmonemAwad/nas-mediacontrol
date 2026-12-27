@@ -867,7 +867,7 @@
   "server_slow": "{detail} met trop de temps. Ce qui a été lancé s’y poursuit.", "server_silent": "{detail} ne répond pas.", "key_refused": "{detail} refuse la clé indiquée dans les réglages.",
   "no_file": "Il n’y a aucun fichier de film dans ce téléchargement.", "not_taken": "Le serveur n’a pas accepté le fichier. Sa propre page dit pourquoi.",
   "python": "La commande doit commencer par python et indiquer ce qu’il faut exécuter : {detail}", "env": "Ce nom ne peut pas être utilisé pour une variable : {detail}", "odd_short": "Le nouveau fichier est trop court ({detail} min).",
-  "several": "Ce téléchargement contient plusieurs films entiers, et les noms ne disent pas lequel est le bon. Choisissez-le dans Radarr.",
+  "several": "Ce téléchargement contient plusieurs films entiers, et les noms ne disent pas lequel est le bon. Choisissez-le dans Radarr.", "halves": "Ce film est arrivé en plusieurs parties, et Radarr n’accepte qu’un seul fichier par film. Réunissez d’abord les parties, par exemple avec MKVToolNix.",
   "another_file": "Un autre fichier est arrivé pour ce film depuis la lecture de la page, rien n’a donc été remplacé. Regardez de nouveau.",
   "odd_language": "Le nouveau fichier est dans une autre langue ({detail}).", "disc": "C’est un disque vidéo entier, pas un seul fichier."
  },
@@ -1088,13 +1088,13 @@
  "advice": {
   "take": "Vous pouvez l’importer", "pieces": "Choisissez ce qui sera importé", "sharper": "Plus nette que votre copie", "both": "Plus nette que la vôtre, et dans la langue originale",
   "language": "Dans la langue originale du film", "lossless": "Son sans perte, contrairement à la vôtre", "fault": "Votre copie a un défaut", "short": "Votre copie est tronquée", "worse": "Pas mieux que votre copie",
-  "unpack": "Arrivé en archive", "who": "Pas encore reconnu", "doubt": "C’est peut-être un autre film", "strange": "Ses fichiers n’ont pas été reconnus", "disc": "Une copie d’un disque vidéo entier", "sample": "Seulement un échantillon",
+  "unpack": "Arrivé en archive", "who": "Pas encore reconnu", "doubt": "C’est peut-être un autre film", "strange": "Ses fichiers n’ont pas été reconnus", "disc": "Une copie d’un disque vidéo entier", "halves": "Le film est en plusieurs parties", "sample": "Seulement un échantillon",
   "fake": "Ce n’est pas un film", "broken": "Tronqué ou endommagé", "wait": "Pas encore complet", "unknown": "Son contenu n’est pas encore connu", "done": "Déjà importé"
  },
  "cannot": {
   "guarded": "Il vient d’un tracker privé qui compte ce que vous partagez.", "shared_guarded": "Ses fichiers sont aussi ceux d’un torrent d’un tracker privé.", "shared": "Ses fichiers sont aussi ceux d’un autre torrent.", "source_unknown": "Son tracker est inconnu, il se peut donc qu’il compte ce que vous partagez.",
   "no_transmission": "Transmission n’est pas connecté.", "no_right": "L’application n’a pas de droit sur le dossier de téléchargement. Les réglages expliquent comment le donner.", "packed_tight": "L’archive est réellement compressée, et l’application n’extrait que ce qui y est stocké sans compression.", "packed_locked": "L’archive a un mot de passe.",
-  "packed_gap": "Une partie de l’archive manque.", "no_file": "Il ne contient aucun fichier de film.", "disc": "Un disque vidéo entier, pas un seul fichier.", "busy": "Une opération est déjà en cours sur ce téléchargement.",
+  "packed_gap": "Une partie de l’archive manque.", "no_file": "Il ne contient aucun fichier de film.", "disc": "Un disque vidéo entier, pas un seul fichier.", "halves": "Le film est en plusieurs fichiers, et Radarr n’en accepte qu’un.", "busy": "Une opération est déjà en cours sur ce téléchargement.",
   "not_packed": "Ce n’est pas une archive.", "gone": "Il n’existe plus.", "who": "Il n’a pas été reconnu.", "in_library": "Il se trouve dans le dossier même de la bibliothèque : le supprimer ferait disparaître le film ou les épisodes.", "own_file": "C’est précisément le fichier qui est dans la bibliothèque.",
   "not_whole": "Il n’est pas encore entièrement téléchargé, ou il est en cours de vérification.", "only_there": "L’album ne peut être choisi que dans Lidarr.", "packed_alone": "L’archive est seule à cet endroit, sans dossier à elle, rien ne peut donc être placé à côté.", "packed_room": "Il n’y a pas assez d’espace libre sur le disque pour l’extraire.",
   "name_taken": "Quelque chose porte déjà ce nom dans ce dossier, et Transmission l’écraserait.", "packed_damaged": "L’archive est endommagée."
@@ -1114,7 +1114,7 @@
   "both": "Votre copie est un doublage. Celle-ci mérite de la remplacer.", "language": "Votre copie est un doublage. Celle-ci mérite de la remplacer.", "lossless": "Elle mérite de remplacer la vôtre.",
   "fault": "C’est le contrôle qui l’a trouvé. Comparez les deux, puis décidez.", "short": "Votre copie s’arrête bien avant la fin du film. Celle-ci mérite de la remplacer.",
   "worse": "La vôtre est aussi bonne ou meilleure, celle-ci n’est donc pas nécessaire.", "unpack": "Extrayez-le d’abord, puis importez-le.", "who": "Dites d’abord ce que c’est, il pourra ensuite être importé.",
-  "doubt": "Vérifiez d’abord de quel film il s’agit.", "disc": "Il doit d’abord être converti en un seul fichier, par exemple avec MakeMKV.", "sample": "Il n’y a pas de film entier dans le dossier.",
+  "doubt": "Vérifiez d’abord de quel film il s’agit.", "disc": "Il doit d’abord être converti en un seul fichier, par exemple avec MakeMKV.", "halves": "Radarr n’accepte qu’un seul fichier par film. Réunissez d’abord les parties en un seul fichier, par exemple avec MKVToolNix.", "sample": "Il n’y a pas de film entier dans le dossier.",
   "fake": "Son nom dit que c’en est un, mais le fichier est autre chose. Ne l’ouvrez pas, et supprimez le téléchargement.", "broken": "Vérifiez les données, ou supprimez le téléchargement.", "broken_drop": "En l’état, il est inutilisable. Vous pouvez le supprimer.", "broken_held": "En l’état, il est inutilisable : ne l’importez pas.",
   "fake_held": "Son nom dit que c’en est un, mais le fichier est autre chose. Ne l’ouvrez pas.",
   "wait": "Il pourra être importé quand tout sera arrivé.", "unknown": "Le serveur n’a pas répondu. Regardez de nouveau dans un instant.", "done": "Il n’en reste que la ligne dans la liste."
