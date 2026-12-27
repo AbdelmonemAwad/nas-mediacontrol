@@ -104,7 +104,7 @@ arch="x86_64"
 displayname="NAS MediaControl"
 description="One page for the films, series and music on your NAS: finds what is incomplete or only dubbed, shows what is missing and what is waiting, controls Plex, Radarr, Sonarr, Lidarr and Transmission, and sets up and runs further tools. Nothing in them changes before you press a button."
 END
-    cat "$here/i18n/INFO.ar"
+    cat "$here"/i18n/INFO.*   # the same in the other languages of the page; DSM takes the line with its own code, or the one without
     cat << END
 maintainer="Abdelmonem Awad"
 maintainer_url="https://github.com/AbdelmonemAwad/nas-mediacontrol"

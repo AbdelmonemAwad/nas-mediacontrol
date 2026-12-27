@@ -98,7 +98,7 @@ check. With a `config.yml` of your own, leave Kometa in its container and connec
 | `stop_warning` | One line shown before it is stopped. |
 | `watch` | `file`: where its log is, inside its own folder. `quiet_minutes`: after so long without a new line a run is over; 60 when `finished` is given in `result`, otherwise 10. |
 | `result` | See below. |
-| `words` | Translations: `{"ar": {"English text": "..."}}`. In a repository they may stand beside the file as `addon.ar.json`. |
+| `words` | Translations: `{"ar": {"English text": "..."}}`. In a repository they may stand beside the file, one for each language: `addon.ar.json`, `addon.de.json` and so on, with the two letters the app uses. |
 
 A text is one line. One with a character that ends a line, turns the direction of the text or cannot be written to a file is
 refused, and so is a number that is not one (`NaN`, `Infinity`).

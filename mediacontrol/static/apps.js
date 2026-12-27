@@ -67,7 +67,7 @@ function connection(id, servers, after) {
     if (!now.url) { said.className = 'answer good'; said.textContent = t('saved'); tell(t('saved')); await after(); return; }
     const found = await test();
     if (plex && found.libraries?.length && !now.films.length && !now.more.length) { said.className = 'answer'; said.textContent = t('plex_none'); return; }
-    said.prepend(t('saved') + '. ');
+    said.prepend(t('saved'), t('full_stop'), gap());
     if (['radarr', 'sonarr', 'plex'].includes(id)) await post('look');
     if (found.code === 'ok') { tell(said.textContent); await after(); }
   }, said) }, field(t('server_url'), { name: 'url', value: s.url, class: 'ltr', inputmode: 'url', placeholder: `http://127.0.0.1:${servers.ports[id]}` }), login && field(t('login_name'), { name: 'user', value: s.user || '', class: 'ltr', autocomplete: 'off' }, t('login_help')),
@@ -89,7 +89,7 @@ async function appPage(mine, id) {
     const { said } = await post('app', { app: id, act: what.id, id: row ? row.id : '', list: list || '', confirm: true });
     tell(said ? of('app_said', said) : t('act_done'));
     await read();
-  }, { class: 'btn small' + (what.tone === 'go' ? ' go' : what.tone === 'bad' ? ' quiet bad' : ''), title: row && of('app_acts', what.id) + ': ' + row.title });
+  }, { class: 'btn small' + (what.tone === 'go' ? ' go' : what.tone === 'bad' ? ' quiet bad' : ''), title: row && of('app_acts', what.id) + colon() + row.title });
   const row = list => r => h('li', { 'data-row': list.id + r.id }, h('div', {}, h('div', { class: 'named' }, h('b', { dir: 'auto' }, r.title || (list.id === 'playing' ? t('playing_elsewhere') : '')), r.state && h('span', { class: 'sm has' }, sign(APP_TINTS[r.state.tone] || 'wait', 'small'), of('app_states', r.state.id))), r.sub && h('div', { class: 'xs faint', dir: 'auto' }, r.sub), r.facts.length > 0 && h('div', { class: 'facts-in' }, r.facts.map(told)), r.part !== null && r.part !== undefined && filled(r.part)),
     h('div', { class: 'row' }, r.acts.map(a => act(a, r, list.id)), r.on !== null && r.on !== undefined && h('label', { class: 'sw' }, h('input', { type: 'checkbox', role: 'switch', checked: r.on, 'aria-label': r.title, onchange: async e => { const box = e.target; try { await post('app', { app: id, act: 'switch', id: r.id, list: list.id, value: box.checked, confirm: true }); await read(); } catch (error) { if (!(error instanceof Wrong)) throw error; box.checked = !box.checked; tell(error.message); } } }))));
   const part = list => {

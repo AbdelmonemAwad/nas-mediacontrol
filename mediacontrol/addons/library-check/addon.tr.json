@@ -1,0 +1,6 @@
+{
+ "Library check": "Kütüphane kontrolü",
+ "Finds films and episodes that are incomplete, are another episode, or have only a dub.": "Yarım kalmış, içinde başka bir bölüm bulunan ya da yalnızca dublajı olan filmleri ve bölümleri bulur.",
+ "It reads Radarr and Sonarr and changes nothing in them.": "Radarr ve Sonarr'ı okur, onlarda hiçbir şeyi değiştirmez.",
+ "Check now": "Şimdi kontrol et"
+}

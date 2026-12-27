@@ -601,9 +601,11 @@ class Desk:
             del self.children[name]
             raw = None
             try:
-                raw = store.read(self.folder(name, "work", "result.json"))
-            except OSError:
+                raw = store.read(self.folder(name, "work", "result.json"), 100_000_000 if self.tools[name]["shipped"] else 20_000_000)
+            except FileNotFoundError:
                 pass
+            except OSError as error:   # it is there and cannot be taken, which is no good end
+                raw = error
             why = run.get("why", "") or (engine.WHY.get(ended, "") if child["installs"] and not run["stop"] else "")
             self._finish(run, "failed" if run.get("why") == "too_long" else "stopped" if run["stop"] else ended, now, why, raw)
             if run["action"] == "install":
@@ -666,6 +668,8 @@ class Desk:
         run.update(state=state, exit=end if isinstance(end, int) else None, ended=now, why=why, facts=(run["marks"] or {}).get("facts", {}))
         if raw and state in GOOD:
             try:
+                if isinstance(raw, OSError):
+                    raise raw
                 run["state"] = self._take(name, raw, now) or state
             except Exception as error:   # whatever it is, the run has an end and a reason
                 run.update(state="failed", why=f"result.json: {error}")

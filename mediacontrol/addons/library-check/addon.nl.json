@@ -1,0 +1,6 @@
+{
+ "Library check": "Bibliotheekcontrole",
+ "Finds films and episodes that are incomplete, are another episode, or have only a dub.": "Vindt films en afleveringen die onvolledig zijn, een andere aflevering bevatten of alleen nagesynchroniseerd zijn.",
+ "It reads Radarr and Sonarr and changes nothing in them.": "De controle leest Radarr en Sonarr en wijzigt daar niets in.",
+ "Check now": "Nu controleren"
+}

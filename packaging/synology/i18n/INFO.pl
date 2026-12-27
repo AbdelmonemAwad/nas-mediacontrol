@@ -1,0 +1,1 @@
+description_plk="Jedna strona dla filmów, seriali i muzyki na twoim NAS: znajduje to, co niekompletne lub tylko z dubbingiem, pokazuje, czego brakuje i co czeka, steruje programami Plex, Radarr, Sonarr, Lidarr i Transmission oraz instaluje i uruchamia kolejne narzędzia. Nic się w nich nie zmienia, dopóki nie naciśniesz przycisku."

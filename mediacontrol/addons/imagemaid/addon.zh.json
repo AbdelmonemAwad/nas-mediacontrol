@@ -1,0 +1,12 @@
+{
+ "Counts the poster pictures Plex keeps and no longer uses.": "统计 Plex 保留但不再使用的海报图片。",
+ "It counts only: nothing is moved or deleted.": "它只做统计：不会移动或删除任何内容。",
+ "Count": "统计",
+ "Unused pictures": "未使用的图片",
+ "Could be freed": "可释放的空间",
+ "Reason": "原因",
+ "Folder of Plex": "Plex 的文件夹",
+ "The one with Cache, Metadata and Plug-in Support in it. The account librarydesk has to be allowed to read it.": "其中包含 Cache、Metadata 和 Plug-in Support 的文件夹。账户 librarydesk 必须有权读取它。",
+ "Only posters made by Kometa": "只统计 Kometa 制作的海报",
+ "Pictures somebody put there by hand are not counted.": "手动添加的图片不计入。"
+}

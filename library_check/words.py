@@ -45,6 +45,9 @@ class Words:
     def __call__(self, key, **values) -> str:
         return self.table[key].format(**values) if values else self.table[key]
 
+    def number(self, n) -> str:
+        return f"{n:,}".replace(",", self("thousands"))
+
     def kind(self, code) -> str:
         return self.table["kinds"][code]
 

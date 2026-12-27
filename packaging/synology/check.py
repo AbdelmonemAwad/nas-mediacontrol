@@ -32,6 +32,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 from tests import standin   # noqa: E402
 
 LICENCES = {"python", "python-parts", "openssl-3", "sqlite", "zlib", "bzip2", "liblzma", "libffi", "expat", "mpdecimal", "libuuid", "ibm-plex"}
+# The languages of the page, and the letters under which DSM looks for them in INFO.
+DSM = {"en": "", "ar": "_ara", "de": "_ger", "es": "_spn", "fr": "_fre", "it": "_ita", "nl": "_nld", "pl": "_plk", "pt": "_ptb", "ru": "_rus", "tr": "_trk", "zh": "_chs"}
 SCRIPTS = {"start-stop-status", "preinst", "postinst", "preuninst", "postuninst", "preupgrade", "postupgrade"}
 
 
@@ -59,7 +61,7 @@ def layout(path):
     with tarfile.open(fileobj=io.BytesIO(files["package.tgz"]), mode="r:gz") as target:
         inside = {m.name.removeprefix("./"): m for m in target}
         read = {n: target.extractfile(inside[n]).read() for n in inside if inside[n].isfile() and n.startswith(("ui/", "conf/"))}
-        called = {words: json.loads(target.extractfile(inside[f"app/mediacontrol/i18n/{words}.json"]).read())["name"] for words in ("en", "ar")}
+        called = {found[1]: json.loads(target.extractfile(inside[name]).read())["name"] for name in inside if (found := re.fullmatch(r"app/mediacontrol/i18n/(\w+)\.json", name))}
     for needed in ("app/mediacontrol/__main__.py", *(f"app/mediacontrol/static/{n}" for n in ("app.js", "base.js", "library.js", "tools.js", "font-400.woff2")), "app/mediacontrol/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
                    "doc/LICENSE", "doc/THIRD-PARTY.txt", *(f"doc/licences/{n}.txt" for n in LICENCES), json.loads(files["conf/resource"])["port-config"]["protocol-file"]):
         assert needed in inside, needed
@@ -70,7 +72,13 @@ def layout(path):
     assert not [n for n in inside if re.search(r"/lib-dynload/(_dbm|_gdbm|_curses|readline|_tkinter)|/lib(ncurses|tcl|tk|gdbm|db)[^/]*\.so", n)], "a library whose licence is not here"
     (app, tile), = json.loads(read["ui/config"])[".url"].items()
     assert app == info["dsmappname"] and tile["port"] == info["adminport"]
-    assert (info["displayname"], info["displayname_ara"], tile["title"]) == (called["en"], called["ar"], called["en"]), "one name in DSM and on the page"
+    assert tile["title"] == called["en"], "one name in DSM and on the page"
+    assert set(called) == set(DSM), "a language of the page that DSM is not told of"
+    for language, code in DSM.items():
+        assert info.get("displayname" + code, info["displayname"]) == called[language], f"one name in DSM and on the page, {language}"
+        assert info["description" + code].strip() and (language == "en" or info["description" + code] != info["description"]), f"the description, {language}"
+        for folder in ("mediacontrol", "library_check"):
+            assert f"app/{folder}/i18n/{language}.json" in inside, f"{folder}, {language}"
     assert f'dst.ports="{info["adminport"]}/tcp"'.encode() in read["conf/library-desk.sc"]
     for size in (16, 24, 32, 48, 64, 72, 256):
         assert picture(read["ui/" + tile["icon"].format(size)]) == (size, size)

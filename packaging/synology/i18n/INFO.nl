@@ -1,0 +1,1 @@
+description_nld="Eén pagina voor de films, series en muziek op je NAS: vindt wat onvolledig of alleen nagesynchroniseerd is, laat zien wat er ontbreekt en wat er wacht, bedient Plex, Radarr, Sonarr, Lidarr en Transmission, en installeert en start nog meer tools. In die programma's verandert niets voordat je op een knop drukt."

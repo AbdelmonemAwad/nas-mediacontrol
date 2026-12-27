@@ -1,0 +1,1 @@
+description_spn="Una página para las películas, las series y la música de tu NAS: encuentra lo que está incompleto o solo doblado, muestra lo que falta y lo que está en espera, controla Plex, Radarr, Sonarr, Lidarr y Transmission, e instala y ejecuta otras herramientas. Nada cambia en ellos hasta que pulses un botón."

@@ -71,7 +71,7 @@ def write_kometa(folder, rows, words):
         text = "# Written by library_check: what is changed here is lost at its next run.\n"
         text += f"collections:\n  {_quoted(words('collection'))}:\n"
         if numbers:
-            lines = [f"{r['title']} {r['where']}".strip() + ": " + words("comma").join(words.kind(f["code"]) for f in r["findings"] if f["level"] == HIGH)
+            lines = [f"{r['title']} {r['where']}".strip() + words("colon") + words("comma").join(words.kind(f["code"]) for f in r["findings"] if f["level"] == HIGH)
                      for r in bad]
             text += f"    {builder}:\n" + "".join(f"      - {n}\n" for n in numbers)
             text += f"    sync_mode: sync\n    sort_title: \"!000 library check\"\n    summary: {_quoted(_clip(lines, words))}\n"
@@ -112,7 +112,7 @@ def write_html(path, rows, gaps, totals, words):
     chips = "".join(f'<button type="button" aria-pressed="false" data-f="{c}">{esc(words.kind(c))} {n}</button>' for c, n in counts.items() if n)
     values = {"lang": words.language, "dir": words("dir"), "title": esc(words("title")), "chips": chips, "parts": "".join(parts), "gapn": str(len(gaps)),
               "gapt": esc(words("gaps")), "gaps": missing,
-              "intro": esc(words("intro", films=f"{totals['films']:,}", episodes=f"{totals['episodes']:,}", made=in_order(datetime.now().strftime("%Y-%m-%d %H:%M"))))}
+              "intro": esc(words("intro", films=words.number(totals["films"]), episodes=words.number(totals["episodes"]), made=in_order(datetime.now().strftime("%Y-%m-%d %H:%M"))))}
     # One pass, so that a title which happens to hold a placeholder is left as it is.
     _write(path, re.sub(r"\{\{(\w+)\}\}", lambda m: values[m.group(1)], PAGE))
 

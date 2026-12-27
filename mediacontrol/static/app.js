@@ -37,7 +37,7 @@ function diskLine() {
   const disk = counts.disk;
   if (!disk) return '';
   const used = 100 * (1 - disk.free / disk.total), left = disk.free - disk.total * (1 - counts.limit / 100);
-  return h('a', { class: 'disk', href: '#/space' }, phrase('disk_left', { free: h('strong', {}, sized(disk.free, 'free')), all: size(disk.total) }), room(used, counts.limit), h('span', { class: left < 0 ? 'warn' : 'faint' }, sentence(left < 0 ? 'disk_over' : 'disk_until', { size: measured(Math.abs(left)).join(' '), limit: counts.limit + '%' })));
+  return h('a', { class: 'disk', href: '#/space' }, phrase('disk_left', { free: h('strong', {}, sized(disk.free, 'free')), all: size(disk.total) }), room(used, counts.limit), h('span', { class: left < 0 ? 'warn' : 'faint' }, sentence(left < 0 ? 'disk_over' : 'disk_until', { size: measured(Math.abs(left)).join(' '), limit: percent(counts.limit) })));
 }
 async function morePage(mine) {
   const draw = () => put(mine, h('div', { class: 'wrap' }, heading(t('more_pages')), h('nav', { class: 'rest', 'aria-label': t('more_pages') }, NAV.filter(n => n && MORE.includes(n[0])).map(n => h('a', { href: leads(n[0]) }, icon(n[2]), h('span', {}, t(n[1])), tally(n[0]), icon('fwd')))), diskLine()));
@@ -80,14 +80,14 @@ const put = (mine, ...parts) => { if (mine === turn) { shown = mine; swap(page, 
 async function speak(language) {
   W = await api('GET', 'words/' + language);
   about.language = language;
-  document.documentElement.lang = language;
+  document.documentElement.lang = TAGS[language] || language;
   document.documentElement.dir = t('dir');
 }
 
 async function begin() {
   about = await api('GET', 'session');
   let language = localStorage.getItem('desk-language');
-  if (!about.languages[language]) language = about.set_up ? about.language : navigator.languages.map(l => l.slice(0, 2)).find(l => about.languages[l]) || 'en';
+  if (!about.languages[language]) language = about.set_up ? about.language : navigator.languages.map(l => l.split('-')[0].toLowerCase()).find(l => about.languages[l]) || 'en';
   await speak(language);
   show();
 }

@@ -11,6 +11,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -230,10 +231,15 @@ class Languages(unittest.TestCase):
         for language in words.available():
             with open(os.path.join(words.HERE, language + ".json"), encoding="utf-8") as f:
                 table = json.load(f)
-            self.assertLessEqual(set(table), set(english), language)
+            self.assertEqual(set(table), set(english), language)
             for part in ("levels", "kinds"):
-                self.assertLessEqual(set(table.get(part, {})), set(english[part]), language)
-            self.assertLessEqual(set(table.get("languages", {})), set(rules.LANGUAGES), language)
+                self.assertEqual(set(table[part]), set(english[part]), language)
+            self.assertEqual(set(table["languages"]), set(rules.LANGUAGES) if language != "en" else set(english["languages"]), language)
+            holes = lambda text: sorted(re.findall(r"\{\w+\}", text))
+            for theirs, ours in ((table, english), (table["kinds"], english["kinds"]), (table["levels"], english["levels"])):
+                for key, text in ours.items():
+                    if isinstance(text, str):
+                        self.assertEqual(holes(theirs[key]), holes(text), f"{language} {key}")
 
     def test_a_language_is_never_a_way_to_another_file(self):
         for name in ("../../tests/x", "..\\i18n\\en", "xx", "", "en.json"):
