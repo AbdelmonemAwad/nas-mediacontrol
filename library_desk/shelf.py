@@ -154,6 +154,7 @@ class Shelf:
             self.heard = {s: url for s, url in self.heard.items() if url == self.desk.settings["servers"].get(s, {}).get("url")}
             self.rows, self.seen = [r for r in self.rows if r["server"] in self.heard], self.seen + 1
             self.asked = self.tried = 0
+            self.asking = None   # what is still asked at the old address may take its time there
             self.rest, self.roots, self.homes, self.era = {}, {}, {}, self.era + 1
 
     def queue(self, now, old=FRESH) -> list:
@@ -182,7 +183,9 @@ class Shelf:
                     self.asked = self.desk.clock()
             stuck.sweep(self.desk, rows, silent)
         finally:   # whatever happened, the next page asks again
-            self.asking = None
+            with self.lock:
+                if self.asking is threading.current_thread():
+                    self.asking = None
 
     def _answers(self, era) -> tuple:
         rows, silent = [], {}

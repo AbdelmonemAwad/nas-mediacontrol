@@ -17,7 +17,7 @@ import time
 import unittest
 from unittest import mock
 
-from library_desk import insights, rooms, store, stuck, web
+from library_desk import arr, insights, rooms, store, stuck, web
 from library_desk.desk import Desk
 from library_desk.records import Records
 from library_desk.rhythm import ROUND, Rhythm
@@ -278,22 +278,50 @@ class Shown(Place):
         self.house.quiet, again.shelf.asked = ("queue",), 0
         self.assertEqual((rooms.downloads(again, NOW)["unheard"], sorted(again.shelf.silent)), ([], ["radarr", "sonarr"]))   # it was heard once: there is a last reading
 
+    AWAY = "http://192.0.2.1:7878"
+
+    def away(self, wait=lambda: None):
+        """Nobody is at that address, and it takes `wait` until that is known."""
+        queue = arr.Server.queue
+
+        def asked(server):
+            if server.url == self.AWAY:
+                wait()
+                raise Silent("server_silent", server.label)
+            return queue(server)
+        return mock.patch("library_desk.arr.Server.queue", asked)
+
     def test_a_server_at_another_address_has_told_nothing_yet(self):
         def seen():
-            if asking := self.shelf.asking:   # a machine that is not there takes its time
-                asking.join(30)
-            out = rooms.downloads(self.desk, NOW)
+            with self.away():
+                out = rooms.downloads(self.desk, NOW)
             return out["unheard"], {r["server"] for r in self.shelf.rows}   # nothing waits in the queue of this Sonarr
         self.assertEqual(seen(), ([], {"radarr"}))
         self.desk.set_server("plex", self.url, "abcdefgh12")   # another one was entered: that says nothing about these
         self.assertEqual((sorted(self.shelf.heard), {r["server"] for r in self.shelf.rows}), (["radarr", "sonarr"], {"radarr"}))
-        self.desk.set_server("radarr", "http://127.0.0.1:9", library.KEY)
+        self.desk.set_server("radarr", self.AWAY, library.KEY)
         self.assertEqual(seen(), (["radarr"], set()))
         self.desk.set_server("sonarr", "", "")
-        self.desk.set_server("sonarr", "http://127.0.0.1:9", library.KEY)
+        self.desk.set_server("sonarr", self.AWAY, library.KEY)
         self.assertEqual(seen(), (["radarr", "sonarr"], set()))
         self.desk.set_server("radarr", self.url, library.KEY)
         self.assertEqual(seen(), (["sonarr"], {"radarr"}))
+
+    def test_a_corrected_address_is_asked_at_once(self):
+        """Not only when the wrong one has been waited for to the end."""
+        known = threading.Event()
+        self.addCleanup(known.set)
+        self.desk.set_server("radarr", self.AWAY, library.KEY)
+        with self.away(lambda: known.wait(30)):
+            with mock.patch("library_desk.shelf.MOMENT", .1):
+                self.assertEqual(self.shelf.queue(NOW), [])
+            slow = self.shelf.asking
+            self.desk.set_server("radarr", self.url, library.KEY)
+            self.assertTrue(self.shelf.queue(NOW))
+            self.assertTrue(slow.is_alive())
+            known.set()
+            slow.join(30)
+        self.assertEqual((sorted(self.shelf.heard), self.shelf.silent, self.shelf.asking), (["radarr", "sonarr"], {}, None))
 
     def test_an_answer_of_the_old_address_is_not_kept(self):
         self.shelf.queue(NOW)
@@ -302,7 +330,7 @@ class Shown(Place):
         def moved(server):
             rows = queue(server)
             if server.name == "radarr" and server.url == self.url:
-                self.desk.set_server("radarr", "http://127.0.0.1:9", library.KEY)
+                self.desk.set_server("radarr", self.AWAY, library.KEY)
             return rows
         self.shelf.asked = 0
         with mock.patch("library_desk.arr.Server.queue", moved):
