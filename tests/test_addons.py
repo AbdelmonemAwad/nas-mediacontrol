@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -11,8 +11,8 @@ import json
 import time
 import unittest
 
-from library_desk import addons
-from library_desk.addons import Wrong
+from mediacontrol import addons
+from mediacontrol.addons import Wrong
 
 GOOD = {"name": "Sweeper", "about": "Sweeps.", "changes": "It moves dust.", "run": {"in": "container", "image": "example/sweeper:1"},
         "actions": [{"id": "run", "label": "Sweep", "command": "python3 /app/sweep.py --all", "effect": "changes"}, {"id": "wipe", "label": "Wipe", "command": "python3 /app/wipe.py", "effect": "deletes"}],

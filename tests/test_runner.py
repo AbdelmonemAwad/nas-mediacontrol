@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -19,8 +19,8 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-from library_desk import access, web
-from library_desk.desk import Desk
+from mediacontrol import access, web
+from mediacontrol.desk import Desk
 from tests.test_desk import TOOL
 
 RUNNER = os.path.join(os.path.dirname(os.path.abspath(web.__file__)), "runner.sh")
@@ -83,7 +83,7 @@ class Runner(unittest.TestCase):
                 desk.said = process.communicate(timeout=20)[0].decode()
                 self.away(desk)
             self.assertIn("connected to", desk.said)
-            self.assertEqual([n for n in os.listdir(place) if n.startswith("library-desk")], [], "its folder goes with it")
+            self.assertEqual([n for n in os.listdir(place) if n.startswith("nas-mediacontrol")], [], "its folder goes with it")
 
     @staticmethod
     def serve(desk, port=0):

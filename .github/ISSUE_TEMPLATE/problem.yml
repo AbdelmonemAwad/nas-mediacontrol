@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -18,7 +18,7 @@ body:
     id: version
     attributes:
       label: Versions
-      description: What `python3 -m library_check --version` prints, and the Python, Radarr and Sonarr versions.
+      description: The version under Settings, or what `python3 -m library_check --version` prints, and the Python, Radarr and Sonarr versions.
     validations:
       required: true
   - type: textarea

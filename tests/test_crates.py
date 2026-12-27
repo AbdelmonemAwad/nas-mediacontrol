@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -21,7 +21,7 @@ import zlib
 from collections import namedtuple
 from unittest import mock
 
-from library_desk import crates
+from mediacontrol import crates
 
 FILM = bytes(random.Random(1).randbytes(5000))
 FILES = [("film.mkv", FILM), ("Subs/film.srt", b"words " * 40), ("empty.txt", b"")]
@@ -342,7 +342,7 @@ class Around(Folder):
             if path.endswith("film-2.part"):   # another one of this name is done just now
                 real(os.path.join(self.target, "film-2"))
             real(path, *mode)
-        with mock.patch("library_desk.crates.os.mkdir", mkdir):
+        with mock.patch("mediacontrol.crates.os.mkdir", mkdir):
             self.out(crate, name="film-3")
         self.assertEqual(sorted(os.listdir(self.target)), ["film", "film-2", "film-3"])
 
@@ -350,13 +350,13 @@ class Around(Folder):
         self.pack(rar(5, FILES, 1000))
         crate = self.one()
         full = mock.Mock(free=crates.ROOM + crate["size"] - 1)
-        with mock.patch("library_desk.crates.shutil.disk_usage", return_value=full):
+        with mock.patch("mediacontrol.crates.shutil.disk_usage", return_value=full):
             self.refused("packed_room", crate)
             full.free += 1
             self.out(crate)
             crates.away(self.place)
         for what, code in ((OSError(errno.ENOSPC, "full"), "packed_room"), (PermissionError(errno.EACCES, "no"), "packed_right"), (OSError(errno.EROFS, "no"), "packed_right"), (OSError(errno.EIO, "?"), "packed_damaged")):
-            with mock.patch("library_desk.crates.os.fsync", side_effect=what):
+            with mock.patch("mediacontrol.crates.os.fsync", side_effect=what):
                 self.refused(code, crate)
         asked = []
         self.refused("stopped", crate, stop=lambda: asked.append(1) or len(asked) > 3)

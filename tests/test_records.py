@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -14,8 +14,8 @@ import time
 import unittest
 from unittest import mock
 
-from library_desk import records
-from library_desk.records import Records
+from mediacontrol import records
+from mediacontrol.records import Records
 
 NOW = 1_767_700_000
 

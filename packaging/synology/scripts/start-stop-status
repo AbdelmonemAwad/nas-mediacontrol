@@ -6,9 +6,9 @@
 set -u
 name=${SYNOPKG_PKGNAME:-LibraryDesk}
 home=${SYNOPKG_PKGDEST:-/var/packages/$name/target}
-home=$(readlink -f "$home" || echo "$home")   # DSM names it by its link or by its place; the desk is known by one of them
+home=$(readlink -f "$home" || echo "$home")   # DSM names it by its link or by its place; the app is known by one of them
 var=${SYNOPKG_PKGVAR:-/var/packages/$name/var}
-port=${LIBRARY_DESK_PORT:-8780}   # only the check of the package sets another one: DSM knows this one from conf and ui
+port=${MEDIACONTROL_PORT:-8780}   # only the check of the package sets another one: DSM knows this one from conf and ui
 python="$home/python/bin/python3"
 pid_file="$var/desk.pid"
 log="$var/desk.log"
@@ -18,9 +18,9 @@ tell() {   # DSM shows this file when a start fails
     [ -z "${SYNOPKG_TEMP_LOGFILE:-}" ] || echo "$1" >> "$SYNOPKG_TEMP_LOGFILE"
 }
 
-ours() {   # whether this process number is the desk: after a restart of the machine it may be anyone
+ours() {   # whether this process number is the app: after a restart of the machine it may be anyone
     [ -n "$1" ] && [ -r "/proc/$1/cmdline" ] || return 1
-    case $(tr '\0' ' ' < "/proc/$1/cmdline" 2> /dev/null) in "$python "*library_desk*) return 0 ;; esac
+    case $(tr '\0' ' ' < "/proc/$1/cmdline" 2> /dev/null) in "$python "*mediacontrol*) return 0 ;; esac
     return 1
 }
 
@@ -35,7 +35,7 @@ start() {
     mkdir -p "$var/data" && chmod 700 "$var/data" || { tell "The data folder $var/data cannot be made."; return 1; }
     if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 1000000 ]; then mv -f "$log" "$log.1"; fi
     cd "$home/app" || { tell "The package is not complete: $home/app is missing."; return 1; }
-    PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 "$python" -m library_desk --data "$var/data" --port "$port" >> "$log" 2>&1 < /dev/null &
+    PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 "$python" -m mediacontrol --data "$var/data" --port "$port" >> "$log" 2>&1 < /dev/null &
     echo $! > "$pid_file"
     i=0
     while [ $i -lt 30 ]; do
@@ -44,7 +44,7 @@ start() {
         if answers; then return 0; fi
         i=$((i + 1))
     done
-    tell "Library Desk did not start: $(tail -n 1 "$log")"
+    tell "NAS MediaControl did not start: $(tail -n 1 "$log")"
     stop
     return 1
 }

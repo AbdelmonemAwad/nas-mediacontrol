@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -17,12 +17,12 @@ import time
 import unittest
 from unittest import mock
 
-from library_desk import arr, insights, rooms, store, stuck, web
-from library_desk.desk import Desk
-from library_desk.records import Records
-from library_desk.rhythm import ROUND, Rhythm
-from library_desk.torrents import LONG, Transmission
-from library_desk.wire import Silent, Wire
+from mediacontrol import arr, insights, rooms, store, stuck, web
+from mediacontrol.desk import Desk
+from mediacontrol.records import Records
+from mediacontrol.rhythm import ROUND, Rhythm
+from mediacontrol.torrents import LONG, Transmission
+from mediacontrol.wire import Silent, Wire
 from tests import library, test_desk, test_torrents
 from tests.library import GB
 from tests.test_library import NOW, Pages as Doors, Place
@@ -48,7 +48,7 @@ class Start(Place):
     def test_a_reading_that_hangs_is_ended(self):
         child = subprocess.Popen([sys.executable, "-c", "import time; print('at films', flush=True); time.sleep(60)"], stdout=subprocess.PIPE)
         began = time.monotonic()
-        with mock.patch("library_desk.shelf.TOO_LONG", 2):
+        with mock.patch("mediacontrol.shelf.TOO_LONG", 2):
             self.shelf._wait(child, self.shelf.era)
         self.assertLess(time.monotonic() - began, 30)
         self.assertEqual((self.shelf.far, self.shelf.process), ({"at": "films"}, None))
@@ -98,7 +98,7 @@ class Start(Place):
         self.assertEqual((self.desk.records.ongoing(), "sonarr" in self.desk.records.rhythm.table["servers"]), (0, False))
 
     def test_a_download_of_very_many_files(self):
-        with tempfile.TemporaryDirectory() as place, mock.patch("library_desk.stuck.MOST", 3):
+        with tempfile.TemporaryDirectory() as place, mock.patch("mediacontrol.stuck.MOST", 3):
             for n in range(3):
                 store.write(os.path.join(place, str(n)), b"12345")
             self.assertEqual(stuck._frees(place), 15)
@@ -206,7 +206,7 @@ class Plan(Place):
     def test_each_word_for_a_step(self):
         hows = []
         with mock.patch.object(self.shelf, "steps", side_effect=lambda day, choices, how, sure: hows.append(how) or []), \
-             mock.patch("library_desk.rooms._come", side_effect=lambda desk, queue, sharper=False: {2: {"here": False}, 3: {"here": True}}):
+             mock.patch("mediacontrol.rooms._come", side_effect=lambda desk, queue, sharper=False: {2: {"here": False}, 3: {"here": True}}):
             rooms._plan(self.desk, NOW, self.shelf.queue(NOW), [])
             self.shelf.silent = {"radarr": "server_silent"}
             rooms._plan(self.desk, NOW, self.shelf.rows, [])
@@ -239,7 +239,7 @@ class Downloads(Place):
 
     def test_those_beyond_the_sixtieth_are_counted(self):
         found = {"active": [{"n": n} for n in range(100)], "waits": 3, "sites": [], "stuck": []}
-        with mock.patch("library_desk.rooms._down", return_value=found):
+        with mock.patch("mediacontrol.rooms._down", return_value=found):
             out = rooms.downloads(self.desk, NOW)
         self.assertEqual((len(out["active"]), out["waits"]), (60, 43))
 
@@ -253,7 +253,7 @@ class Downloads(Place):
 class Shown(Place):
     def test_of_each_cause_one_before_there_are_two_of_any(self):
         stuck = [{"cause": cause, "count": n, "rows": [{"art": f"{cause}{i}", "title": "x"} for i in range(n)]} for cause, n in (("better", 5), ("title", 1), ("packed", 2))]
-        with mock.patch("library_desk.rooms._down", return_value={"stuck": stuck, "active": [], "waits": 0}):
+        with mock.patch("mediacontrol.rooms._down", return_value={"stuck": stuck, "active": [], "waits": 0}):
             faces = rooms.today(self.desk, "en", NOW)["lanes"]["stuck"]["faces"]
         self.assertEqual([f["art"] for f in faces], ["better0", "title0", "packed0", "better1"])
 
@@ -289,7 +289,7 @@ class Shown(Place):
                 wait()
                 raise Silent("server_silent", server.label)
             return queue(server)
-        return mock.patch("library_desk.arr.Server.queue", asked)
+        return mock.patch("mediacontrol.arr.Server.queue", asked)
 
     def test_a_server_at_another_address_has_told_nothing_yet(self):
         def seen():
@@ -313,7 +313,7 @@ class Shown(Place):
         self.addCleanup(known.set)
         self.desk.set_server("radarr", self.AWAY, library.KEY)
         with self.away(lambda: known.wait(30)):
-            with mock.patch("library_desk.shelf.MOMENT", .1):
+            with mock.patch("mediacontrol.shelf.MOMENT", .1):
                 self.assertEqual(self.shelf.queue(NOW), [])
             slow = self.shelf.asking
             self.desk.set_server("radarr", self.url, library.KEY)
@@ -333,7 +333,7 @@ class Shown(Place):
                 self.desk.set_server("radarr", self.AWAY, library.KEY)
             return rows
         self.shelf.asked = 0
-        with mock.patch("library_desk.arr.Server.queue", moved):
+        with mock.patch("mediacontrol.arr.Server.queue", moved):
             self.assertEqual(self.shelf.queue(NOW), [])
         self.assertEqual((sorted(self.shelf.heard), self.shelf.asked), (["sonarr"], 0))   # and all are asked again at the next look
 
@@ -400,7 +400,7 @@ class Slow(unittest.TestCase):
     def test_the_disk_keeps_nobody_waiting(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
             rhythm, writes, goes_on = Rhythm(os.path.join(place, "rhythm.json"), lambda: NOW, []), threading.Event(), threading.Event()
-            with mock.patch("library_desk.rhythm.store.write_json", side_effect=lambda path, table: writes.set() or goes_on.wait(10)):
+            with mock.patch("mediacontrol.rhythm.store.write_json", side_effect=lambda path, table: writes.set() or goes_on.wait(10)):
                 thread = threading.Thread(target=rhythm.keep, daemon=True)
                 thread.start()
                 self.assertTrue(writes.wait(10))

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -9,7 +9,7 @@
 #
 """Looks through a finished package as DSM would, and starts what is in it. On Linux:
 
-    packaging/synology/check.py dist/LibraryDesk-0.6.0-0005-x86_64.spk
+    packaging/synology/check.py dist/NAS-MediaControl-0.7.0-0006-x86_64.spk
 
 It does what DSM does with the scripts, in a folder of its own and as whoever calls it: not as root. What only DSM
 can show - the notice about an unknown publisher, the icon on its desktop, the firewall - is not seen here."""
@@ -59,7 +59,8 @@ def layout(path):
     with tarfile.open(fileobj=io.BytesIO(files["package.tgz"]), mode="r:gz") as target:
         inside = {m.name.removeprefix("./"): m for m in target}
         read = {n: target.extractfile(inside[n]).read() for n in inside if inside[n].isfile() and n.startswith(("ui/", "conf/"))}
-    for needed in ("app/library_desk/__main__.py", *(f"app/library_desk/static/{n}" for n in ("app.js", "base.js", "library.js", "tools.js", "font-400.woff2")), "app/library_desk/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
+        called = {words: json.loads(target.extractfile(inside[f"app/mediacontrol/i18n/{words}.json"]).read())["name"] for words in ("en", "ar")}
+    for needed in ("app/mediacontrol/__main__.py", *(f"app/mediacontrol/static/{n}" for n in ("app.js", "base.js", "library.js", "tools.js", "font-400.woff2")), "app/mediacontrol/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
                    "doc/LICENSE", "doc/THIRD-PARTY.txt", *(f"doc/licences/{n}.txt" for n in LICENCES), json.loads(files["conf/resource"])["port-config"]["protocol-file"]):
         assert needed in inside, needed
     for name, member in inside.items():
@@ -69,6 +70,7 @@ def layout(path):
     assert not [n for n in inside if re.search(r"/lib-dynload/(_dbm|_gdbm|_curses|readline|_tkinter)|/lib(ncurses|tcl|tk|gdbm|db)[^/]*\.so", n)], "a library whose licence is not here"
     (app, tile), = json.loads(read["ui/config"])[".url"].items()
     assert app == info["dsmappname"] and tile["port"] == info["adminport"]
+    assert (info["displayname"], info["displayname_ara"], tile["title"]) == (called["en"], called["ar"], called["en"]), "one name in DSM and on the page"
     assert f'dst.ports="{info["adminport"]}/tcp"'.encode() in read["conf/library-desk.sc"]
     for size in (16, 24, 32, 48, 64, 72, 256):
         assert picture(read["ui/" + tile["icon"].format(size)]) == (size, size)
@@ -93,7 +95,7 @@ def life(path, info):
         subprocess.run(["tar", "-xf", path, "-C", place / "spk"], check=True)
         subprocess.run(["tar", "-xzf", place / "spk/package.tgz", "-C", place / "target"], check=True)
         env = {"PATH": os.environ["PATH"], "SYNOPKG_PKGNAME": info["package"], "SYNOPKG_PKGDEST": str(place / "target"), "SYNOPKG_PKGVAR": str(place / "var"), "SYNOPKG_TEMP_LOGFILE": str(place / "told"),
-               "LIBRARY_DESK_PORT": str(port)}
+               "MEDIACONTROL_PORT": str(port)}
 
         (place / "link").symlink_to(place / "target")
 
@@ -109,7 +111,7 @@ def life(path, info):
                 except OSError:
                     pass
             return mine
-        pip = subprocess.run([place / "target/python/bin/python3", "-B", "-c", "from library_desk import engine; import subprocess, sys; sys.exit(subprocess.run([*engine.pip(), '--version']).returncode)"], cwd=place / "target/app", env={**env, "PYTHONDONTWRITEBYTECODE": "1"}, stdout=subprocess.PIPE, timeout=60)
+        pip = subprocess.run([place / "target/python/bin/python3", "-B", "-c", "from mediacontrol import engine; import subprocess, sys; sys.exit(subprocess.run([*engine.pip(), '--version']).returncode)"], cwd=place / "target/app", env={**env, "PYTHONDONTWRITEBYTECODE": "1"}, stdout=subprocess.PIPE, timeout=60)
         assert pip.returncode == 0 and str(place / "target").encode() in pip.stdout, "pip answers from where it lies"
         assert [script(n) for n in ("preinst", "postinst")] == [0, 0]
         assert (script("start-stop-status", "prestart"), script("start-stop-status", "status")) == (0, 3)

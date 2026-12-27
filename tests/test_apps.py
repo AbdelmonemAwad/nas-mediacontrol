@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -15,9 +15,9 @@ import time
 import unittest
 from unittest import mock
 
-from library_desk import apps, store
-from library_desk.desk import SERVERS, Desk, Refused
-from library_desk.wire import Silent
+from mediacontrol import apps, store
+from mediacontrol.desk import SERVERS, Desk, Refused
+from mediacontrol.wire import Silent
 from tests import apps as made
 
 NOW = 1_767_700_000   # 2026-01-06
@@ -53,7 +53,7 @@ class Place(unittest.TestCase):
         server, self.url = made.start(self.house)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
-        with mock.patch("library_desk.store.os.fsync"):   # nothing here has to outlive a power cut
+        with mock.patch("mediacontrol.store.os.fsync"):   # nothing here has to outlive a power cut
             self.desk, self.said = Desk(place.name), []
             self.desk.torrents, self.desk.shelf.trouble = Keeper(), self.said.append
             for name in apps.ORDER:

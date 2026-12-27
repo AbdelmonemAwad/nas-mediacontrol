@@ -1,0 +1,19 @@
+{
+ "name": "Library check",
+ "about": "Finds films and episodes that are incomplete, are another episode, or have only a dub.",
+ "changes": "It reads Radarr and Sonarr and changes nothing in them.",
+ "home": "https://github.com/AbdelmonemAwad/nas-mediacontrol",
+ "run": {"in": "program"},
+ "alone": false,
+ "uses": ["radarr", "sonarr"],
+ "ignore": true,
+ "files": ["library_check_films.yml", "library_check_shows.yml"],
+ "actions": [
+  {"id": "check", "label": "Check now", "effect": "none",
+   "command": ["{python}", "-m", "library_check", "--out", "{work}/report", "--kometa", "{work}", "--kometa-lang", "{collection_language}",
+               "--result", "{work}/result.json", "--ignore", "{work}/ignore.json", "--lang", "{language}"]}
+ ],
+ "schedule": {"action": "check", "time": "03:30", "days": [0, 1, 2, 3, 4, 5, 6]},
+ "limit_minutes": 60,
+ "result": {"ok_codes": [0], "finished": "^\\d+ films, \\d+ episode files: "}
+}

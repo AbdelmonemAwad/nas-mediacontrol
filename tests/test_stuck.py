@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -17,10 +17,10 @@ import time
 import zipfile
 from unittest import mock
 
-from library_desk import arr, crates, rooms, store, stuck
-from library_desk.arr import Silent
-from library_desk.desk import Refused
-from library_desk.torrents import Keeper
+from mediacontrol import arr, crates, rooms, store, stuck
+from mediacontrol.arr import Silent
+from mediacontrol.desk import Refused
+from mediacontrol.torrents import Keeper
 from tests import library, test_library, transmission
 from tests.library import GB, episode, file_of, part, track, waits
 from tests.transmission import KEY, OPEN, PRIVATE, torrent
@@ -626,8 +626,8 @@ class Unpacking(Place):
         """Somebody else has a desk as well, and shares what it left there."""
         self.packed(share={"private": True, "host": PRIVATE})
         name = self.house.queue[0]["title"]
-        theirs = self.lay(f"{name}/library-desk-unpacked/other/extra.mkv")
-        self.client.torrents[1]["files"] = [{"name": f"{name}/library-desk-unpacked/other/extra.mkv", "length": 9, "bytesCompleted": 9}]
+        theirs = self.lay(f"{name}/mediacontrol-unpacked/other/extra.mkv")
+        self.client.torrents[1]["files"] = [{"name": f"{name}/mediacontrol-unpacked/other/extra.mkv", "length": 9, "bytesCompleted": 9}]
         self.anew()
         self.ended([stuck.unpack(self.desk, "radarr", 1, NOW)])
         self.assertTrue(os.path.exists(theirs))
@@ -658,10 +658,10 @@ class Unpacking(Place):
         self.house.quiet = ()
         self.anew()
         self.house.queue.clear()
-        self.house.history = [{"data": {"droppedPath": "/downloads/Great.Voyage.II.2013.1080p-GRP/library-desk-unpacked/film/film.mkv"}}]
+        self.house.history = [{"data": {"droppedPath": "/downloads/Great.Voyage.II.2013.1080p-GRP/mediacontrol-unpacked/film/film.mkv"}}]
         self.shelf.rest.clear()
         self.anew()
-        self.assertFalse(os.path.exists(f"{folder}/library-desk-unpacked"))
+        self.assertFalse(os.path.exists(f"{folder}/mediacontrol-unpacked"))
 
     def test_one_that_left_the_queue_and_was_not_taken(self):
         place = self.packed()

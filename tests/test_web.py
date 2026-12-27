@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -20,8 +20,8 @@ import unittest
 from unittest import mock
 
 from library_check.words import Words, available
-from library_desk import access, records, store, torrents, web, wire
-from library_desk.desk import Desk, Refused
+from mediacontrol import access, records, store, torrents, web, wire
+from mediacontrol.desk import Desk, Refused
 from tests import standin
 from tests.test_desk import TOOL, result
 
@@ -506,9 +506,9 @@ class Language(unittest.TestCase):
         self.assertEqual(sorted(set(table["log_help"]) - set.union(*words)), [])
         self.assertEqual(sorted({f"run_{state}" for state in ("failed", "exit", *records.ENDS)} - {"run_finished", "run_stopped", "run_skipped"} - set(table["log_reasons"])), [])
         self.assertEqual(sorted(set(records.SURE) | {"runs", "all", "now", "over", "order"}), sorted(table["log_states"]))
-        from library_desk.engine import WHY
+        from mediacontrol.engine import WHY
         self.assertEqual(sorted(set(WHY.values()) - set(self.tables["en"]["why"])), [])
-        from library_desk.judge import STATES
+        from mediacontrol.judge import STATES
         self.assertEqual(sorted(set(STATES) - set(self.tables["en"]["states"])), [])
 
 
