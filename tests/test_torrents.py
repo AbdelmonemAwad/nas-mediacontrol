@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -19,10 +19,10 @@ import time
 import unittest
 from unittest import mock
 
-from library_desk import torrents
-from library_desk.desk import Desk, Refused
-from library_desk.torrents import Keeper, Transmission, site_of
-from library_desk.wire import Silent
+from mediacontrol import torrents
+from mediacontrol.desk import Desk, Refused
+from mediacontrol.torrents import Keeper, Transmission, site_of
+from mediacontrol.wire import Silent
 from tests import transmission
 from tests.transmission import GB, KEY, OPEN, PRIVATE, torrent
 
@@ -270,7 +270,7 @@ class Reading(Place):
     def test_one_that_never_answers_keeps_a_page_waiting_for_a_moment(self):
         self.house.hold = threading.Event()
         self.addCleanup(self.house.hold.set)
-        with mock.patch("library_desk.torrents.MOMENT", .1):
+        with mock.patch("mediacontrol.torrents.MOMENT", .1):
             began = time.monotonic()
             self.assertEqual((self.rows(), self.keeper.taken), ({}, 0))
             self.assertLess(time.monotonic() - began, 2)
@@ -296,7 +296,7 @@ class Reading(Place):
     def test_another_address(self):
         """What the old one still answers is not taken for what the new one has."""
         self.house.hold = threading.Event()
-        with mock.patch("library_desk.torrents.MOMENT", .05):
+        with mock.patch("mediacontrol.torrents.MOMENT", .05):
             self.rows()
             late, other = self.keeper.asking, transmission.House([torrent(77, "Other")])
         self.desk.set_server("transmission", self.start(other), transmission.PASSWORD, user=transmission.USER)
@@ -316,7 +316,7 @@ class Reading(Place):
             if threading.current_thread() is self.keeper.asking:
                 change.wait(5)
             return answer
-        with mock.patch.object(Transmission, "call", slow), mock.patch("library_desk.torrents.MOMENT", .05):
+        with mock.patch.object(Transmission, "call", slow), mock.patch("mediacontrol.torrents.MOMENT", .05):
             self.rows()
             reading = self.keeper.asking
             self.keeper.act("remove", [2], {"files": True}, True)
@@ -528,7 +528,7 @@ class Guard(Place):
         def living(desk, places):
             asked.append(places)
             return {n: "in_library" for n in places if n in (20, 21)}
-        with mock.patch("library_desk.stuck.living", living):
+        with mock.patch("mediacontrol.stuck.living", living):
             for what, value in (("remove", {"files": True}), ("move", {"folder": "/b", "data": True})):
                 self.assertEqual(self.why(self.keeper.act(what, [1, 20, 21, 22], value, True)), {1: "guarded", 20: "in_library", 21: "in_library", 22: "shared"}, what)
             self.assertEqual(asked[0], {20: "/c/Box", 21: "/c/Box/Y", 22: "/c/Box/X"})

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -16,7 +16,7 @@ import time
 import unittest
 from unittest import mock
 
-from library_desk import media
+from mediacontrol import media
 
 UNKNOWN = -1
 
@@ -279,7 +279,7 @@ class Others(Case):
         self.assertIsNone(media.facts(self.place))
         self.assertIsNone(media.facts("a\0b"))
         path = self.put(mkv(film()))
-        with mock.patch("library_desk.media.os.open", side_effect=PermissionError):
+        with mock.patch("mediacontrol.media.os.open", side_effect=PermissionError):
             self.assertIsNone(media.facts(path))
         if hasattr(os, "mkfifo"):
             os.mkfifo(os.path.join(self.place, "pipe.mkv"))
@@ -315,7 +315,7 @@ class Malice(Case):
         for name, data in {"empty fields": EBML + b"\xec\x80" * 8_000_000, "tracks": EBML + heavy * 5000, "empty tracks": EBML + b"\xae\x80" * 200_000, "boxes": start + box(b"free") * 100_000, "far apart": start + box(b"free", b"\0" * 40_000) * 300,
                            "zeros in a table": start + struct.pack(">I4s", 0, b"moov") + b"\0" * 400_000, "lists": b"RIFF\0\0\0\0AVI " + chunk(b"LIST", b"strl")[:12] * 100_000, "a size of everything": EBML + el(0x63A2, b"x" * 50, size=2**56 - 2),
                            "a box of everything": start + struct.pack(">I4sQ", 1, b"moov", 2**64 - 1) + struct.pack(">I4sQ", 1, b"trak", 2**63) + struct.pack(">I4s", 2**31, b"stsd"), "marks": b"G" * 100_000}.items():
-            with self.subTest(name), mock.patch("library_desk.media.opened", opened):
+            with self.subTest(name), mock.patch("mediacontrol.media.opened", opened):
                 began = time.monotonic()
                 read.clear()
                 self.assertTrue(self.of(data)["kind"])

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -12,11 +12,11 @@ import tempfile
 import unittest
 from unittest import mock
 
-from library_desk import store
-from library_desk.desk import Desk
-from library_desk.records import Records
-from library_desk.rhythm import HOURS, REFUSED, ROUND, Rhythm
-from library_desk.wire import Silent
+from mediacontrol import store
+from mediacontrol.desk import Desk
+from mediacontrol.records import Records
+from mediacontrol.rhythm import HOURS, REFUSED, ROUND, Rhythm
+from mediacontrol.wire import Silent
 from tests import library
 
 NOW = 1_767_700_000 // 3600 * 3600   # the start of an hour
@@ -65,7 +65,7 @@ class Hours(unittest.TestCase):
 
     def test_a_full_disk_stops_nothing(self):
         self.now += 700
-        with mock.patch("library_desk.rhythm.store.write_json", side_effect=OSError(28, "No space left on device")):
+        with mock.patch("mediacontrol.rhythm.store.write_json", side_effect=OSError(28, "No space left on device")):
             self.rhythm.heard("radarr", False)
         self.assertEqual(self.rhythm.of("radarr")["hours"][-1], "ok")
 
@@ -121,7 +121,7 @@ class Rounds(unittest.TestCase):
     def test_whoever_was_not_asked_for_a_while_is_asked(self):
         self.round()
         self.assertEqual(self.desk.records.answers()["radarr"]["hours"][-1], "ok")
-        with mock.patch("library_desk.apps.App.ask", side_effect=Silent("server_silent", "Radarr")) as asked:
+        with mock.patch("mediacontrol.apps.App.ask", side_effect=Silent("server_silent", "Radarr")) as asked:
             self.now += ROUND - 1
             self.round()
             self.assertEqual(asked.call_count, 0)
@@ -131,7 +131,7 @@ class Rounds(unittest.TestCase):
 
     def test_a_key_that_was_refused_is_not_sent_every_few_minutes(self):
         self.desk.records.heard("radarr", "key_refused")
-        with mock.patch("library_desk.apps.App.ask", side_effect=Silent("key_refused", "Radarr")) as asked:
+        with mock.patch("mediacontrol.apps.App.ask", side_effect=Silent("key_refused", "Radarr")) as asked:
             for _ in range(11):
                 self.now += ROUND
                 self.round()

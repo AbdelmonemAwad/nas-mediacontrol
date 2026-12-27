@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -22,8 +22,8 @@ import xml.etree.ElementTree as ET
 import zipfile
 from unittest import mock
 
-from library_desk import addons, engine, judge, kometa, store, views
-from library_desk.desk import Desk, Refused
+from mediacontrol import addons, engine, judge, kometa, store, views
+from mediacontrol.desk import Desk, Refused
 from tests.test_web import Site
 
 MAIN = '''import json, os, sys
@@ -187,7 +187,7 @@ class Setting(Place):
     def test_what_stands_in_the_way_is_said_before_anything_is_fetched(self):
         with mock.patch.object(engine.shutil, "disk_usage", return_value=mock.Mock(free=2 * 2**30)):
             self.assertEqual(engine.WHY[self.install()], "setup_room")
-        self.assertIn("3 GB have to be free where the desk keeps its data, and there are 2.0", self.said[-1])
+        self.assertIn("3 GB have to be free where the app keeps its data, and there are 2.0", self.said[-1])
         with mock.patch.object(engine, "tarfile", mock.Mock(spec=["TarError"], TarError=tarfile.TarError)):
             self.assertEqual(engine.WHY[self.install()], "setup_python")
         self.assertIn("3.11.4", self.said[-1])
@@ -329,8 +329,8 @@ class Inside(Place):
         store.write(os.path.join(slow, "maker.py"), f"import time\ndef build_wheel(folder, *more):\n    while True:\n        open({beat!r}, 'a').write('x')\n        time.sleep(.05)\n")
         store.write(os.path.join(self.place, "list.txt"), slow + "\n")
         words = [self.place, os.path.join(self.place, "list.txt"), os.path.join(self.place, "libs")]
-        start, text = subprocess.Popen, "import sys; from library_desk import engine; engine.packages(sys.argv[2], sys.argv[1], sys.argv[3], sys.argv[1])"
-        with mock.patch("library_desk.desk.subprocess.Popen", side_effect=lambda command, **more: start([sys.executable, "-c", text, *words], **more)):
+        start, text = subprocess.Popen, "import sys; from mediacontrol import engine; engine.packages(sys.argv[2], sys.argv[1], sys.argv[3], sys.argv[1])"
+        with mock.patch("mediacontrol.desk.subprocess.Popen", side_effect=lambda command, **more: start([sys.executable, "-c", text, *words], **more)):
             self.desk.install("tidy", False, time.time())
             self.desk.tick(time.time())
         for _ in range(600):
@@ -345,7 +345,7 @@ class Inside(Place):
         desk = Desk(os.path.join(self.place, "other"))
         self.assertEqual(views.card(desk, "kometa", "en", time.time())["state"], "off")
         start = subprocess.Popen
-        with mock.patch("library_desk.desk.subprocess.Popen", side_effect=lambda command, **more: start([sys.executable, "-c", "print('not installed: 3 GB have to be free'); raise SystemExit(10)"], **more)):
+        with mock.patch("mediacontrol.desk.subprocess.Popen", side_effect=lambda command, **more: start([sys.executable, "-c", "print('not installed: 3 GB have to be free'); raise SystemExit(10)"], **more)):
             desk.install("kometa", False, time.time())
             for _ in range(200):
                 desk.tick(time.time())
@@ -511,7 +511,7 @@ class Recipes(unittest.TestCase):
         for more in ({"env": {"PATH": "x"}}, {"env": {"LD_PRELOAD": "x"}}, {"env": {"PYTHONPATH": "x"}}, {"commit": "main"}, {"repository": "https://example.com/x"}, {"requirements": "../../x"}, {"keep": ["../x"]}, {"prepared": "x"}):
             with self.assertRaises(addons.Wrong, msg=more):
                 addons.check({**TOOL, "install": {**TOOL["install"], **more}})
-        kept = addons.check({**TOOL, "install": {**TOOL["install"], "try": ["rm"], "prepare": "library_desk.kometa"}})["install"]
+        kept = addons.check({**TOOL, "install": {**TOOL["install"], "try": ["rm"], "prepare": "mediacontrol.kometa"}})["install"]
         self.assertEqual((kept["try"], kept["prepare"]), ([], ""))   # those are for what ships with the desk
 
     def test_why_kometa_ended_early(self):

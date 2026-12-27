@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -14,8 +14,8 @@ import time
 import unittest
 from datetime import datetime, timezone
 
-from library_desk import addons, notify, rooms, store, views
-from library_desk.desk import Desk, Refused
+from mediacontrol import addons, notify, rooms, store, views
+from mediacontrol.desk import Desk, Refused
 
 TOOL = {"name": "Sweeper", "about": "Sweeps.", "changes": "It moves dust.", "run": {"in": "container", "image": "example/sweeper"},
         "actions": [{"id": "run", "command": "sweep", "effect": "changes"}, {"id": "wipe", "command": "wipe", "effect": "deletes"}],
@@ -873,7 +873,7 @@ class Message(Case):
         self.through(text=b"half\n")
         self.later(86400, 600)
         time.sleep(0.2)
-        self.assertEqual(sent, ["Library Desk: 1 new findings.\nDid not end well: Sweeper."])
+        self.assertEqual(sent, ["NAS MediaControl: 1 new findings.\nDid not end well: Sweeper."])
         read, times = store.read, []
         self.addCleanup(setattr, store, "read", read)
 

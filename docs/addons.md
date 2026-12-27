@@ -1,6 +1,6 @@
 # Describing a tool: addon.json
 
-Library Desk sets up, runs, watches or links other tools. What it needs to know about one stands in a short file, `addon.json`.
+NAS MediaControl sets up, runs, watches or links other tools. What it needs to know about one stands in a short file, `addon.json`.
 Put it into the repository of the tool, and the repository's address is enough to add it. For a tool of somebody else,
 fill in the same things on the page *Add a tool*; the page then shows the file, for its author.
 
@@ -12,12 +12,12 @@ files; a person corrects it, and nothing is downloaded before somebody presses *
 
 | | What it needs | What you get |
 |---|---|---|
-| **Set up inside the desk** (`"run": {"in": "desk"}` and `install`) | a Python project on GitHub | the same as below, without a container; updates and the way back |
+| **Set up inside the app** (`"run": {"in": "desk"}` and `install`) | a Python project on GitHub | the same as below, without a container; updates and the way back |
 | **Run from here** (`"run": {"in": "container", ...}`) | its own container, and a few lines in its compose.yaml | start, stop, schedule, output, history, findings |
 | **Watched** (`"watch": {...}` and no `run`) | a log file the account `librarydesk` may read | when it ran, how it ended, its output |
 | **Link** (`"page"` alone) | the address of its page | whether it is up, and the way to it |
 
-## A project inside the desk
+## A project inside the app
 
 ```json
 {
@@ -37,8 +37,8 @@ files; a person corrects it, and nothing is downloaded before somebody presses *
 ```
 
 > [!WARNING]
-> **What is set up here runs as the desk itself.** On the NAS that is the account `librarydesk`, and there is no wall
-> between the two: such a program can read everything the desk keeps, the keys of Radarr, Sonarr and Plex among it, and
+> **What is set up here runs as the app itself.** On the NAS that is the account `librarydesk`, and there is no wall
+> between the two: such a program can read everything the app keeps, the keys of Radarr, Sonarr and Plex among it, and
 > everything that account may read. It is handed only the values its description names, but that is order, not
 > protection. Set up what you trust. For the rest use a container.
 
@@ -46,7 +46,7 @@ files; a person corrects it, and nothing is downloaded before somebody presses *
 and starts the tool once in a way that only makes it speak, when its description says how. Only then does it count as
 installed. *Update* sets up the newest release beside the present one, which stays as the way back until the next
 update. *Uninstall* removes both and keeps the tool's settings, its schedule and its own data for the next time; a tick
-in the question deletes those as well, with its keys. For a project that does not ship with the desk, the password is asked for again before anything is downloaded.
+in the question deletes those as well, with its keys. For a project that does not ship with the app, the password is asked for again before anything is downloaded.
 
 | Key of `install` | Meaning |
 |---|---|
@@ -56,11 +56,11 @@ in the question deletes those as well, with its keys. For a project that does no
 | `keep` | Folders in the project that the tool writes into. They outlive its updates. |
 | `env` | Environment variables for each run. `{radarr_url}`, `{radarr_key}`, the same for `sonarr` and `plex`, and `{data}`, a folder of its own, are filled in. |
 
-`command` begins with `python`. A setting may be a `secret` here: it is kept with the keys of the desk and shown nowhere.
+`command` begins with `python`. A setting may be a `secret` here: it is kept with the keys of the app and shown nowhere.
 
 What cannot be set up: a project that is not Python, one that needs other programs beside it (`ffmpeg`, `git`), and one
 with a package that has to be compiled, since there is no compiler on a NAS. Packages come as they are ready made for
-the Python of the desk; when a new version of the desk brings another Python, the page asks to install the tool again.
+the Python of the app; when a new version of the app brings another Python, the page asks to install the tool again.
 
 *Kometa* and *ImageMaid* are described already, each at the release it was tried with. For Kometa the page writes the
 configuration itself: badges for the rating, the genres and the resolution, and the collection with the findings of the
@@ -91,10 +91,10 @@ check. With a `config.yml` of your own, leave Kometa in its container and connec
 | `changes` | What it changes, in one sentence. It is shown before a start; needed for a tool that is run from here. |
 | `home`, `page` | The project's address; the address of the tool's own page. |
 | `actions` | Up to 12. `id`: small letters, digits, `_`. `command`: split at its spaces and started without a shell, so quotes, pipes and `$` are refused; put those into a script in the tool's folder. `effect`: `none`, `changes` or `deletes`. |
-| `settings` | Environment variables the page may set for a run. `type`: `text`, `number`, `choice` (with `choices`) or `switch`, and `secret` for a tool inside the desk. A `default` (`true` or `false` for a switch) is what the page shows and what a run is given until something else is saved; without one, or when the field is emptied, the variable is not set and the tool uses its own. For a container, a name with KEY, TOKEN, PASS or SECRET in it is refused: secrets stay in it. |
+| `settings` | Environment variables the page may set for a run. `type`: `text`, `number`, `choice` (with `choices`) or `switch`, and `secret` for a tool inside the app. A `default` (`true` or `false` for a switch) is what the page shows and what a run is given until something else is saved; without one, or when the field is emptied, the variable is not set and the tool uses its own. For a container, a name with KEY, TOKEN, PASS or SECRET in it is refused: secrets stay in it. |
 | `schedule` | What is suggested: `action`, `time`, `days` (0 is Monday). Nothing starts by itself until it is switched on. |
 | `alone` | `false` when it may run beside another tool. Otherwise it waits: two tools that change posters in Plex at once undo each other. |
-| `limit_minutes` | After this long the page says that it takes longer than usual. A tool inside the desk is ended after three times as long, and not before a day has passed, since one that hangs would keep the others waiting. A container is never stopped for its time. |
+| `limit_minutes` | After this long the page says that it takes longer than usual. A tool inside the app is ended after three times as long, and not before a day has passed, since one that hangs would keep the others waiting. A container is never stopped for its time. |
 | `stop_warning` | One line shown before it is stopped. |
 | `watch` | `file`: where its log is, inside its own folder. `quiet_minutes`: after so long without a new line a run is over; 60 when `finished` is given in `result`, otherwise 10. |
 | `result` | See below. |
@@ -162,13 +162,13 @@ number is right.
 
 ## What is in the container
 
-`runner.sh` becomes the container's start command. Every few seconds it asks the desk whether there is something to do,
-runs the command that stands in **its own** compose.yaml, and sends back what it prints. The desk sends the name of an
+`runner.sh` becomes the container's start command. Every few seconds it asks the app whether there is something to do,
+runs the command that stands in **its own** compose.yaml, and sends back what it prints. The app sends the name of an
 action and values for the variables listed there, never a command. The script needs `sh` with its usual small
 programs, as every image with a Debian, Alpine or BusyBox in it has them, and one of `curl`, `wget` or `python3`.
 
 Stopping a run ends the container, so that nothing the tool started is left behind; `restart: unless-stopped` brings it
-back. The tool is asked to end and has twenty seconds for it, or six when Docker itself stops the container. When the desk
+back. The tool is asked to end and has twenty seconds for it, or six when Docker itself stops the container. When the app
 is away the tool finishes its work and reports afterwards, however long that takes; only a container that is stopped in
 the meantime loses what it had to say.
 

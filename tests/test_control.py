@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -13,8 +13,8 @@ import threading
 import time
 from unittest import mock
 
-from library_desk import access, web
-from library_desk.wire import Silent
+from mediacontrol import access, web
+from mediacontrol.wire import Silent
 from tests import apps, library, test_stuck, test_web, transmission
 from tests.transmission import KEY, PRIVATE
 

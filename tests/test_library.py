@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -18,8 +18,8 @@ import unittest
 from unittest import mock
 
 from library_check import sources
-from library_desk import arr, insights, look, rooms, store, wire
-from library_desk.desk import Desk, Refused
+from mediacontrol import arr, insights, look, rooms, store, wire
+from mediacontrol.desk import Desk, Refused
 from tests import library
 from tests.test_web import Site
 
@@ -40,7 +40,7 @@ class Place(unittest.TestCase):
         for name in ("radarr", "sonarr"):
             self.desk.set_server(name, self.url, library.KEY)
         self.shelf = self.desk.shelf
-        pause = mock.patch("library_desk.shelf.PAUSE", .02)
+        pause = mock.patch("mediacontrol.shelf.PAUSE", .02)
         pause.start()
         self.addCleanup(pause.stop)
         self.read()
@@ -279,7 +279,7 @@ class Doing(Place):
         def full(*_):
             raise OSError(28, "No space left on device")
         self.shelf.queue(NOW)
-        with mock.patch("library_desk.shelf.store.write_json", side_effect=full), mock.patch.object(self.shelf, "trouble") as told:
+        with mock.patch("mediacontrol.shelf.store.write_json", side_effect=full), mock.patch.object(self.shelf, "trouble") as told:
             jobs = self.ended(self.shelf.bring([(self.item("Dubbed")["n"], 1, None, 10), (4, 4, None, 0)], NOW))
         self.assertEqual(([j["state"] for j in jobs], self.shelf.books().all[1]["file"]["audio"]), (["done", "done"], "eng"))
         self.assertIn("No space left", told.call_args[0][0])
@@ -297,7 +297,7 @@ class Doing(Place):
 
     def test_after_a_check_the_library_is_read_again(self):
         now = self.shelf.books().taken + 100
-        with mock.patch("library_desk.shelf.subprocess.Popen", return_value=mock.Mock(returncode=0, stdout=io.BytesIO())) as started:
+        with mock.patch("mediacontrol.shelf.subprocess.Popen", return_value=mock.Mock(returncode=0, stdout=io.BytesIO())) as started:
             self.shelf.refresh(now)
             started.assert_not_called()
             self.shelf.checked = now - 1
@@ -491,7 +491,7 @@ class Doing(Place):
     def test_a_server_that_takes_the_call_and_says_nothing(self):
         end = threading.Event()
         self.addCleanup(end.set)
-        with mock.patch.object(arr.Server, "queue", side_effect=lambda: end.wait(20) and [] or []) as asked, mock.patch("library_desk.shelf.MOMENT", .2):
+        with mock.patch.object(arr.Server, "queue", side_effect=lambda: end.wait(20) and [] or []) as asked, mock.patch("mediacontrol.shelf.MOMENT", .2):
             began = time.monotonic()
             for step in range(4):
                 self.shelf.queue(NOW + 100 * step)

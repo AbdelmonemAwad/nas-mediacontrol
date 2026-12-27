@@ -1,20 +1,20 @@
 # Working on this
 
-A check of a film and series library kept by Radarr and Sonarr, whose result can be shown inside Plex, and a page
-that runs it and other tools.
+A page for the films, series and music on a NAS and for the programs that look after them, and the library check it runs,
+whose result can be shown inside Plex.
 
 ## House rules
 
 - **Pull requests, never a direct push to `main`**, and the checks green before a merge.
 - **English** in code and documentation. The words of the pages and the collections are in
-  `library_check/i18n/` and `library_desk/i18n/`, one file for each language, those of a tool in its
+  `library_check/i18n/` and `mediacontrol/i18n/`, one file for each language, those of a tool in its
   `addon.ar.json`; Arabic belongs there only. If you do not write Arabic, leave it out: the English is shown
   until it follows.
 - **Claim only what has been run.** A page says what was tested and with what, and says plainly what was
   not. "Should work" is not a state this project records.
 - **Withdraw a wrong claim in the change that disproves it.**
 - **The check only reads.** It changes nothing in Radarr, Sonarr, Plex or the library.
-- **The desk sends names, not commands.** What a tool's container runs stands in its own compose file.
+- **The app sends names, not commands.** What a tool's container runs stands in its own compose file.
 - **A page is built from elements, never from markup in a text.** Titles and file names come from anywhere.
 - **The standard library only.** It runs where Python is, with nothing to install.
 - **A new check comes with a test of a file it must name and of a good file it must leave alone.**

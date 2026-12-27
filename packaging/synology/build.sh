@@ -1,13 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version. It comes without any warranty; see the LICENSE file.
 #
-# Makes the package for Synology DSM 7.2 on x86_64: dist/LibraryDesk-<version>-x86_64.spk
+# Makes the package for Synology DSM 7.2 on x86_64: dist/NAS-MediaControl-<version>-x86_64.spk
 #
 #   packaging/synology/build.sh [folder for what is downloaded]
 #
@@ -43,9 +43,9 @@ deaf3a42effb551a5b140fa9afefed183a27f1341c6d1bf430d106a5e6931fc0 libffi
 38bef3d28b24f145ea293bd3b6eb4b20396982abc8303128fb493986ea5bc719 sqlite
 e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2 zlib
 END
-# What the desk has no use for: the graphical toolkit, the installed pip, tests, headers, a second copy of the interpreter,
+# What the app has no use for: the graphical toolkit, the installed pip, tests, headers, a second copy of the interpreter,
 # and what is for a terminal. The pip that lies in ensurepip as one file stays: it gets the packages of the projects that
-# are set up inside the desk. Berkeley DB (_dbm) has to stay out: its licence asks for more than this package gives.
+# are set up inside the app. Berkeley DB (_dbm) has to stay out: its licence asks for more than this package gives.
 set -f
 leave_out=(include share bin/idle* bin/pip* bin/pydoc* bin/*-config bin/python lib/libtcl* lib/libtk* lib/libpython* lib/tcl* lib/tk* lib/itcl* lib/thread* lib/pkgconfig
     lib/libncurses*
@@ -59,7 +59,7 @@ fetch() {   # <address> <file> <sha256>
 }
 
 # DSM takes a package only when the number after the dash is higher than that of the one it has.
-version=$(cd "$root" && python3 -B -c 'import library_desk as d; print(f"{d.__version__}-{d.BUILD:04d}")')
+version=$(cd "$root" && python3 -B -c 'import mediacontrol as d; print(f"{d.__version__}-{d.BUILD:04d}")')
 stamp=${SOURCE_DATE_EPOCH:-$(git -C "$root" log -1 --format=%ct 2> /dev/null || echo 0)}
 pack() { GZIP=-n tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$stamp" "$@"; }   # the same source gives the same file
 
@@ -77,13 +77,13 @@ done <<< "$licences"
 
 # ---- target/
 tar -xzf "$downloads/python-$python-$release.tar.gz" -C "$target" --exclude=__pycache__ "${leave_out[@]}"
-tar -C "$root" --exclude=__pycache__ -cf - library_check library_desk | tar -C "$target/app" -xf -
+tar -C "$root" --exclude=__pycache__ -cf - library_check mediacontrol | tar -C "$target/app" -xf -
 cp "$root/LICENSE" "$root/README.md" "$target/doc/"
-cp "$root/library_desk/static/font-LICENSE.txt" "$target/doc/licences/ibm-plex.txt"
+cp "$root/mediacontrol/static/font-LICENSE.txt" "$target/doc/licences/ibm-plex.txt"
 sed "s/@PYTHON@/$python/; s/@RELEASE@/$release/" "$here/THIRD-PARTY.txt" > "$target/doc/THIRD-PARTY.txt"
 # DSM looks for the icon on its desktop and for the port under target/, and reads conf/ in the archive as well.
 cp "$here/ui/config" "$target/ui/"
-cp "$here"/icons/library_desk_*.png "$target/ui/images/"
+cp "$here"/icons/mediacontrol_*.png "$target/ui/images/"
 cp "$here/conf/library-desk.sc" "$target/conf/"
 chmod -R u=rwX,go=rX "$target"
 
@@ -93,22 +93,22 @@ cp -r "$here/scripts" "$here/conf" "$spk/"
 sed -i 's/\r$//' "$spk"/scripts/*
 chmod 755 "$spk"/scripts "$spk"/scripts/* "$spk"/conf
 chmod 644 "$spk"/conf/*
-cp "$here/icons/library_desk_64.png" "$spk/PACKAGE_ICON.PNG"
-cp "$here/icons/library_desk_256.png" "$spk/PACKAGE_ICON_256.PNG"
+cp "$here/icons/mediacontrol_64.png" "$spk/PACKAGE_ICON.PNG"
+cp "$here/icons/mediacontrol_256.png" "$spk/PACKAGE_ICON_256.PNG"
 {
     cat << END
 package="$name"
 version="$version"
 os_min_ver="7.2-64561"
 arch="x86_64"
-displayname="Library Desk"
-description="One page for a Plex library: finds films and episodes that are incomplete or only dubbed, shows what is missing and what is waiting, and sets up and runs the other tools. Nothing in Radarr changes before you press a button."
+displayname="NAS MediaControl"
+description="One page for the films, series and music on your NAS: finds what is incomplete or only dubbed, shows what is missing and what is waiting, controls Plex, Radarr, Sonarr, Lidarr and Transmission, and sets up and runs further tools. Nothing in them changes before you press a button."
 END
     cat "$here/i18n/INFO.ar"
     cat << END
 maintainer="Abdelmonem Awad"
-maintainer_url="https://github.com/AbdelmonemAwad/plex-library-check"
-support_url="https://github.com/AbdelmonemAwad/plex-library-check/issues"
+maintainer_url="https://github.com/AbdelmonemAwad/nas-mediacontrol"
+support_url="https://github.com/AbdelmonemAwad/nas-mediacontrol/issues"
 thirdparty="yes"
 startable="yes"
 ctl_stop="yes"
@@ -126,7 +126,7 @@ extractsize="$(du -sk "$target" | cut -f 1)"
 END
 } | sed 's/\r$//' > "$spk/INFO"
 chmod 644 "$spk"/INFO "$spk"/*.PNG "$spk"/package.tgz
-out=$root/dist/$name-$version-x86_64.spk
+out=$root/dist/NAS-MediaControl-$version-x86_64.spk
 pack -C "$spk" -cf "$out" INFO package.tgz scripts conf PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG
 echo "$out"
 (cd "$root/dist" && sha256sum "${out##*/}" | tee "${out##*/}.sha256")

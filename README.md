@@ -1,22 +1,20 @@
-# Library check for Plex, Radarr and Sonarr
+# NAS MediaControl
 
-Finds the films and episodes in your library that are incomplete or have only a dubbed soundtrack, and the
-episode files that are another episode. It lists them on a page and, through Kometa, in a collection inside
-Plex.
+One page for the films, series and music on your NAS. It finds what is incomplete, only dubbed or another episode, and puts
+it right with a button; deals with the downloads that never reached the library; controls Plex, Radarr, Sonarr, Lidarr,
+Transmission and the other programs around them; and sets up and runs further tools. It is also a package for Synology.
 
-Two programs are here: the **library check**, for the command line, and **Library Desk**, a page that runs the check
-every night, puts each finding right with a button, deals with the downloads that never reached the library, controls
-Transmission, Lidarr and the other programs around Plex, and sets up and runs further tools. Library Desk is also a
-package for Synology.
+The **library check** it runs every night is a program of its own, for the command line: it reads what Radarr and Sonarr
+know and lists what is wrong on a page and, through Kometa, in a collection inside Plex. It changes nothing.
 
 <p>
-  <a href="https://github.com/AbdelmonemAwad/plex-library-check/actions/workflows/checks.yml"><img alt="checks on main" src="https://img.shields.io/github/actions/workflow/status/AbdelmonemAwad/plex-library-check/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
+  <a href="https://github.com/AbdelmonemAwad/nas-mediacontrol/actions/workflows/checks.yml"><img alt="checks on main" src="https://img.shields.io/github/actions/workflow/status/AbdelmonemAwad/nas-mediacontrol/checks.yml?branch=main&amp;style=flat-square&amp;label=checks"></a>
   <a href="LICENSE"><img alt="licence: GPL-3.0-or-later" src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue.svg?style=flat-square"></a>
 </p>
 
 A file can play well, carry the right name, and still be half of the film. Radarr and Sonarr hold what is
 needed to notice: the length each file has, the length it should have, its audio languages, the day it
-arrived and the day it was first shown. This program compares them.
+arrived and the day it was first shown. The library check compares them.
 
 > [!NOTE]
 > **Official source and credit.** This program is written by Abdelmonem Awad, and this repository is its
@@ -48,13 +46,13 @@ the sound of files with an unnamed track or with a language the program does not
 ## What it does not do
 
 - The check changes nothing: no file, and nothing in Radarr, Sonarr or Plex. It downloads and deletes nothing.
-  Library Desk changes something in another program only when you press a button, and asks again before one that replaces
+  NAS MediaControl changes something in another program only when you press a button, and asks again before one that replaces
   or deletes a file.
   Other tools do what they do; it says so before it starts one.
 - It does not watch the video. A wrong film of the right length, in the right language, passes.
 - A film whose listed length is wrong is named although the file is right; see [Leaving files out](#leaving-files-out).
 
-## Library Desk
+## The page
 
 In English or Arabic, light or dark, for a phone or a desktop:
 
@@ -76,17 +74,17 @@ In English or Arabic, light or dark, for a phone or a desktop:
   what is wrong with it, and its everyday actions. Every program is optional, and its key is typed in once. Of Plex, every
   library you tick is shown - films, series, music and photos - and one you leave out is never read.
 - **Private trackers are guarded.** They punish whoever stops sharing. So a torrent of a private tracker, and any other one
-  that uses the same files, is never paused, verified, deleted, moved or limited by the desk. Only a speed limit for
+  that uses the same files, is never paused, verified, deleted, moved or limited by the app. Only a speed limit for
   everything reaches it too. The settings of the torrents page can guard more trackers, or free one.
 - **Tonight.** Three films you have for the time and the mood you have. With Plex in the settings and its film
   libraries ticked there, none you have seen.
 - **Space.** What takes it, what came in each day, and how long it lasts at that pace.
-- **Tools.** Python projects from GitHub are set up inside the desk, without a container: Kometa and ImageMaid are described
+- **Tools.** Python projects from GitHub are set up inside the app, without a container: Kometa and ImageMaid are described
   already, any other joins with a short description. Tools in containers are started, watched or linked. Those that
   change something run one after another: [docs/addons.md](docs/addons.md).
-- **Logs.** One lists everything the desk was asked to do and how it ended: done, done in part, not carried out or failed,
+- **Logs.** One lists everything the app was asked to do and how it ended: done, done in part, not carried out or failed,
   with the reason in plain words, what can be done about it, and the server's own answer. The other lists every fault: a
-  program that stopped answering, since when and until when, an answer that was an error, a fault in the desk itself. Above
+  program that stopped answering, since when and until when, an answer that was an error, a fault in the app itself. Above
   them stands how every program answered in each of the last 24 hours. Both can be searched, saved as a text file and
   cleared. They stay on your machine, and no key or password gets into them.
 - **What went wrong.** A tool that says it failed and still ends with code 0 is shown as failed. A run that missed its
@@ -99,7 +97,7 @@ Plex has no place for pages of other programs, so it is a page of its own. On a 
 or newer with `pip`:
 
 ```sh
-python3 -m library_desk --data /path/to/a/private/folder     # then http://localhost:8780
+python3 -m mediacontrol --data /path/to/a/private/folder     # then http://localhost:8780
 ```
 
 ## The check from the command line
@@ -107,8 +105,8 @@ python3 -m library_desk --data /path/to/a/private/folder     # then http://local
 Python 3.10 or newer, with nothing to install. On Linux or macOS:
 
 ```sh
-git clone https://github.com/AbdelmonemAwad/plex-library-check
-cd plex-library-check
+git clone https://github.com/AbdelmonemAwad/nas-mediacontrol
+cd nas-mediacontrol
 export RADARR_URL=http://192.168.1.10:7878 RADARR_KEY_FILE=/path/to/radarr.key
 export SONARR_URL=http://192.168.1.10:8989 SONARR_KEY_FILE=/path/to/sonarr.key
 python3 -m library_check --out report
@@ -161,11 +159,11 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
   37 were put at *replace* and 6 at *look at*. Of the 26 that were right - mostly another cut, or a wrong
   listed length - 7 were put at *replace* for their length and 19 at *look at*. So look at a file before you
   replace it, and leave out what is right.
-- Library Desk: its schedules with a clock moved by hand, its requests, the script that joins a tool with dash, bash and
+- NAS MediaControl: its schedules with a clock moved by hand, its requests, the script that joins a tool with dash, bash and
   BusyBox, and the finished Synology package, at every change. By hand: the pages in a current browser, in both
   languages and at the width of a phone, with the findings of the library named above; and the images of Kometa and
   ImageMaid with an empty configuration.
-- What the desk does with downloads and with other programs: at every change, against stand-ins of Transmission, Lidarr,
+- What the app does with downloads and with other programs: at every change, against stand-ins of Transmission, Lidarr,
   Prowlarr, Bazarr, Jackett, SABnzbd, slskd and Plex. Reading only, what it asks was also compared with the answers of a
   real Transmission 4.1, Lidarr 3, Prowlarr 2.6, Bazarr 1.6 and Jackett. What it reads of a film was held against ffprobe
   with some 25 files made for it, and what it unpacks against archives packed by WinRAR.
@@ -173,7 +171,7 @@ known to be missing, `{"gaps": {"3:1": [4]}}`; another one that goes missing is 
   0.4.0 were each installed over the one before. The sign-in, the servers, the schedule, what was found and what was left
   out all stayed, the pages read that library, and a search for a better copy listed what Radarr's indexers have.
 - The two collection files, read by Kometa 2.5.5 from a folder, made their collections in a real Plex.
-- **Not tested yet:** a tool set up inside the desk on DSM, a file taken into a real Radarr, Sonarr or Lidarr from the
+- **Not tested yet:** a tool set up inside the app on DSM, a file taken into a real Radarr, Sonarr or Lidarr from the
   page, a download deleted or unpacked on a real server, a change made in Transmission or one of the other programs from
   the page, SABnzbd, slskd and Plex themselves, the collection files read by Kometa from their address, and a whole run of
   Kometa started from the page.

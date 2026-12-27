@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
-# Part of plex-library-check, https://github.com/AbdelmonemAwad/plex-library-check
+# Part of NAS MediaControl, https://github.com/AbdelmonemAwad/nas-mediacontrol
 #
 # This program is free software: you can redistribute it and/or modify it under the terms of the GNU
 # General Public License as published by the Free Software Foundation, either version 3 of the License, or
@@ -10,5 +10,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: A security vulnerability
-    url: https://github.com/AbdelmonemAwad/plex-library-check/security/advisories/new
+    url: https://github.com/AbdelmonemAwad/nas-mediacontrol/security/advisories/new
     about: Not in a public issue - report it privately; SECURITY.md says what to include.
