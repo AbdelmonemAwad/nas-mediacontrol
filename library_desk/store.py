@@ -24,7 +24,7 @@ class Damaged(Exception):
 
 def write(path, data, private=False):
     """Beside the target, onto the disk, then swapped in: whoever reads it finds the old text or the new one."""
-    data = data.encode("utf-8") if isinstance(data, str) else data
+    data = data.encode("utf-8", "replace") if isinstance(data, str) else data   # half a letter in a name would end every writing
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     beside = f"{path}.new"

@@ -40,14 +40,14 @@ def load(folder):
 def save(folder, films, series):
     os.makedirs(folder, exist_ok=True)
     for name, data in ((FILMS, films), (SERIES, series)):
-        with open(os.path.join(folder, name), "w", encoding="utf-8", newline="\n") as f:
+        with open(os.path.join(folder, name), "w", encoding="utf-8", errors="replace", newline="\n") as f:
             json.dump(data, f, ensure_ascii=False)
 
 
 def fetch(env=os.environ, workers=2, say=lambda line: None):
     """Both servers are optional. A server that is named and does not answer, or has no files at all, is an error
     and not an empty library: what was found before would be taken back, and the collections in Plex with it."""
-    films, series = [], []
+    films, series, env = [], [], settled(env)
     if env.get("RADARR_URL"):
         films = [_film(m) for m in get(env, "RADARR", "movie") if m.get("hasFile")]
         if not films:
@@ -63,6 +63,17 @@ def fetch(env=os.environ, workers=2, say=lambda line: None):
                 if number % 10 == 0 or number == len(shows):
                     say(f"series read: {number} of {len(shows)}")
     return films, series
+
+
+def settled(env) -> dict:
+    """The same with the keys themselves in it. Whoever enters another address while the library is read, which takes
+    minutes, would have the new key sent to the old one."""
+    out = dict(env)
+    for name in ("RADARR", "SONARR"):
+        if out.get(name + "_URL"):
+            out[name + "_KEY"] = _key(env, name)
+            out.pop(name + "_KEY_FILE", None)
+    return out
 
 
 def _key(env, name):
@@ -106,9 +117,18 @@ def get(env, name, path):
         raise SystemExit(f"{name}_URL gave no usable answer: {getattr(error, 'reason', None) or type(error).__name__}") from None
 
 
+def number(word):
+    """A number with a point. One that is no number for anybody else, such as 1e999, is nothing."""
+    return value if abs(value := float(word)) < float("inf") else None
+
+
+def read(data):
+    return json.loads(data, parse_float=number, parse_constant=lambda word: None)
+
+
 def _answer(request):
     with urllib.request.build_opener(_NoRedirect).open(request, timeout=300) as answer:
-        return json.load(answer)
+        return read(answer.read())
 
 
 def _name(value):

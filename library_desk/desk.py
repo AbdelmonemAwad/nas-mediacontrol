@@ -26,7 +26,9 @@ from datetime import datetime, timedelta
 from library_check.__main__ import GROUPS
 
 from . import addons, engine, judge, notify, store
+from .apps import Apps
 from .shelf import Shelf
+from .torrents import Keeper
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTACT = 60          # a tool that has said nothing for so long is not connected
@@ -39,7 +41,9 @@ KEEP = 30             # runs kept for each tool
 OUTPUT = 4_000_000    # an output file is cut to half of this when it grows past it
 GOOD = ("finished", "warnings")
 SETTINGS = {"language": "en", "collection_language": "", "servers": {}, "tools": {}, "addons": {}, "names": [], "out": "", "art": "", "limit": 90,
-            "message": {"on": False, "url": "", "time": "08:00"}, "address": ""}
+            "message": {"on": False, "url": "", "time": "08:00"}, "address": "", "guard": {"more": [], "free": []}, "veil": [], "folders": []}
+# What the desk can speak to, and how each lets it in: by a key, or by a name with a password, which may both be empty.
+SERVERS = {"radarr": "key", "sonarr": "key", "lidarr": "key", "transmission": "login", "plex": "key", "prowlarr": "key", "bazarr": "key", "jackett": "key", "sabnzbd": "key", "slskd": "key"}
 STATE = {"running": {}, "queue": [], "planned": {}, "runs": {}, "message_day": "", "logs": {}}
 
 
@@ -85,7 +89,7 @@ class Desk:
         self.contact, self.watched, self.up, self.unread = {}, {}, {}, {}
         self.children, self.readers, self.results = {}, {}, {}
         self.dirty = False
-        self.shelf = Shelf(self, Refused)
+        self.shelf, self.torrents, self.apps = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused)
         now = clock()
         for name in self.tools:
             self._fit(name)
@@ -230,7 +234,14 @@ class Desk:
             return ""
 
     def has(self, server) -> bool:
-        return server in self.settings["servers"] and bool(self.key(server))
+        return server in self.settings["servers"] and (SERVERS.get(server) == "login" or bool(self.key(server)))
+
+    def here(self, path) -> str:
+        """Where a folder that another program speaks of lies for the desk: one in a container has names of its own."""
+        for there, here in self.settings["folders"]:
+            if path == there or path.startswith(there.rstrip("/") + "/"):
+                return here.rstrip("/") + path[len(there.rstrip("/")):]
+        return path
 
     def surroundings(self, uses=()) -> dict:
         """What a program of the desk is given to see, with the addresses of the servers it reads and the files their
@@ -249,26 +260,30 @@ class Desk:
         self.settings["art"] = secrets.token_urlsafe(18)
         self.save_settings()
 
-    def set_server(self, server, url, key, page="", films=None):
+    def set_server(self, server, url, key, page="", films=None, user=""):
         """A changed address needs its key again: the one that is kept could otherwise be sent to a stranger."""
-        old = self.settings["servers"].get(server, {})
+        old, login = self.settings["servers"].get(server, {}), SERVERS[server] == "login"
         if not url:
             self.settings["servers"].pop(server, None)
             if os.path.exists(self._path("keys", server)):
                 os.remove(self._path("keys", server))
         else:
-            url = judge.web_address(url).rstrip("/")
+            url, page = judge.web_address(url).rstrip("/"), judge.web_address(page).rstrip("/") if page else ""   # before anything is written: a new key would go to the old address
             if key:
-                if not re.fullmatch(r"[A-Za-z0-9_-]{8,200}", key):
+                if not re.fullmatch(r"[^\x00-\x1f\x7f]{1,200}" if login else r"[A-Za-z0-9_=+/-]{8,200}" if server == "slskd" else r"[A-Za-z0-9_-]{8,200}", key):
                     raise Refused("key_shape")
                 store.write(self._path("keys", server), key, private=True)
-            elif old.get("url") != url or not self.key(server):
+            elif login and not user:   # it lets everybody in
+                if os.path.exists(self._path("keys", server)):
+                    os.remove(self._path("keys", server))
+            elif old.get("url") != url or not self.key(server) or login and old.get("user") != user:
                 raise Refused("key_needed")
-            self.settings["servers"][server] = {"url": url, "page": judge.web_address(page).rstrip("/") if page else ""}
+            self.settings["servers"][server] = {"url": url, "page": page, **({"user": user[:100]} if login else {})}
             if server == "plex":
                 self.settings["servers"][server]["films"] = [str(f) for f in (old.get("films", ()) if films is None else films) if re.fullmatch(r"[0-9]{1,6}", str(f))][:20]
         self.save_settings()
-        self.shelf.anew()
+        for part in (self.shelf, self.apps, *([self.torrents] if server == "transmission" else [])):
+            part.anew()
         self.journal("server", server=server, set=bool(url))
 
     def ready(self, name) -> bool:
@@ -610,7 +625,7 @@ class Desk:
 
     def hidden(self, name) -> list:
         """Every word that no output may show: the keys, and those that are part of an address."""
-        return [*(self.key(s) for s in ("radarr", "sonarr", "plex")), *self.secrets_of(name).values(), self.settings["out"], self.settings["art"]]
+        return [*(self.key(s) for s in SERVERS if SERVERS[s] != "login"), *self.secrets_of(name).values(), self.settings["out"], self.settings["art"]]
 
     def _reader(self, run):
         if run["id"] not in self.readers:

@@ -10,7 +10,7 @@
 evening and the space. Calculated in insights.py from what shelf.py keeps, and put into one language here."""
 from __future__ import annotations
 
-from . import insights, judge, views
+from . import arr, insights, judge, views
 
 # The shelf asks the desk for addresses and keys while others wait for it, so nothing here asks the shelf while it holds
 # the lock of the desk: each would wait for the other for ever.
@@ -39,16 +39,19 @@ def _sagas(desk):
     return desk.shelf.once("sagas", lambda: insights.sagas(desk.shelf.books(), {int(k) for k in desk.shelf.without("parts")}))
 
 
-def _down(desk, queue, now):
-    library, begun = desk.shelf.books(), desk.shelf.under_way()
+def _down(desk, now):
+    shelf = desk.shelf
+    shelf.queue(now)
+    shelf.torrents(now)   # both are asked for first: how often they changed is a part of the version
+    library, begun, keeper = shelf.books(), shelf.under_way(), shelf.keeper
     of = [library.of(r["link"]) for r in _rows(desk, now) if r["level"] == "high"]
     faulty = {one["id"] for server, one in of if one and server == "radarr"}
-    return desk.shelf.once("down", lambda: insights.downloads(desk.shelf.books(), queue, desk.shelf.without("hidden"), begun, faulty), *sorted(begun.items()), *sorted(faulty))
+    return shelf.once("down", lambda: insights.downloads(shelf.books(), shelf.rows, shelf.without("hidden"), begun, faulty, shelf.torrents(now)), keeper and keeper.seen, *begun.items(), *sorted(faulty))
 
 
 def hide(desk, cause, now):
     """Every download that waits for the same reason, also those the page has no room for."""
-    desk.shelf.hide(next((g["rows"] for g in _down(desk, desk.shelf.queue(now), now)["stuck"] if g["cause"] == cause), ()), now)
+    desk.shelf.hide(next((g["rows"] for g in _down(desk, now)["stuck"] if g["cause"] == cause), ()), now)
 
 
 def _loved(desk):
@@ -70,15 +73,15 @@ def _words(desk, row, language) -> dict:
 def about(desk, now) -> dict:
     """What every page of the library says of itself: from when it is, whether it is being read, and who is silent."""
     shelf = desk.shelf
-    return {"taken": shelf.books().taken or None, "reading": bool(shelf.process), "said": shelf.said, "silent": shelf.silent, "servers": [s for s in ("radarr", "sonarr", "plex") if desk.has(s)],
+    return {"taken": shelf.books().taken or None, "reading": bool(shelf.process), "said": shelf.said, "silent": shelf.silent, "servers": [s for s in ("radarr", "sonarr", "lidarr", "plex") if desk.has(s)],
             "bin": shelf.books().table.get("bin", True)}
 
 
 def frame(desk, now) -> dict:
     """The numbers beside the names of the pages, and the disk below them."""
     shelf = desk.shelf
-    queue, disk = shelf.queue(now), next(iter(shelf.books().table.get("disks") or ()), None)
-    down, series = _down(desk, queue, now), _sagas(desk)
+    disk = next(iter(shelf.books().table.get("disks") or ()), None)
+    down, series = _down(desk, now), _sagas(desk)
     return {"fix": sum(r["level"] == "high" for r in _rows(desk, now)), "sagas": len(series["one"]) + len(series["more"]), "down": sum(g["count"] for g in down["stuck"]), "disk": disk, "limit": desk.settings["limit"]}
 
 
@@ -86,7 +89,7 @@ def today(desk, language, now) -> dict:
     shelf = desk.shelf
     library, queue, made = shelf.books(), shelf.queue(now), _made(desk)
     fixes = insights.repairs(library, [r for r in _rows(desk, now) if r["level"] == "high"], _come(desk, queue))
-    series, poor, down, space = _sagas(desk), _loved(desk), _down(desk, queue, now), _space(desk, queue, now)
+    series, poor, down, space = _sagas(desk), _loved(desk), _down(desk, now), _space(desk, queue, now)
     plan = [{**p, "notes": [{"name": judge.in_language(n["name"], language), "text": judge.in_language(n["text"], language), "code": n["code"]} for n in p.get("notes", ())]} for p in insights.plan(library, fixes, series, poor, _come(desk, queue, sharper=True))]
     arrived = [r for g in down["stuck"] for r in g["rows"] if r["art"]]
     lanes = {"fix": {"count": len(fixes), "kinds": {k: sum(r["kind"] == k for r in fixes) for k in ("dub_only", "short")}, "art": _faces(r["art"] for r in fixes if r["about"] and not (r["come"] or {}).get("here"))},
@@ -142,11 +145,15 @@ def sagas(desk, kind, now) -> dict:
     return {**about(desk, now), "counts": {k: len(v) for k, v in found.items()}, "rows": found.get(kind, [])}
 
 
-def downloads(desk, now) -> dict:
+def downloads(desk, now, site="") -> dict:
+    """`site` leaves only what came from there, and the numbers are those of what is left; the sites themselves stay."""
     shelf = desk.shelf
-    found = _down(desk, shelf.queue(now), now)
-    pages = {s: (desk.settings["servers"][s]["page"] or desk.settings["servers"][s]["url"]) + "/activity/queue" for s in ("radarr", "sonarr") if desk.has(s)}
-    return {**about(desk, now), "active": found["active"][:60], "waits": found["waits"], "stuck": [{**g, "rows": g["rows"][:LISTED]} for g in found["stuck"]], "pages": pages, "failed": sorted((j for j in shelf.jobs() if j["state"] in ("failed", "odd") and not j["read"]), key=lambda j: -j["at"])[:40]}
+    found, keeper = _down(desk, now), shelf.keeper
+    stuck = insights.of_site(found["stuck"], site) if site else found["stuck"]
+    pages = {s: (desk.settings["servers"][s]["page"] or desk.settings["servers"][s]["url"]) + "/activity/queue" for s in arr.NAMES if desk.has(s)}
+    out = {**about(desk, now), "active": found["active"][:60], "waits": found["waits"], "sites": found["sites"], "transmission": bool(keeper), "stuck": [{**g, "rows": g["rows"][:LISTED]} for g in stuck], "pages": pages,
+           "failed": sorted((j for j in shelf.jobs() if j["state"] in ("failed", "odd") and not j["read"]), key=lambda j: -j["at"])[:40]}
+    return {**out, "silent": {**out["silent"], "transmission": keeper.silent}} if keeper and keeper.silent else out
 
 
 def tonight(desk, now, minutes, mood, family, unseen) -> dict:

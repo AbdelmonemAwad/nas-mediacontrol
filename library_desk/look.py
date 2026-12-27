@@ -14,6 +14,7 @@ It is a program of its own because the answers of a large library take some hund
 the desk that runs day and night should not keep them. It asks only; nothing is changed anywhere."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -22,10 +23,10 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from library_check.rules import seconds
-from library_check.sources import get
+from library_check.sources import get, read, settled
 
 from . import store
-from .arr import Stay
+from .wire import Stay
 
 SHORTEST = 45   # minutes; what is shorter is an extra of a series of films and no part of it
 
@@ -77,13 +78,12 @@ def _days(files) -> dict:
 def plex(env) -> dict:
     """What has been watched, by the number of TMDb, and where each film is in Plex. Only the libraries that were named
     in the settings are read."""
-    with open(env["PLEX_KEY_FILE"], encoding="utf-8") as f:
-        key = f.read().strip()
+    key = env["PLEX_KEY"]
 
     def ask(path):
         request = urllib.request.Request(env["PLEX_URL"].rstrip("/") + path, headers={"X-Plex-Token": key, "Accept": "application/json"})
         with urllib.request.build_opener(Stay).open(request, timeout=300) as answer:
-            return json.load(answer)["MediaContainer"]
+            return read(answer.read())["MediaContainer"]
     films = {}
     for section in filter(None, env.get("PLEX_FILMS", "").split(",")):
         for one in ask(f"/library/sections/{int(section)}/all?type=1&includeGuids=1").get("Metadata", ()):
@@ -94,6 +94,10 @@ def plex(env) -> dict:
 
 
 def look(env, say=print) -> dict:
+    env = settled(env)
+    if env.get("PLEX_URL"):
+        with contextlib.suppress(OSError), open(env["PLEX_KEY_FILE"], encoding="utf-8") as f:
+            env["PLEX_KEY"] = f.read().strip()   # now, for the same reason
     out = {"format": FORMAT, "films": [], "sagas": [], "series": [], "disks": [], "plex": {}}
     if env.get("RADARR_URL"):
         out["films"] = [film(m) for m in get(env, "RADARR", "movie")]

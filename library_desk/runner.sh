@@ -28,7 +28,8 @@ rm -rf "${TMPDIR:-/tmp}/library-desk-$DESK_TOOL".??????   # what a start that wa
 set -f
 base="${DESK%/}/runner/$DESK_TOOL"
 work=$(mktemp -d "${TMPDIR:-/tmp}/library-desk-$DESK_TOOL.XXXXXX") || exit 1
-trap 'rm -rf "$work"' EXIT
+# Once more when it did not go: a question that is still on its way may put a file there in the middle of it.
+trap 'for _ in 1 2 3; do rm -rf "$work" 2> /dev/null && break; sleep 1; done' EXIT
 : > "$work/none"
 child='' reader='' id='' last='' code='' stop='' sent=0 size=0 beat=0 fresh=1 told='' refused='' limit=30 pause=${RUN_PAUSE:-5}
 

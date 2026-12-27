@@ -16,7 +16,8 @@ import time
 import unittest
 from unittest import mock
 
-from library_desk import arr, insights, look, rooms, store
+from library_check import sources
+from library_desk import arr, insights, look, rooms, store, wire
 from library_desk.desk import Desk, Refused
 from tests import library
 from tests.test_web import Site
@@ -96,6 +97,24 @@ class Reading(Place):
         self.assertEqual(books.all[1]["file"]["audio"], "rus")
         self.assertTrue(books.table["bin"])
         self.assertNotIn(library.KEY, json.dumps(books.table))
+
+    def test_an_odd_value_costs_no_page(self):
+        self.house.films[1]["movieFile"]["size"], self.house.films[1]["ratings"], self.house.films[5]["title"] = float("nan"), {"imdb": {"value": float("inf"), "votes": 9}}, "Night \ud83d"
+        store.write_json(self.shelf.path, look.look(self.desk.surroundings(("radarr", "sonarr")), lambda line: None))
+        books = Desk(self.desk.data).shelf.books()
+        self.assertEqual((books.all[1]["size"] if "size" in books.all[1] else books.all[1]["file"]["size"], books.all[1]["rating"], books.all[5]["title"]), (0, 0, "Night ?"))
+
+    def test_the_key_of_another_address_that_comes_meanwhile(self):
+        env, given = self.desk.surroundings(("radarr", "sonarr")), []
+
+        def get(env, name, path):
+            given.append(sources._key(env, name))
+            self.desk.set_server("radarr", "http://127.0.0.1:9", "another-key")
+            self.desk.set_server("sonarr", "http://127.0.0.1:9", "another-key")
+            return [{"id": 3, "title": "A", "statistics": {"episodeFileCount": 1}}] if path == "series" else {} if "config" in path else []
+        with mock.patch.object(look, "get", get):
+            look.look(env, lambda line: None)
+        self.assertEqual((len(given), set(given)), (7, {library.KEY}))
 
     def test_a_download_is_known_by_its_name(self):
         books = self.shelf.books()
@@ -220,7 +239,7 @@ class Doing(Place):
         first = self.shelf.bring([(11, 4, None, 0)], NOW)
         self.assertEqual(self.shelf.bring([(11, 4, None, 0)], NOW), first)   # the same once more is the same work
         rows = rooms.downloads(self.desk, NOW)["stuck"][0]
-        self.assertEqual((rows["ready"], [(r["n"], r["busy"]) for r in rows["rows"]]), (0, [(11, True), (12, False)]))
+        self.assertEqual((rows["ready"], [(r["n"], r["busy"]) for r in rows["rows"]]), (0, [(11, "bring"), (12, "")]))
         second = self.shelf.bring([(12, 4, None, 0)], NOW)
         time.sleep(.2)
         self.assertEqual([a[1] for a in self.house.asked], ["command"])   # the second has not asked for anything yet
@@ -415,7 +434,7 @@ class Doing(Place):
             self.assertEqual(asked.call_count, 1)   # and nobody asks once more while it is silent
 
     def test_an_error_never_carries_an_address(self):
-        self.assertEqual(arr._said([{"errorMessage": "no answer from http://indexer/1?key=HIDDEN today"}]), "no answer from … today")
+        self.assertEqual(wire.spoken([{"errorMessage": "no answer from http://indexer/1?key=HIDDEN today"}]), "no answer from … today")
 
     def test_pages_and_readings_at_the_same_time(self):
         """Each has a lock, and each asks the other: in the wrong order they would wait for ever."""

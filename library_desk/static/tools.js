@@ -74,7 +74,7 @@ async function toolsPage(mine) {
     const address = h('input', { class: 'inp ltr', name: 'address', placeholder: 'https://github.com/…', 'aria-label': t('address_github'), inputmode: 'url', required: true });
     if (page.querySelector('.addgit input:focus')) return;   // somebody is writing
     before = same;
-    put(mine, h('div', { class: 'wrap' }, heading(t('tools'), t('tools_text'), h('div', { class: 'row only-phone' }, h('a', { class: 'btn small', href: '#/space' }, icon('disk'), t('space')), h('a', { class: 'btn small', href: '#/settings' }, icon('gear'), t('settings')))), h('ul', { class: 'tools' }, used.map(card)),
+    put(mine, h('div', { class: 'wrap' }, heading(t('tools'), t('tools_text'), h('div', { class: 'row only-phone' }, h('a', { class: 'btn small', href: '#/torrents' }, icon('flow'), t('torrents')), h('a', { class: 'btn small', href: '#/apps' }, icon('apps'), t('apps')), h('a', { class: 'btn small', href: '#/space' }, icon('disk'), t('space')), h('a', { class: 'btn small', href: '#/settings' }, icon('gear'), t('settings')))), h('ul', { class: 'tools' }, used.map(card)),
       waiting.length > 0 && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('ready_to_install'))), h('ul', { class: 'tools' }, waiting.map(card))),
       h('form', { class: 'addgit', onsubmit: e => { e.preventDefault(); go('#/add/' + encodeURIComponent(address.value.trim())); } }, h('div', {}, h('h3', {}, t('add_git')), h('p', { class: 'sm dim' }, t('add_git_text'))), address, h('button', { class: 'btn' }, t('read'))),
       rest.length > 0 && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('not_used'))), h('ul', { class: 'tools' }, rest.map(card)))));
@@ -252,32 +252,16 @@ async function settingsPage(mine) {
     const box = h('form', { class: 'form', onsubmit: doing(async () => { const words = await save(box.elements, said); if (words !== said) { said.className = 'answer good'; said.textContent = words || t('saved'); } }, said) }, parts, h('div', { class: 'row' }, h('button', { class: 'btn' }, t('save')), more && more(() => box.elements, said)), said);
     return h('section', { class: 'setting' }, h('div', {}, h('h2', {}, title), text && h('p', { class: 'dim sm' }, text)), box);
   };
-  const languages = Object.entries(about.languages), PORTS = { radarr: 7878, sonarr: 8989, plex: 32400 };
-  const server = name => {
-    const s = data.servers[name], label = name[0].toUpperCase() + name.slice(1), films = h('fieldset', { hidden: name !== 'plex' });
-    const offer = (rows, ticked) => films.replaceChildren(h('legend', {}, t('plex_films')), h('p', { class: 'help' }, t('plex_films_help')), ...rows.map(r => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'film', value: r.id, checked: ticked.includes(r.id) }), h('span', { dir: 'auto' }, r.name))));
-    if (name === 'plex') offer((s.films || []).map(f => ({ id: f, name: t('plex_number', { number: f }) })), s.films || []);
-    const chosen = f => name === 'plex' ? { films: [...(f.film?.length === undefined ? [f.film].filter(Boolean) : f.film)].filter(x => x.checked).map(x => x.value) } : {};
-    const test = async (f, said) => {
-      said.className = 'answer dim'; said.textContent = t('loading');
-      const found = await post('test', { server: name, url: f.url.value, key: f.key.value }), ticked = chosen(f).films;
-      said.className = 'answer ' + (found.code === 'ok' ? 'good' : 'bad'); said.textContent = of('tests', found.code).replace('{detail}', found.detail);
-      if (found.films) offer(found.films, ticked);
-      return found;
-    };
-    return section(label, t('server_' + name), [field(t('server_url'), { name: 'url', value: s.url, class: 'ltr', inputmode: 'url', placeholder: 'http://127.0.0.1:' + PORTS[name] }),
-      field(t(name === 'plex' ? 'plex_key' : 'server_key'), { name: 'key', type: 'password', class: 'ltr', autocomplete: 'off', placeholder: s.key_set ? '••••••••' : '' }, s.key_set ? t('key_set') : name === 'plex' ? t('plex_key_help') : ''), field(t('server_page'), { name: 'page', value: s.page, class: 'ltr', inputmode: 'url' }, t('server_page_help')), films],
-      async (f, said) => { const kept = await post('settings', { [name]: { url: f.url.value, key: f.key.value, page: f.page.value, ...chosen(f) } }); f.key.value = ''; data.servers = kept.servers; await post('look');
-        if (!f.url.value) return '';
-        const found = await test(f, said);   // what was saved is tried at once, and what the server says stands below it
-        if (name === 'plex' && found.films?.length && !chosen(f).films.length) return t('plex_none');
-        said.prepend(t('saved') + '. ');
-        return said; },
-      (f, said) => button(t('test'), async () => { try { await test(f(), said); } catch (error) { said.className = 'answer bad'; said.textContent = error.message; } }));
-  };
+  const languages = Object.entries(about.languages), rights = data.rights || [];
   put(mine, h('div', { class: 'wrap settings' }, heading(t('settings')), h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('language'))), h('div', { class: 'form' }, h('select', { class: 'inp', 'aria-label': t('language'), onchange: async e => { await post('settings', { language: e.target.value }); await speak(e.target.value); localStorage.setItem('desk-language', about.language); show(); } },
     languages.map(([id, name]) => h('option', { value: id, selected: id === about.language }, name))))),
-    server('radarr'), server('sonarr'), server('plex'),
+    h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('apps')), h('p', { class: 'dim sm' }, t('connections_text'))), h('div', { class: 'row' }, Object.entries(data.servers).filter(([, s]) => s.url).map(([id]) => h('a', { class: 'btn small', href: '#/app/' + id }, data.names_of[id])), h('a', { class: 'btn small go', href: '#/apps' }, t('apps')))),
+    h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('rights_title')), h('p', { class: 'dim sm' }, t('rights_text'))), h('ul', { class: 'plain' }, rights.length ? rights.map(r => h('li', {}, h('span', { class: 'ltr sm wraps' }, r.path), h('span', { class: 'sm ' + (r.read ? 'good' : 'warn') }, r.read ? [t('rights_read'), r.write ? ' ' + t('rights_write') : ''] : t('rights_no')))) : h('li', { class: 'dim' }, t('rights_none')))),
+    section(t('folders_title'), t('folders_help'), field(t('folders_title'), { name: 'folders', rows: 2, class: 'ltr', value: data.folders.map(f => f.join(' = ')).join('\n') }), f => {
+      const lines = f.folders.value.split('\n').filter(l => l.trim()).map(l => l.split('=').map(x => x.trim())), odd = lines.find(l => l.length !== 2 || !l[0] || !l[1]);
+      if (odd) throw new Wrong(t('folders_odd', { line: `\u2068${odd.join(' = ')}\u2069` }));
+      return post('settings', { folders: lines }).then(() => '');
+    }),
     section(t('space'), t('limit_text'), field(t('limit'), { name: 'limit', type: 'number', min: 50, max: 99, value: data.limit, class: 'n' }), f => post('settings', { limit: Number(f.limit.value) }).then(() => '')),
     section(t('collections'), t('collection_language_help'), field(t('collection_language'), { name: 'language', value: data.collection_language, options: languages }), f => post('settings', { collection_language: f.language.value }).then(() => '')),
     section(t('message'), t('message_text'), [tick(t('message_on'), { name: 'on', checked: data.message.on }), field(t('message_url'), { name: 'url', value: data.message.url, class: 'ltr', inputmode: 'url' }), field(t('time'), { name: 'time', type: 'time', value: data.message.time, required: true, class: 'n' })],
