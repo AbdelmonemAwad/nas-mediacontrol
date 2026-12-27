@@ -167,7 +167,7 @@
  "server_page_help": "Only when it differs, for example when the address above is 127.0.0.1",
  "test": "Test",
  "tests": {
-  "ok": "It answers: version {detail}.", "no_answer": "No answer from this address. If the server is up, a firewall may stand between them.", "key_refused": "It is there, but refuses this key.",
+  "slow": "A program is there, but it is busy and did not answer in time. Test again in a while.", "ok": "It answers: version {detail}.", "no_answer": "No answer from this address. If the server is up, a firewall may stand between them.", "key_refused": "It is there, but refuses this key.",
   "redirects": "It sends on to another address. Enter that one, with the full path.", "not_this_server": "Something else answers there."
  },
  "collections": "Collections in Plex",
@@ -194,18 +194,101 @@
  "changed_password": "Changed. Every other device has to sign in again.",
  "logout": "Sign out",
  "logout_everyone": "Sign out every device",
- "journal": "What was done",
- "journal_whats": {
-  "torrents": "Torrents changed",
-  "torrent_added": "Torrent added",
-  "torrent_settings": "Settings of Transmission changed",
-  "app": "Something was done in another program",
-  "drop": "Downloads were deleted",
-  "take": "Episodes or songs were taken into the library",
-  "unpack": "A download was unpacked",
-  "asked": "Start asked for", "ended": "Ended", "stop": "Stop asked for", "settings": "Settings changed", "server": "Server changed", "tool_added": "Tool added", "tool_removed": "Tool removed",
-  "aside": "Left out", "put_back": "Put back", "imported": "List brought in", "held": "Held findings decided", "password": "Password chosen", "wrong_password": "Wrong password",
-  "signed_in": "Signed in", "decided": "Decided", "bring": "Download taken in", "grab": "Copy chosen", "want": "Missing part added", "tool_back": "Went back to the version before"
+ "log": "Logs",
+ "log_intro": "Everything the desk was asked to do and what came of it, and every fault with its reason.",
+ "log_books": {
+  "deeds": "Operations", "faults": "Errors"
+ },
+ "log_states": {
+  "all": "All", "runs": "Going on", "done": "Done", "odd": "Done, with a remark", "part": "Done in part", "refused": "Not carried out", "failed": "Failed", "broken": "Cut off", "stopped": "Stopped", "now": "Still there",
+  "over": "Over", "order": "Orders not done"
+ },
+ "log_by": {
+  "you": "You", "plan": "Its schedule", "itself": "The tool itself", "desk": "The desk itself"
+ },
+ "log_all_programs": "All programs",
+ "log_words": "Search the log",
+ "log_none": "Nothing is written here.",
+ "log_no_faults": "No faults are written here.",
+ "log_reason": "Reason",
+ "log_do": "What to do",
+ "log_who": "Asked by",
+ "log_begun": "Began",
+ "log_ended": "Ended",
+ "log_took": "Took",
+ "log_first": "First time",
+ "log_last": "Last time",
+ "log_over": "Working again",
+ "log_times": "How often",
+ "log_program": "Program",
+ "log_parts": "What it was done with",
+ "log_number": "Entry",
+ "log_technical": "Technical details",
+ "log_save": "Download the log",
+ "log_clear": "Clear the log",
+ "log_clear_ask": "Everything in \"{book}\" is deleted and cannot be brought back. Go on?",
+ "log_cleared": "The log was cleared.",
+ "log_go": "Page of {name}",
+ "log_why": "See the reason in the log",
+ "log_deed": "Operation {n}",
+ "log_servers": "Connections",
+ "log_answers": "Answers",
+ "log_answered": "Last answer: {at}",
+ "log_speed": "Usually within {usual}, at worst {worst} in the last hour",
+ "log_broke": "Last interruption: {from}, for {length}",
+ "log_since": "Out of reach since {at}",
+ "log_unasked": "Not asked yet since the desk started.",
+ "log_moment": "{count} s",
+ "log_settings": "The logs show every operation with its result, and the reason of every fault or stop.",
+ "log_open": "Open the logs",
+ "test_slow": "The program is busy. Its answer may take about a minute…",
+ "plex_libraries": "Libraries the desk may read",
+ "plex_libraries_help": "Film libraries are used for the evening and for the tools; the others show on the page of Plex. What is not ticked is never read.",
+ "plex_kinds": {
+  "movie": "Films", "show": "Series", "artist": "Music", "photo": "Photos", "other": "Others"
+ },
+ "deeds": {
+  "setup": "First password chosen", "login": "Sign-in", "logout": "Sign-out", "logout_all": "Every device signed out", "password": "Password change", "server_set": "Connection saved", "server_removed": "Program disconnected",
+  "settings": "Settings change", "test": "Connection test", "test_message": "Test message", "grab": "Copy chosen for download", "bring": "Download taken into the library", "want": "Missing part of a series added",
+  "unpack": "Download unpacked", "take": "Episodes or songs taken into the library", "drop": "Downloads deleted", "hide": "Downloads hidden", "decide": "Decision", "decide_fine": "Copy accepted as it is",
+  "decide_parts": "Part of a series left out", "decide_hidden": "Download hidden", "decide_back": "Decision taken back", "torrents_start": "Torrents started", "torrents_start_now": "Torrents started at once",
+  "torrents_stop": "Torrents paused", "torrents_verify": "Torrents verified", "torrents_announce": "Trackers asked for sources", "torrents_top": "Torrents to the top of the queue", "torrents_up": "Torrents up in the queue",
+  "torrents_down": "Torrents down in the queue", "torrents_bottom": "Torrents to the end of the queue", "torrents_move": "Torrents moved", "torrents_remove": "Torrents removed from the list",
+  "torrents_remove_files": "Torrents deleted with their files", "torrents_priority": "Priority of torrents", "torrents_labels": "Labels of torrents", "torrents_limits": "Limits of torrents",
+  "torrents_files": "Files of a torrent chosen", "torrents_in_order": "Order of downloading", "torrent_add": "Torrent added", "torrent_settings": "Settings of Transmission",
+  "torrent_blocklist_update": "Blocklist of Transmission updated", "torrent_port_test": "Port of Transmission tested", "app": "Action in another program", "run": "Tool run", "install": "Tool installed or updated",
+  "stop": "Tool stopped", "give_back": "Tool taken back to the version before", "uninstall": "Tool uninstalled", "configure": "Settings of a tool", "token": "New token for a tool", "aside": "Finding left out",
+  "back": "Finding put back", "import": "List of exceptions brought in", "held": "Held findings decided", "held_yes": "Held findings accepted", "held_no": "Held findings rejected", "add": "Tool added", "remove": "Tool removed",
+  "desk_started": "The desk started", "desk_updated": "The desk was updated", "desk_ended": "The desk was closed", "log_cleared": "Log cleared", "other": "Operation"
+ },
+ "faults": {
+  "server_silent": "Does not answer", "server_slow": "Answers too late", "key_refused": "Refuses the key or the password", "not_let_in": "Does not let this machine in", "server_said": "Answered with an error",
+  "inside": "Fault inside the desk", "wrong_password": "Sign-in with a wrong password", "reading": "The library could not be read", "page": "Fault in the page of the desk", "desk_broke": "The desk stopped without warning",
+  "other": "Fault"
+ },
+ "log_reasons": {
+  "sent_unheard": "The order was sent, but {detail} did not answer in time. It may well have been carried out.", "not_looked": "It was added, but {detail} did not answer the questions after that. Whether it runs is not known.", "tool": "{detail}", "run_exit": "The program ended with the error number {detail}.", "run_failed": "The program itself says that it failed.", "run_unfinished": "The program ended before it had said that it is ready.", "run_lost": "The tool has not been heard for a while, so nobody knows how far it came.", "run_look": "It ended well, but found much less than the time before. Its results wait until you say that they are right.", "run_refused": "The tool did not take the order.", "run_missed": "Its time came while something else was running.", "run_expired": "The tool did not fetch the order in time.", "run_warnings": "It ended, and wrote warnings while it worked.", "run_interrupted": "The tool was started again in the middle of it.", "tool_gone": "The tool was removed before its turn came.",
+  "desk_stopped": "The desk stopped before it was over, so nobody knows how far it came.",
+  "desk_broke": "The desk stopped without being closed. The last thing written here before that is from {detail}. That happens when the power fails, the machine is reset or its memory is full.",
+  "end_unknown": "The program took the order and began, but did not tell how it ended.", "command_failed": "The program took the order and then failed at it: {detail}",
+  "message_not_sent": "The service in the settings did not take the message, or has no address.", "port_closed": "The port is closed from outside.", "there_already": "This torrent was there already.",
+  "reading": "Reading the library failed: {detail}", "page": "{detail}", "name_taken": "It was added and not started, since something with this name is in its place.", "test_no_answer": "No answer from this address.",
+  "test_slow": "The program is there but busy, and did not answer in time.", "test_key_refused": "The program is there, but refuses the key or the password.", "test_redirects": "This address sends on to another one.",
+  "test_not_this_server": "Another program answers at this address."
+ },
+ "log_help": {
+  "sent_unheard": "Look at the result on the page of {name} before you give the order again.", "not_looked": "Look whether it runs on the page of torrents.", "run_exit": "The output on the page of the tool says why.", "run_failed": "The output on the page of the tool says why.", "run_unfinished": "The output on the page of the tool says how far it came.", "run_lost": "Look whether its container is running.", "run_look": "Look at the results on the page of the tool, and accept or refuse them.", "run_expired": "Look whether its container is running.",
+  "server_silent": "Make sure that {name} is running and that the address on its page here is right.", "test_no_answer": "Make sure that {name} is running and that the address on its page here is right.",
+  "server_slow": "{name} is running but busy. Wait a little and try again. If it comes often, give it less to do, for example by removing old torrents that get nowhere.",
+  "test_slow": "{name} is running but busy. Wait a little and try again. If it comes often, give it less to do, for example by removing old torrents that get nowhere.",
+  "key_refused": "Enter the key or the password again on the page of {name} here.", "test_key_refused": "Enter the key or the password again on the page of {name} here.",
+  "not_let_in": "Add the address of this machine to those that the settings of {name} let in.", "server_said": "The sentence above is the answer of {name} itself; its own log has the details.",
+  "command_failed": "The log of {name} itself has the details.", "end_unknown": "Look at the result on the page of {name}.", "no_right": "Give the desk the right to read and write in the download folder. The settings say how.",
+  "packed_right": "Give the desk the right to read and write in the download folder. The settings say how.", "inside": "Copy the technical details and send them to the page of the project on GitHub, so that it can be put right.",
+  "page": "Reload the page. If it comes again, copy the technical details and send them to the page of the project on GitHub.", "wrong_password": "If that was not you, change the password in the settings.",
+  "desk_stopped": "Look at what was done, and give the order again if it is still needed.", "reading": "Read it again from the repairs page. If it comes again, look at the connections at the top of this page.",
+  "message_not_sent": "Look at the address of the message service in the settings.", "test_redirects": "Enter the address it sends to, with the full path.", "test_not_this_server": "Look at the port in the address.",
+  "setup": "Complete the settings of the tool on its page.", "too_long": "Raise the time limit in the settings of the tool if its work needs longer."
  },
  "version": "Version {version}",
  "source": "Source and licence",
@@ -432,9 +515,7 @@
  "server_plex": "What you have watched, for Tonight, and the way into Plex. Tools like Kometa use it too.",
  "plex_key": "Plex token",
  "plex_key_help": "In Plex: a film, Get Info, View XML. The token stands at the end of that address.",
- "plex_films": "Film libraries the desk may read",
- "plex_none": "Saved. Now choose which film libraries the desk may read, and save once more.",
- "plex_films_help": "Press Test to see them. What is not ticked is never read.",
+ "plex_none": "Saved. Now choose which libraries the desk may read, and save once more.",
  "plex_number": "Library {number}",
  "genres": {
   "Action": "Action", "Adventure": "Adventure", "Animation": "Animation", "Comedy": "Comedy", "Crime": "Crime", "Documentary": "Documentary", "Drama": "Drama", "Family": "Family", "Fantasy": "Fantasy",
@@ -686,6 +767,7 @@
  "rights_read": "reads",
  "rights_write": "and writes",
  "rights_no": "cannot get to it",
+ "torrent_unlooked": "{name} was added. Transmission did not answer after that, so look here in a moment whether it runs.", "log_tool": "Output and settings of {name}",
  "torrent_held": "{name} was added but not started: its files are also those of a torrent of a private tracker. It can be started once Transmission has found that it is the same copy.", "torrent_there": "{name} was added but not started: something of this name lies there already. See that it is the same copy, then start it.",
  "doubt_other": "By its name it may be something else.",
  "advice": {
@@ -773,7 +855,7 @@
   "transmission": "", "plex": ""
  },
  "app_facts": {
-  "queue": "In the queue", "missing": "Missing", "free": "Free space", "last": "Last run",
+  "not_chosen": "Libraries not chosen", "series": "Series", "episodes": "Episodes", "photos": "Photos", "queue": "In the queue", "missing": "Missing", "free": "Free space", "last": "Last run",
   "next": "Next run", "at": "When", "quality": "Quality", "artists": "Artists",
   "followed": "Followed", "albums": "Albums", "songs": "Songs", "size": "Size",
   "out": "Released", "indexers": "Search sites", "indexers_on": "Sites in use", "indexers_off": "Sites turned off",
@@ -792,7 +874,7 @@
   "disconnected": "not connected"
  },
  "app_acts": {
-  "rss": "Look for new releases", "refresh_queue": "Read the queue again", "backup": "Back up", "search_missing": "Search for everything missing",
+  "switch_on": "Switched on", "switch_off": "Switched off", "rss": "Look for new releases", "refresh_queue": "Read the queue again", "backup": "Back up", "search_missing": "Search for everything missing",
   "run": "Run now", "refresh": "Refresh", "search_artist": "Search for missing albums", "search": "Search",
   "search_series": "Search for the whole series", "switch": "Turn on or off", "test": "Test", "test_all": "Test all",
   "sync": "Pass the sites on to the programs", "reset": "Ask all of them again", "pause": "Pause", "resume": "Go on",
@@ -812,7 +894,7 @@
   "tasks": "Its tasks", "history": "What happened last", "artists": "Artists", "missing": "Missing albums",
   "indexers": "Search sites", "apps": "Programs that get the sites", "films": "Films without subtitles", "episodes": "Episodes without subtitles",
   "providers": "Subtitle sites", "queue": "Queue", "limits": "Speed, as a part of your line", "downloads": "Downloads",
-  "shares": "Shared folders", "playing": "Playing now", "libraries": "Film libraries"
+  "shares": "Shared folders", "playing": "Playing now", "libraries": "Libraries"
  },
  "app_said": {
   "begun": "It has begun.", "goes_on": "It takes longer and goes on by itself. The result will appear here.", "works": "The test went well.", "some_fail": "Some of the sites failed the test. The list says which.",

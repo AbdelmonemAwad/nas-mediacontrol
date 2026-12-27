@@ -10,7 +10,6 @@
 week of nights can be tried in a moment."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import secrets
@@ -21,12 +20,14 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from datetime import datetime, timedelta
 
 from library_check.__main__ import GROUPS
 
-from . import addons, engine, judge, notify, store
+from . import __version__, addons, engine, judge, notify, store
 from .apps import Apps
+from .records import ENDS, Records
 from .shelf import Shelf
 from .torrents import Keeper
 
@@ -89,6 +90,7 @@ class Desk:
         self.contact, self.watched, self.up, self.unread = {}, {}, {}, {}
         self.children, self.readers, self.results = {}, {}, {}
         self.dirty = False
+        self.records = Records(self.data, clock, self.shut)
         self.shelf, self.torrents, self.apps = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused)
         now = clock()
         for name in self.tools:
@@ -103,6 +105,7 @@ class Desk:
                 self._finish(run, "interrupted", now)   # a program of ours ended with us
             else:
                 self.contact[name] = {"at": now, "actions": [], "words": False}
+        self.records.wake(__version__, {run["id"] for run in [*self.state["queue"], *self.state["running"].values()]})
 
     # ---- files and settings
 
@@ -179,7 +182,6 @@ class Desk:
         if not engine.back(self.folder(name, "inside")):
             raise Refused("no_before")
         self._again(name)
-        self.journal("tool_back", tool=name)
 
     def uninstall(self, name, everything):
         self._rests(name)
@@ -190,7 +192,6 @@ class Desk:
         if everything:
             self.settings["addons"][name].get("kept", {}).pop("program", None)
             self.save_settings()
-        self.journal("tool_removed", tool=name)
 
     def _rests(self, name):
         if name in self.state["running"] or any(r["addon"] == name for r in self.state["queue"]):
@@ -207,16 +208,20 @@ class Desk:
         except store.Damaged:
             return {}
 
-    def journal(self, what, **about):
-        """One line for whatever was started, stopped or changed, without titles and without keys."""
-        path = self._path("journal.log")
-        try:
-            if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
-                os.replace(path, path + ".1")
-            with open(path, "a", encoding="utf-8", newline="\n") as f:
-                f.write(json.dumps({"at": int(self.clock()), "what": what, **about}, ensure_ascii=False) + "\n")
-        except OSError:
-            pass   # a full disk is told by the runs themselves
+    def shut(self, value):
+        """The last door: whatever a server wrote into its answer, no key of the desk goes out with it, and no half of a
+        letter, with which a page could not be sent at all."""
+        keys = [k for key in (self.key(name) for name in SERVERS if SERVERS[name] != "login") if len(key) >= 6 for k in {key, urllib.parse.quote(key, safe="")}]
+
+        def shut(one):
+            if isinstance(one, str):
+                for key in keys:
+                    one = one.replace(key, "…")
+                    if key[:6] in one[-len(key):]:   # a text that was cut to its length can end in the middle of one
+                        one = next((one[:-n] + "…" for n in range(len(key) - 1, 5, -1) if one.endswith(key[:n])), one)
+                return one.encode("utf-8", "replace").decode("utf-8")
+            return {k: shut(v) for k, v in one.items()} if isinstance(one, dict) else [shut(v) for v in one] if isinstance(one, (list, tuple)) else one
+        return shut(value)
 
     def own(self, name) -> dict:
         """What was chosen for one tool: on, schedule, settings, and the log that is watched."""
@@ -260,7 +265,7 @@ class Desk:
         self.settings["art"] = secrets.token_urlsafe(18)
         self.save_settings()
 
-    def set_server(self, server, url, key, page="", films=None, user=""):
+    def set_server(self, server, url, key, page="", films=None, user="", more=None):
         """A changed address needs its key again: the one that is kept could otherwise be sent to a stranger."""
         old, login = self.settings["servers"].get(server, {}), SERVERS[server] == "login"
         if not url:
@@ -279,12 +284,13 @@ class Desk:
             elif old.get("url") != url or not self.key(server) or login and old.get("user") != user:
                 raise Refused("key_needed")
             self.settings["servers"][server] = {"url": url, "page": page, **({"user": user[:100]} if login else {})}
-            if server == "plex":
-                self.settings["servers"][server]["films"] = [str(f) for f in (old.get("films", ()) if films is None else films) if re.fullmatch(r"[0-9]{1,6}", str(f))][:20]
+            if server == "plex":   # the film libraries are read for the evening and for the tools, and of the others only what the page of Plex shows
+                for part, given in (("films", films), ("more", more)):
+                    self.settings["servers"][server][part] = [str(f) for f in (old.get(part, ()) if given is None else given) if re.fullmatch(r"[0-9]{1,6}", str(f))][:40]
         self.save_settings()
         for part in (self.shelf, self.apps, *([self.torrents] if server == "transmission" else [])):
             part.anew()
-        self.journal("server", server=server, set=bool(url))
+        self.records.anew(server)
 
     def ready(self, name) -> bool:
         """The check reads the servers there are, so one is enough for it; another project needs each that it names."""
@@ -319,7 +325,6 @@ class Desk:
         self.own(name)["on"] = True
         self._fit(name)
         self.save_settings()
-        self.journal("tool_added", tool=name)
 
     def remove(self, name):
         if name not in self.settings["tools"]:
@@ -329,6 +334,9 @@ class Desk:
         self.settings["tools"].pop(name)
         self.settings["addons"].pop(name, None)
         self.tools.pop(name, None)
+        for run in self.state["queue"]:
+            if run["addon"] == name:   # nobody will ever do it
+                self.records.end(run.get("deed", 0), "stopped", "tool_gone")
         for part in ("planned", "runs", "logs"):
             self.state[part].pop(name, None)
         self.state["queue"] = [r for r in self.state["queue"] if r["addon"] != name]
@@ -340,7 +348,6 @@ class Desk:
         shutil.rmtree(self.folder(name), ignore_errors=True)
         self.save_settings()
         self.save_state()
-        self.journal("tool_removed", tool=name)
 
     def configure(self, name, now, on=None, schedule=None, values=None, log=None):
         tool, own = self.tools[name], self.own(name)
@@ -371,7 +378,6 @@ class Desk:
                 own["schedule"]["since"] = now   # a time that passed while it was off is not made up
             own["on"] = bool(on)
         self.save_settings()
-        self.journal("settings", tool=name)
 
     # ---- asking for a run and stopping one
 
@@ -407,9 +413,9 @@ class Desk:
         run_id = next(i for i in (f"{stamp}-{name}{n}" for n in ("", *(f"-{k}" for k in range(2, 99)))) if i not in used)
         run = {"id": run_id, "addon": name, "action": action, "by": by, "asked": now, "started": None, "ended": None, "state": "waiting", "exit": None, "received": 0,
                "marks": None, "settings": values, "stop": False}
+        run["deed"] = self.records.begin("install" if action == "install" else "run", by=by, tool=name, act=action, run=run_id)
         self.state["queue"].append(run)
         self.save_state()
-        self.journal("asked", tool=name, action=action, by=by)
         return run
 
     def _values(self, name, values=None) -> dict:
@@ -432,7 +438,6 @@ class Desk:
             self.save_state()
         else:
             raise Refused("not_running")
-        self.journal("stop", tool=name)
 
     # ---- once a second
 
@@ -616,6 +621,7 @@ class Desk:
             self.children.clear()
             self.shelf.close()
             self.save_state()
+            self.records.sleep()
 
     # ---- what a run shows and how it ends
 
@@ -664,11 +670,26 @@ class Desk:
             run.pop(part, None)
         self._history(run)
         self.save_state()
-        self.journal("ended", tool=name, state=run["state"])
 
     def _history(self, run):
+        n = run.pop("deed", 0)
+        if not self.records.has(n):
+            n = self.records.begin("install" if run["action"] == "install" else "run", by=run["by"], at=run["started"] or run["asked"], tool=run["addon"], act=run["action"], run=run["id"])
+        code, detail = self._reason(run)
+        self.records.end(n, ENDS.get(run["state"], "failed"), code, detail, at=run["ended"], outcome=run["state"], **({"exit": run["exit"]} if run["exit"] else {}))
+        if run["state"] == "lost":   # should it be heard again, this is the deed that goes on
+            run["deed"] = n
         rows = [r for r in self.state["runs"].get(run["addon"], []) if r["id"] != run["id"]]
         self.state["runs"][run["addon"]] = [run, *rows][:KEEP]
+
+    @staticmethod
+    def _reason(run) -> tuple:
+        """(the word for why a run ended as it did, what else is known of it)"""
+        if run["why"]:
+            return (run["why"], "") if re.fullmatch("[a-z_]{1,40}", run["why"]) else ("tool", run["why"])
+        if run["exit"] and run["state"] == "failed":
+            return "run_exit", str(run["exit"])
+        return f"run_{run['state']}" if run["state"] in ("failed", "unfinished", "lost", "look", "refused", "missed", "expired", "warnings") else "", ""
 
     # ---- tools in containers; web.py calls these with what runner.sh sends
 
@@ -700,7 +721,7 @@ class Desk:
             old.update(marks=None, received=0)
             store.write(self.folder(name, "output.log"), b"")
         self.state["runs"][name].remove(old)
-        old.update(state="running", ended=None, stop=False, settings={}, handed=now)
+        old.update(state="running", ended=None, stop=False, settings={}, handed=now, deed=self.records.again(old.get("deed", 0)))
         self.state["running"][name] = old
         return old
 
@@ -945,7 +966,6 @@ class Desk:
             if run["state"] == "look":   # it did end well; what it brought has been looked at
                 run["state"] = "finished"
         self.save_state()
-        self.journal("held", tool=name, accepted=yes)
 
     @staticmethod
     def mark(row) -> str:
@@ -1006,7 +1026,7 @@ class Desk:
         limit = now + days * 86400 if days else None
         table[group][number] = {"codes": {**old, **{c: None if old.get(c, 0) is None else limit for c in self.codes(row)}}, "title": row["title"], "where": row["where"], "at": now}
         store.write_json(self.folder(name, "aside.json"), table)
-        self.journal("aside", tool=name, group=group, id=number, days=days or 0)
+        self.records.note(title=judge.in_language(row["title"], self.settings["language"]))
         return old
 
     def put_back(self, name, group, number, now, before=None):
@@ -1019,7 +1039,7 @@ class Desk:
         if not entry["codes"]:
             del table[group][number]
         store.write_json(self.folder(name, "aside.json"), table)
-        self.journal("put_back", tool=name, group=group, id=number)
+        self.records.note(title=judge.in_language(entry["title"], self.settings["language"]))
 
     def import_aside(self, name, given, now) -> int:
         """The ignore file of the command line, added to what is there."""
@@ -1040,7 +1060,7 @@ class Desk:
                 entry["codes"].update(dict.fromkeys(map(str, codes)))
                 count += bool(added)
         store.write_json(self.folder(name, "aside.json"), table)
-        self.journal("imported", tool=name, count=count)
+        self.records.note(count=count)
         return count
 
     def findings(self, name, now) -> list:

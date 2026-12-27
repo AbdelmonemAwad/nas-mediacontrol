@@ -47,6 +47,7 @@ class House:
     """What all of them know, and what each was asked to do."""
 
     def __init__(self):
+        self.ends, self.shelves = {"status": "completed"}, []   # how a command ends, and further libraries of Plex
         self.asked, self.fails, self.hold = [], {}, None   # `fails`: {(program, start of the call): (status, body)}, with status 0 it hangs up; `hold`: a call to a program in it waits for its event
         self.artists = [{"id": n, "artistName": f"Band {n:03d}", "monitored": bool(n % 2), "statistics": {"albumCount": 3, "trackFileCount": 20, "sizeOnDisk": GB, "percentOfTracks": 66.666}} for n in range(1, 131)]
         self.albums = [{"id": n, "title": f"Album {n}", "releaseDate": "2001-02-03T00:00:00Z", "artist": {"artistName": f"Band {n:03d}", "path": "/music/HIDDEN-LOGIN"}} for n in range(1, 71)]
@@ -81,6 +82,8 @@ class House:
             return 404, {}
         if name == "command":
             return {"id": 1, "name": body["name"], "status": "queued"} if method == "POST" else [{"name": "Backup", "status": "started"}, {"name": "RssSync", "status": "completed"}]
+        if name.startswith("command/"):
+            return {"id": 1, **self.ends}
         if own := getattr(self, "_" + program, None):
             found = own(method, name, query, body)
             if found is not None:
@@ -198,8 +201,8 @@ class House:
         who = {"User": {"title": "somebody"}, "Player": {"state": "playing", "title": "somebody's phone", "address": "192.0.2.7"}}
         return {"/identity": {"MediaContainer": {"version": "1.43.0-abc", "machineIdentifier": "HIDDEN-LOGIN"}},
                 "/status/sessions": {"MediaContainer": {"size": 2, "Metadata": [{"title": "A Film", "year": 2001, "librarySectionID": "1", "duration": 6_000_000, "viewOffset": 1_500_000, **who}, {"title": "Hidden Title", "grandparentTitle": "Hidden Title", "librarySectionID": "2", "duration": 60, "viewOffset": 30, **who, "Player": {"state": "paused"}}]}},
-                "/library/sections": {"MediaContainer": {"Directory": [{"key": "1", "title": "Films", "type": "movie", "scannedAt": 1_767_600_000, "refreshing": False}, {"key": "2", "title": "Hidden Title", "type": "movie"}]}},
-                "/library/sections/1/all": {"MediaContainer": {"size": 0, "totalSize": 8501}}}.get(path, (404, b"<html>404</html>"))
+                "/library/sections": {"MediaContainer": {"Directory": [{"key": "1", "title": "Films", "type": "movie", "scannedAt": 1_767_600_000, "refreshing": False}, {"key": "2", "title": "Hidden Title", "type": "movie"}, *self.shelves]}},
+                "/library/sections/1/all": {"MediaContainer": {"size": 0, "totalSize": 8501}}, "/library/sections/3/all": {"MediaContainer": {"totalSize": {"2": 40, "4": 900}.get(query.get("type"), 0)}}, "/library/sections/4/all": {"MediaContainer": {"totalSize": {"8": 30, "9": 200}.get(query.get("type"), 0)}}}.get(path, (404, b"<html>404</html>"))
 
 
 def start(house, port=0):

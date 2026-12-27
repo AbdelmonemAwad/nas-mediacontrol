@@ -86,6 +86,7 @@ Shared Folder, Edit, Permissions, **System internal user**, `librarydesk`, read 
 | Keys and the hash of the password, readable by the account only | `/var/packages/LibraryDesk/var/data/keys` |
 | Tools set up inside the desk, each with what it keeps | `/var/packages/LibraryDesk/var/data/addons/<tool>/inside` |
 | Log of the package | `/var/packages/LibraryDesk/var/desk.log` |
+| What was asked for and what went wrong, as shown under **Logs** | `/var/packages/LibraryDesk/var/data/deeds.log` and `faults.log` |
 
 **Forgotten password:** stop the package, delete `keys/password.json` there as an administrator, start it again.
 
@@ -98,6 +99,6 @@ At every change the package is built on Linux, taken apart, and started with its
 starts, checks a stand-in Radarr and Sonarr, keeps what it found over a restart, says so when its port is taken, and
 leaves no process behind.
 By hand: version 0.2.0 was installed on DSM 7.2.1 and checked a library of several thousand films there.
-Version 0.3.0 was then installed over it through **Manual Install**: the sign-in, the servers, the schedule, what was
-found and what was left out all stayed.
+Versions 0.3.0 and 0.4.0 were then installed one over the other through **Manual Install**: the sign-in, the servers, the
+schedule, what was found and what was left out all stayed.
 **Not tested yet:** a tool set up inside the desk on DSM, and the right to the download folder.

@@ -512,6 +512,36 @@ class Looking(Place):
                 "languages": [{"id": 1, "name": "English"}], "releaseGroup": "GRP", "releaseType": "singleEpisode", "rejections": [{"reason": why, "type": "permanent"}] if why else []}
 
 
+class Late(Place):
+    def test_one_that_has_become_whole_since_the_list_was_read(self):
+        self.came(1, "Some.Film.2010.1080p-GRP", files=["film.mkv"], share={"left": 5})
+        self.anew()
+        self.assertRaises(Refused, stuck._ready, self.desk, "radarr", 1, NOW)
+        self.client.torrents[1].update(leftUntilDone=0, percentDone=1, status=6)
+        self.assertEqual(stuck._ready(self.desk, "radarr", 1, NOW)["n"], 1)
+        self.anew()
+        self.client.torrents[1].update(leftUntilDone=5, percentDone=.5, status=4)
+        self.anew()
+        with mock.patch.object(stuck, "_known", side_effect=Silent("server_slow", "Transmission")):   # what is not known anew stays as it was
+            self.assertRaises(Refused, stuck._ready, self.desk, "radarr", 1, NOW)
+        with mock.patch.object(stuck, "_known", return_value=None):
+            self.assertRaises(Refused, stuck._ready, self.desk, "radarr", 1, NOW)
+
+    def test_a_hidden_download_is_not_named_in_the_book(self):
+        self.came(1, "Some.Film.2010.1080p-GRP", files=["film.mkv"], share={"labels": ["quiet"]})
+        self.came(2, "Other.Film.2011.1080p-GRP", files=["film.mkv"], share={"left": 5, "labels": ["quiet"]})
+        self.desk.settings["veil"] = ["quiet"]
+        self.anew()
+        self.assertEqual([self.shelf.told("radarr", n, "A title") for n in (1, 2)], ["", ""])
+        n = self.desk.records.begin("drop")
+        with self.desk.records.of(n):
+            done = stuck.drop(self.desk, [{"server": "radarr", "n": 1}], False, False, NOW)
+            self.desk.records.follow(n, done["work"])
+        self.ended(done["work"])
+        self.assertEqual([r["title"] for r in self.desk.records.books["deeds"][n]["rows"]], [""])
+        self.desk.settings["veil"] = []
+
+
 class Unpacking(Place):
     def packed(self, number=1, release="Great.Voyage.II.2013.1080p-GRP", **more):
         self.came(number, release, 4, "Found archive file, might need to be extracted", **more)

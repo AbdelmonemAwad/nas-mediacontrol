@@ -141,7 +141,7 @@ class Shape(Place):
                 self.check_fact(f)
         by = {c["id"]: c for c in cards}
         self.assertEqual((by["radarr"]["version"], by["radarr"]["problems"], self.facts(by["radarr"])), ("6.0.1", 2, {"queue": 7, "missing": 42, "free": 150 * made.GB}))
-        self.assertEqual((by["plex"]["version"], self.facts(by["plex"])), ("1.43.0", {"playing": 2, "films": 8501}))
+        self.assertEqual((by["plex"]["version"], self.facts(by["plex"])), ("1.43.0", {"playing": 2, "films": 8501, "not_chosen": 1}))
         self.assertEqual(self.facts(by["transmission"]), {"down": 1000, "up": 2000, "loading": 1})
         self.assertEqual(self.facts(by["prowlarr"]), {"indexers_on": 2, "failing": 1, "indexers_off": 1})
         self.assertEqual(set(apps.ORDER), set(SERVERS))
@@ -166,8 +166,11 @@ class Shape(Place):
             with self.assertRaises(Silent) as said:
                 self.apps.act(app, what, number)
             out += [said.exception.code, said.exception.detail]
-        with open(self.desk._path("journal.log"), encoding="utf-8") as f:
-            out.append(f.read())
+            self.desk.records.deed("app", "failed", said.exception.code, said.exception.detail, server=app)
+            self.desk.records.fault(said.exception.code, said.exception.detail, app)
+        for name in ("deeds.log", "faults.log"):
+            with open(self.desk._path(name), encoding="utf-8") as f:
+                out.append(f.read())
         text = json.dumps([out, self.said], ensure_ascii=False)
         for word in (*made.HIDDEN, *made.KEYS.values()):
             self.assertNotIn(word, text)
@@ -346,8 +349,59 @@ class Family(Place):
             self.refused("gone", app, "run", "MissingMoviesSearch")   # only what its own page offers there
         for app, what in (("radarr", "switch"), ("radarr", "anything"), ("plex", "rss"), ("radarr", "command"), ("lidarr", "switch")):
             self.refused("no_action", app, what, "1", confirm=True)
-        with open(self.desk._path("journal.log"), encoding="utf-8") as f:
-            self.assertEqual({k: v for k, v in json.loads(f.readlines()[-1]).items() if k != "at"}, {"what": "app", "server": "lidarr", "act": "run"})
+
+    def test_how_a_command_ended_is_told_in_the_book(self):
+        """The answer to a command says only that it was taken. What came of it is asked for afterwards."""
+        with mock.patch.object(apps, "BLINK", .02):
+            for state, told in (({"status": "completed", "message": "Completed"}, ("done", "")), ({"status": "failed", "message": "No room on the disk", "exception": "System.IO.IOException: No room\n   at Radarr.Core"}, ("failed", "command_failed")),
+                                ({"status": "completed", "result": "unsuccessful", "message": "System.IO.IOException: No room"}, ("failed", "command_failed"))):
+                self.house.ends = state
+                n = self.desk.records.begin("app", server="radarr", act="backup")
+                with self.desk.records.of(n):
+                    self.apps.act("radarr", "backup")
+                self.assertTrue(self.desk.records.stays(n))
+                entry = self.over(n)
+                self.assertEqual((entry["state"], entry["code"]), told)
+            self.assertEqual(entry["detail"], "System.IO.IOException: No room")
+
+    def test_a_command_of_a_server_that_is_no_longer_entered(self):
+        """It is not asked for ever after, and what it says is not told of the new one."""
+        self.house.ends = {"status": "started"}
+        with mock.patch.object(apps, "BLINK", .02):
+            n = self.desk.records.begin("app", server="radarr", act="backup")
+            with self.desk.records.of(n):
+                self.apps.act("radarr", "backup")
+            self.desk.set_server("plex", "", "")
+            time.sleep(.1)
+            self.assertEqual(self.desk.records.books["deeds"][n]["state"], "runs")   # another one was changed
+            self.desk.set_server("radarr", "", "")
+            entry = self.over(n)
+        self.assertEqual((entry["state"], entry["code"]), ("odd", "end_unknown"))
+
+    def over(self, n):
+        for _ in range(300):
+            entry = self.desk.records.books["deeds"][n]
+            if entry["state"] != "runs":
+                return entry
+            time.sleep(.02)
+        self.fail("it never ended")
+
+    def test_what_nobody_waited_for_ends_in_the_book_as_well(self):
+        app, gate = self.apps._app("radarr"), threading.Event()
+
+        def work():
+            gate.wait(10)
+            raise Silent("server_said", "no more room")
+        n = self.desk.records.begin("app", server="radarr")
+        with self.desk.records.of(n):
+            self.assertEqual(app.beside(("x", 1), work, .05), "goes_on")
+        again = self.desk.records.begin("app", server="radarr")
+        with self.desk.records.of(again):
+            self.assertEqual(app.beside(("x", 1), work, .05), "goes_on")
+        self.assertEqual(self.over(again)["code"], "already")
+        self.assertEqual(self.desk.records.books["deeds"][n]["state"], "runs")
+        gate.set()
+        self.assertEqual({k: self.over(n)[k] for k in ("state", "code", "detail")}, {"state": "failed", "code": "server_said", "detail": "no more room"})
 
     def test_after_a_change_the_board_is_asked_anew(self):
         self.apps.board("radarr", NOW)
@@ -577,7 +631,17 @@ class Others(Place):
             self.refused("gone", "plex", what, "2", confirm=True)
         self.desk.set_server("plex", f"{self.url}/plex", "", films=[])
         board = self.apps.board("plex", NOW)
-        self.assertEqual(([r["title"] for part in board["lists"] for r in part["rows"]], self.facts(board)), (["", ""], {"playing": 2}))
+        self.assertEqual(([r["title"] for part in board["lists"] for r in part["rows"]], self.facts(board)), (["", ""], {"playing": 2, "not_chosen": 2}))
+
+    def test_plex_has_more_than_films(self):
+        self.house.shelves = [{"key": "3", "title": "Shows", "type": "show"}, {"key": "4", "title": "Songs", "type": "artist"}]
+        self.desk.set_server("plex", f"{self.url}/plex", "", films=["1"], more=["3", "4", "x", "4000000000"])
+        self.assertEqual({k: self.desk.settings["servers"]["plex"][k] for k in ("films", "more")}, {"films": ["1"], "more": ["3", "4"]})
+        self.assertEqual({r["title"]: {k: v for k, v in self.facts(r).items() if k != "scanned"} for r in self.rows("plex", "libraries").values()}, {"Films": {"films": 8501}, "Shows": {"series": 40, "episodes": 900}, "Songs": {"artists": 30, "albums": 200}})
+        self.assertEqual(self.facts(self.apps.board("plex", NOW)), {"playing": 2, "films": 8501, "series": 40, "episodes": 900, "artists": 30, "albums": 200, "not_chosen": 1})
+        self.assertEqual(self.apps.act("plex", "scan", "4"), {"said": "begun"})
+        self.assertNotIn("Hidden Title", json.dumps(self.apps.board("plex", NOW)))
+        self.assertEqual(self.desk.surroundings("kometa").get("PLEX_FILMS", "1"), "1")   # what works on films is told of those alone
 
     def test_transmission_is_what_the_desk_knows_of_it(self):
         board = self.apps.board("transmission", NOW)

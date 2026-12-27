@@ -11,8 +11,8 @@
 
 // The frame around the pages, the way from one to the other, and the door.
 
-const NAV = [['', 'home', 'home'], ['fix', 'fix', 'fix'], ['sagas', 'sagas', 'saga'], ['down', 'down', 'down'], ['tonight', 'tonight', 'moon'], null, ['torrents', 'torrents', 'flow'], ['apps', 'apps', 'apps'], ['space', 'space', 'disk'], ['tools', 'tools', 'tools'], ['settings', 'settings', 'gear']];
-const PAGES = { '': homePage, fix: fixPage, sagas: sagasPage, down: downPage, torrents: torrentsPage, apps: appsPage, app: appPage, tonight: tonightPage, space: spacePage, tools: toolsPage, tool: toolPage, add: addPage, settings: settingsPage };
+const NAV = [['', 'home', 'home'], ['fix', 'fix', 'fix'], ['sagas', 'sagas', 'saga'], ['down', 'down', 'down'], ['tonight', 'tonight', 'moon'], null, ['torrents', 'torrents', 'flow'], ['apps', 'apps', 'apps'], ['space', 'space', 'disk'], ['tools', 'tools', 'tools'], ['log', 'log', 'log'], ['settings', 'settings', 'gear']];
+const PAGES = { '': homePage, fix: fixPage, sagas: sagasPage, down: downPage, torrents: torrentsPage, apps: appsPage, app: appPage, tonight: tonightPage, space: spacePage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage };
 const LIBRARY = ['', 'fix', 'sagas', 'down', 'tonight', 'space'];   // pressed once more, they are read anew
 
 function go(where) { if (location.hash === where) show(); else location.hash = where; }
@@ -23,7 +23,7 @@ function frame(name) {
   if (!about.signed_in) { side.replaceChildren(); return; }
   const here = { tool: 'tools', add: 'tools', app: 'apps' }[name] || name, disk = counts.disk, used = disk && 100 * (1 - disk.free / disk.total);
   swap(side, h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), t('name')),
-    h('nav', { 'aria-label': t('name') }, NAV.map(n => n ? h('a', { href: '#/' + n[0], onclick: () => { if (location.hash === '#/' + n[0] && LIBRARY.includes(n[0])) show(true); }, class: ['torrents', 'apps', 'space', 'settings'].includes(n[0]) ? 'more' : '', 'aria-current': n[0] === here && 'page' }, icon(n[2]), h('span', {}, t(n[1])), counts[n[0]] > 0 && h('b', { class: 'n' }, number(counts[n[0]]))) : h('hr'))),
+    h('nav', { 'aria-label': t('name') }, NAV.map(n => n ? h('a', { href: '#/' + (n[0] === 'log' && counts.log > 0 ? 'log/faults' : n[0]), onclick: () => { if (location.hash === '#/' + n[0] && LIBRARY.includes(n[0])) show(true); }, class: ['torrents', 'apps', 'space', 'log', 'settings'].includes(n[0]) ? 'more' : '', 'aria-current': n[0] === here && 'page' }, icon(n[2]), h('span', {}, t(n[1])), counts[n[0]] > 0 && h('b', { class: 'n' }, number(counts[n[0]]))) : h('hr'))),
     disk && h('a', { class: 'disk', href: '#/space' }, phrase('disk_left', { free: h('span', { class: 'n' }, size(disk.free)), all: h('span', { class: 'n' }, size(disk.total)) }), h('div', { class: 'bar' }, h('i', { class: used >= counts.limit ? 'qs' : 'q4', css: { width: used + '%' } })), h('span', { class: 'faint' }, t('disk_limit', { limit: counts.limit + '%' }))));
 }
 /** The numbers beside the pages. They are asked for with each page, but not more often than every few seconds. */
@@ -97,4 +97,9 @@ function login() {
 }
 
 window.addEventListener('hashchange', () => { if (fixPage.goes(...location.hash.split('/').slice(1))) return; show(); page.focus({ preventScroll: true }); window.scrollTo(0, 0); });
+/** What goes wrong in the page itself is written down as well, a few times at most: otherwise only the browser would know. */
+let odd = 0;
+const wrote = (words, where) => { if (about.signed_in && ++odd < 6) post('page-fault', { words: String(words), place: String(where) }).catch(() => {}); };
+window.addEventListener('error', e => (e.filename || '').startsWith(location.origin + '/') && !e.message.startsWith('ResizeObserver loop') && wrote(e.message, `${(e.filename || '').split('/').pop()}:${e.lineno} ${location.hash}`));
+window.addEventListener('unhandledrejection', e => { if (!(e.reason instanceof Wrong) && !(e.reason?.stack || '').includes('-extension://')) wrote(e.reason?.message || e.reason, `${(e.reason?.stack || '').split('\n')[1]?.trim().replace(/https?:\/\/[^/]+\//, '') || ''} ${location.hash}`); });
 begin().catch(() => page.replaceChildren(h('p', { class: 'bad empty' }, 'Library Desk does not answer. Reload the page to try again.')));

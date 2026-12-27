@@ -118,6 +118,35 @@ class Runs(Case):
         with self.assertRaises(Refused):
             self.desk.stop("sweeper", self.now)
 
+    def deeds(self, state=""):
+        return [e for e in self.desk.records.page("deeds", state=state)["rows"] if e["what"] == "run"]
+
+    def test_the_book_says_why_a_run_did_not_do_well(self):
+        for text, code, told in ((b"half\n", "0", ("failed", "run_unfinished", "")), (b"all done\n", "2", ("failed", "run_exit", "2")), (b"all done\n", "refused", ("refused", "run_refused", "")), (b"all done\n", "0", ("done", "", ""))):
+            self.through(text=text, code=code)
+            entry = self.deeds()[0]
+            self.assertEqual((entry["state"], entry["code"], entry["detail"]), told)
+        self.assertEqual(Desk._reason({"why": "[Errno 28] No space left", "state": "failed", "exit": None}), ("tool", "[Errno 28] No space left"))
+
+    def test_a_run_that_was_given_up_and_comes_back_is_one_deed(self):
+        self.hello()
+        self.desk.ask("sweeper", "run", "you", self.now)
+        self.later(1)
+        run = self.hello()["id"]
+        self.desk.output("sweeper", run, 0, b"one\n", self.now)
+        self.later(400, 50)
+        self.assertEqual([(e["state"], e["code"]) for e in self.deeds()], [("broken", "run_lost")])
+        self.desk.output("sweeper", run, 4, b"all done\n", self.now)
+        self.assertEqual([e["state"] for e in self.deeds()], ["runs"])
+        self.desk.done("sweeper", run, "0", self.now)
+        self.assertEqual([(e["state"], e["code"]) for e in self.deeds()], [("done", "")])
+
+    def test_a_tool_that_is_removed_before_its_turn(self):
+        self.hello()
+        self.desk.ask("sweeper", "run", "you", self.now)
+        self.desk.remove("sweeper")
+        self.assertEqual([(e["state"], e["code"]) for e in self.deeds()], [("stopped", "tool_gone")])
+
     def test_a_tool_that_goes_silent_and_comes_back(self):
         self.hello()
         self.desk.ask("sweeper", "run", "you", self.now)

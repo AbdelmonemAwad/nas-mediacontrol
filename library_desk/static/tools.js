@@ -74,7 +74,7 @@ async function toolsPage(mine) {
     const address = h('input', { class: 'inp ltr', name: 'address', placeholder: 'https://github.com/…', 'aria-label': t('address_github'), inputmode: 'url', required: true });
     if (page.querySelector('.addgit input:focus')) return;   // somebody is writing
     before = same;
-    put(mine, h('div', { class: 'wrap' }, heading(t('tools'), t('tools_text'), h('div', { class: 'row only-phone' }, h('a', { class: 'btn small', href: '#/torrents' }, icon('flow'), t('torrents')), h('a', { class: 'btn small', href: '#/apps' }, icon('apps'), t('apps')), h('a', { class: 'btn small', href: '#/space' }, icon('disk'), t('space')), h('a', { class: 'btn small', href: '#/settings' }, icon('gear'), t('settings')))), h('ul', { class: 'tools' }, used.map(card)),
+    put(mine, h('div', { class: 'wrap' }, heading(t('tools'), t('tools_text'), h('div', { class: 'row only-phone' }, h('a', { class: 'btn small', href: '#/torrents' }, icon('flow'), t('torrents')), h('a', { class: 'btn small', href: '#/apps' }, icon('apps'), t('apps')), h('a', { class: 'btn small', href: '#/space' }, icon('disk'), t('space')), h('a', { class: 'btn small', href: '#/log' }, icon('log'), t('log')), h('a', { class: 'btn small', href: '#/settings' }, icon('gear'), t('settings')))), h('ul', { class: 'tools' }, used.map(card)),
       waiting.length > 0 && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('ready_to_install'))), h('ul', { class: 'tools' }, waiting.map(card))),
       h('form', { class: 'addgit', onsubmit: e => { e.preventDefault(); go('#/add/' + encodeURIComponent(address.value.trim())); } }, h('div', {}, h('h3', {}, t('add_git')), h('p', { class: 'sm dim' }, t('add_git_text'))), address, h('button', { class: 'btn' }, t('read'))),
       rest.length > 0 && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('not_used'))), h('ul', { class: 'tools' }, rest.map(card)))));
@@ -246,7 +246,7 @@ function handForm(id, guess, intro) {
 // ---- settings
 
 async function settingsPage(mine) {
-  const [data, log] = await Promise.all([get('settings'), get('journal')]);
+  const data = await get('settings');
   const section = (title, text, parts, save, more) => {
     const said = h('p', { class: 'answer', role: 'status' });
     const box = h('form', { class: 'form', onsubmit: doing(async () => { const words = await save(box.elements, said); if (words !== said) { said.className = 'answer good'; said.textContent = words || t('saved'); } }, said) }, parts, h('div', { class: 'row' }, h('button', { class: 'btn' }, t('save')), more && more(() => box.elements, said)), said);
@@ -272,7 +272,7 @@ async function settingsPage(mine) {
     section(t('reach'), '', [field(t('names'), { name: 'names', rows: 3, class: 'ltr', value: data.names.join('\n') }, t('names_help')), field(t('desk_address'), { name: 'address', value: data.address, class: 'ltr', placeholder: location.origin }, t('desk_address_help'))],
       f => post('settings', { names: f.names.value.split('\n'), address: f.address.value.trim() }).then(() => '')),
     section(t('access'), '', [password(t('old_password'), 'old'), password(t('new_password'), 'new')], async f => { enter(await post('password', { old: f.old.value, new: f.new.value })); f.old.value = f.new.value = ''; return t('changed_password'); }, () => [button(t('logout'), () => leave(false), { class: 'btn quiet' }), button(t('logout_everyone'), () => leave(true), { class: 'btn quiet' })]),
-    h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('journal'))), h('details', { class: 'fold' }, h('summary', {}, t('show_them')), h('div', { class: 'scroll' }, h('table', { class: 'cmp' }, log.rows.map(r => h('tr', {}, h('td', {}, moment(r.at)), h('td', {}, of('journal_whats', r.what)), h('td', {}, bdi(r.tool || r.server || '')), h('td', {}, r.state ? of('states', r.state) : ''))))))),
+    h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('log')), h('p', { class: 'dim sm' }, t('log_settings'))), h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/log' }, t('log_open')))),
     h('p', { class: 'sm dim' }, t('version', { version: about.version }), ' ', out('https://github.com/AbdelmonemAwad/plex-library-check', t('source')))));
 }
 

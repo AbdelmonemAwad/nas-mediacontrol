@@ -20,10 +20,12 @@ import re
 import threading
 import time
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import datetime
 from urllib.parse import quote, urlencode, urlsplit
 
 from . import judge, store, wire
+from .records import undone
 from .wire import Silent
 
 ORDER = ("transmission", "radarr", "sonarr", "lidarr", "prowlarr", "bazarr", "jackett", "sabnzbd", "slskd", "plex")
@@ -37,6 +39,8 @@ WAIT = 20        # so long a button waits for what may take minutes
 MANY = 60        # rows of a list at a time
 FORGOTTEN = 600  # a page of a list nobody turned to for so long is not kept
 TRIED = 3600     # what came of a test is shown for so long
+BLINK = 2        # a command of a server is looked at after so long, and then less and less often
+PATIENCE = 7200  # and for so long at most
 TONES = {"grabbed": "soft", "imported": "good", "deleted": "warn", "failed": "bad", "runs": "soft", "works": "good", "fails": "bad", "failing": "bad", "tested": "soft", "sync_full": "good", "sync_add": "soft", "sync_off": "warn", "rests": "warn",
          "loading": "good", "waits": "soft", "paused": "warn", "done": "good", "busy": "soft", "plays": "good", "scans": "soft", "now": "good"}
 EVENTS = [("imported", re.compile("Imported$")), ("deleted", re.compile("FileDeleted$")), ("failed", re.compile("Failed$")), ("grabbed", re.compile("^grabbed$"))]
@@ -139,6 +143,8 @@ class App(wire.Wire):
     def __init__(self, name, url, key, about=None, house=None):
         super().__init__(NAMES[name], url, {self.HEAD: key} if self.HEAD else {}, self.START)
         self.name, self.key, self.about, self.house = name, key, about or {}, house
+        if house:
+            self.heard = house.desk.records.heard
         self.lock, self.kept, self.busy, self.doing, self.tried = threading.RLock(), {}, {}, set(), {}
 
     # ---- asking
@@ -158,18 +164,19 @@ class App(wire.Wire):
         silent.status, silent.told = 200, itself
         return silent
 
-    def read(self, call, body=None, method=None, timeout=60, **query) -> bytes:
+    def read(self, call, body=None, method=None, timeout=60, order=None, **query) -> bytes:
         call += "?" + urlencode(query) if query else ""
+        order = (method or ("GET" if body is None else "POST")) != "GET" if order is None else order
         try:
-            with self.open(call, body, method, timeout, self.KIND) as answer:
+            with self.open(call, body, method, timeout, self.KIND, order=order) as answer:
                 return wire.whole(answer, timeout)
         except TimeoutError:
-            raise Silent("server_slow", self.label) from None
+            raise self.broke("server_slow", order) from None
         except (OSError, http.client.HTTPException):
-            raise Silent("server_silent", self.label) from None
+            raise self.broke("server_silent", order) from None
 
-    def ask(self, call, body=None, method=None, timeout=60, **query):
-        data = self.read(call, body, method, timeout, **query)
+    def ask(self, call, body=None, method=None, timeout=60, order=None, **query):
+        data = self.read(call, body, method, timeout, order, **query)
         try:
             return wire.read(data) if data.strip() else {}
         except (ValueError, RecursionError):
@@ -221,6 +228,16 @@ class App(wire.Wire):
             return {part[0]: self.kept[part]["value"] if part in self.kept else None for part in parts}
 
     # ---- telling
+
+    def called(self, number, where="") -> str:
+        """The title of a row, by what the lists say of it. Rows of two lists can have one number."""
+        with self.lock:
+            values = [one["value"] for part, one in self.kept.items() if not where or part[0] == where]
+        for rows in (v.get("rows") if isinstance(v, dict) else v for v in values):
+            for r in rows if isinstance(rows, list) else ():
+                if isinstance(r, dict) and str(r.get("id")) == number:
+                    return str(r.get("title") or r.get("name") or "")
+        return ""
 
     def row(self, number, title, sub="", facts=(), state="", on=None, acts=(), part=None) -> dict:
         return {"id": str(number), "title": wire.clean(title, 300), "sub": wire.clean(sub, 300), "facts": [f for f in facts if f], "state": {"id": state, "tone": TONES[state]} if state else None,
@@ -281,29 +298,33 @@ class App(wire.Wire):
 
     def beside(self, key, work, wait=None) -> str:
         """Does what may take minutes in a thread, so that a page does not wait for ever: what comes of it soon is the answer,
-        and otherwise it goes on. The same is not begun a second time meanwhile."""
+        and otherwise it goes on, and the book of the desk is told its end. The same is not begun a second time meanwhile."""
+        records = self.house.desk.records
         with self.lock:
             if key in self.doing:
+                records.end(records.at_it(), "refused", "already")
                 return "goes_on"
             self.doing.add(key)
         end, left = [], []
 
         def run():
             try:
-                end.append(work())
+                came = work()
             except Exception as error:
-                end.append(error)
-                if left:   # nobody waits for the answer any more
-                    self.house.trouble(f"{self.name}: {key[0]}: {getattr(error, 'code', type(error).__name__)}")
+                came = error
             with self.lock:
+                end.append(came)
                 self.doing.discard(key)
             self.forget()
+            if left:   # nobody waits for the answer any more
+                self.house.ended(left[0], f"{self.name}: {key[0]}", came)
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
         thread.join(WAIT if wait is None else wait)
-        if not end:
-            left.append(True)
-            return "goes_on"
+        with self.lock:
+            if not end:
+                left.append(records.keep())
+                return "goes_on"
         if isinstance(end[0], Exception):
             raise end[0]
         return end[0]
@@ -339,7 +360,8 @@ class Arr(App):
     ACTS = {"rss": (False, ""), "refresh_queue": (False, ""), "backup": (False, ""), "search_missing": (True, ""), "run": (False, "")}
 
     def command(self, name, **more) -> str:
-        self.ask("command", {"name": name, **more})
+        made = self.ask("command", {"name": name, **more})
+        self.house.follow(self, made.get("id") if isinstance(made, dict) else None)
         return "begun"
 
     def ask_status(self):
@@ -594,7 +616,7 @@ class Sabnzbd(App):
         return silent
 
     def call(self, mode, **more) -> dict:
-        answer = self.ask("api", mode=mode, output="json", apikey=self.key, **more)
+        answer = self.ask("api", mode=mode, output="json", apikey=self.key, order="name" in more or mode in ("pause", "resume", "retry"), **more)
         if not isinstance(answer, dict):
             raise self.strange()
         if answer.get("status") is False:
@@ -824,11 +846,13 @@ class Jackett(App):
 
 
 class Plex(App):
-    """Only of the libraries that were chosen in the settings a title is told. Of anything else, only that something plays."""
+    """Only of the libraries that were chosen in the settings a title is told. Of anything else, only that something plays,
+    and how many libraries there are besides."""
     HEAD = "X-Plex-Token"
     AGES = {"playing": 10, "libraries": 60, "status": 600}
     CARD = ("playing", "status", "libraries")
     ACTS = {"scan": (False, ""), "tidy": (True, "")}
+    COUNTS = {"movie": {"films": 1}, "show": {"series": 2, "episodes": 4}, "artist": {"artists": 8, "albums": 9}, "photo": {"photos": 13}}   # what a library of each kind has, by the numbers of Plex
 
     def container(self, path) -> dict:
         about = self.ask(path).get("MediaContainer")
@@ -836,8 +860,8 @@ class Plex(App):
             raise self.strange()
         return about
 
-    def films(self) -> list:
-        return [str(f) for f in self.about.get("films", ())]
+    def chosen(self) -> list:
+        return [str(n) for part in ("films", "more") for n in self.about.get(part, ())]
 
     def ask_status(self):
         return {"version": str(self.container("identity").get("version") or "").split("-")[0]}
@@ -846,28 +870,36 @@ class Plex(App):
         rows = []
         for n, m in enumerate(self.container("status/sessions").get("Metadata") or ()):
             state = "plays" if (m.get("Player") or {}).get("state") != "paused" else "paused"
-            shown = str(m.get("librarySectionID")) in self.films()
-            length = m.get("duration") or 0
-            rows.append(self.row(n, m.get("title"), str(m.get("year") or ""), [fact("minutes", round(length / 60_000) or None, "minutes")], state, part=percent((m.get("viewOffset") or 0) / length * 100) if length else None) if shown else self.row(n, "", state=state))
+            shown, length, sub = str(m.get("librarySectionID")) in self.chosen(), m.get("duration") or 0, str(m.get("year") or "")
+            if m.get("type") == "episode":
+                sub = f"{m.get('grandparentTitle') or ''} S{m.get('parentIndex') or 0:02d}E{m.get('index') or 0:02d}"
+            elif m.get("type") == "track":
+                sub = " · ".join(str(m[k]) for k in ("grandparentTitle", "parentTitle") if m.get(k))
+            rows.append(self.row(n, m.get("title"), sub, [fact("minutes", round(length / 60_000) or None, "minutes")], state, part=percent((m.get("viewOffset") or 0) / length * 100) if length else None) if shown else self.row(n, "", state=state))
         return rows
 
     def ask_libraries(self):
-        rows = []
+        rows, others = [], 0
         for d in self.container("library/sections").get("Directory") or ():
-            if str(d.get("key")) in self.films():
-                count = self.container(f"library/sections/{int(d['key'])}/all?type=1&X-Plex-Container-Start=0&X-Plex-Container-Size=0").get("totalSize")
-                rows.append(self.row(d["key"], d["title"], facts=[fact("films", count), fact("scanned", d.get("scannedAt"), "time")], state="scans" if d.get("refreshing") else "", acts=["scan", "tidy"]))
-        return rows
+            if str(d.get("key")) not in self.chosen():
+                others += 1
+                continue
+            counts = [fact(what, self.container(f"library/sections/{int(d['key'])}/all?type={number}&X-Plex-Container-Start=0&X-Plex-Container-Size=0").get("totalSize")) for what, number in self.COUNTS.get(d.get("type"), {}).items()]
+            rows.append(self.row(d["key"], d["title"], facts=[*counts, fact("scanned", d.get("scannedAt"), "time")], state="scans" if d.get("refreshing") else "", acts=["scan", "tidy"]))
+        return {"rows": rows, "others": others}
 
     def facts(self, got):
-        rows, playing = got["libraries"] or (), got["playing"]
-        return [fact("playing", len(playing)) if playing is not None else None, fact("films", sum(f["value"] for r in rows for f in r["facts"] if f["id"] == "films")) if rows else None]
+        about, playing = got["libraries"] or {"rows": (), "others": 0}, got["playing"]
+        counts = Counter()
+        for f in (f for r in about["rows"] for f in r["facts"] if f["kind"] == "number"):
+            counts[f["id"]] += f["value"]
+        return [fact("playing", len(playing)) if playing is not None else None, *(fact(what, counts[what]) for part in self.COUNTS.values() for what in part if what in counts), fact("not_chosen", about["others"] or None)]
 
     def lists(self, got):
-        return [("playing", got["playing"], (), False), ("libraries", got["libraries"], (), False)]
+        return [("playing", got["playing"], (), False), ("libraries", got["libraries"] and got["libraries"]["rows"], (), False)]
 
     def library(self, number) -> int:
-        if number not in self.films():
+        if number not in self.chosen():
             raise self.house.refused("gone")
         return self.number(number)
 
@@ -891,7 +923,7 @@ class Transmission(App):
         if page["silent"] or not page["taken"]:
             raise Silent(page["silent"] or "server_slow", self.label)
         live, about = keeper.pulse([]), keeper.session()
-        return {"version": about["version"], "down": live["down"], "up": live["up"], "free": live["free"], **{k: page["states"].get(k, 0) for k in ("all", "loading", "sharing", "stopped", "trouble")}}
+        return {"version": about["version"], "down": live.get("down"), "up": live.get("up"), "free": live.get("free"), **{k: page["states"].get(k, 0) for k in ("all", "loading", "sharing", "stopped", "trouble")}}
 
     def version(self, got):
         return str((got["torrents"] or {}).get("version") or "")[:40]
@@ -912,7 +944,7 @@ def test(server, url, key, user="") -> dict:
         return {"code": "ok", "detail": app.version(got)}
     except Silent as error:
         status = getattr(error, "status", 0)
-        return {"code": "key_refused" if error.code == "key_refused" else "redirects" if 300 <= status < 400 else "no_answer" if error.code in ("server_silent", "server_slow") else "not_this_server", "detail": getattr(error, "told", "")}
+        return {"code": "key_refused" if error.code == "key_refused" else "redirects" if 300 <= status < 400 else "no_answer" if error.code == "server_silent" else "slow" if error.code == "server_slow" else "not_this_server", "detail": getattr(error, "told", "")}
     except (ValueError, AttributeError, KeyError, TypeError):
         return {"code": "not_this_server", "detail": ""}
 
@@ -944,17 +976,55 @@ class Apps:
             return app
 
     def _shut(self, value):
-        """The last door: whatever a server wrote into its answer, no key of the desk goes out with it, and no half of a
-        letter, with which a page could not be sent at all."""
-        keys = [k for key in (self.desk.key(name) for name in ORDER if name != "transmission") if len(key) >= 6 for k in {key, quote(key, safe="")}]
+        return self.desk.shut(value)
 
-        def shut(one):
-            if isinstance(one, str):
-                for key in keys:
-                    one = one.replace(key, "…")
-                return one.encode("utf-8", "replace").decode("utf-8")
-            return {k: shut(v) for k, v in one.items()} if isinstance(one, dict) else [shut(v) for v in one] if isinstance(one, list) else one
-        return shut(value)
+    # ---- what goes on after the answer
+
+    def ended(self, deed, name, came):
+        """How something ended that took longer than anybody waited for it."""
+        records = self.desk.records
+        if isinstance(came, (Silent, self.refused)):
+            records.end(deed, *undone(came))
+            if not deed:
+                self.trouble(f"{name}: {came.code}")
+        elif isinstance(came, Exception):
+            records.end(deed, "failed", "inside", type(came).__name__)
+            self.trouble(f"{name}: {store.fault(came)}")
+        else:
+            records.end(deed, "odd" if came == "some_fail" else "done", came or "")
+
+    def follow(self, app, number):
+        """A command of Radarr and its family ends long after its answer. How it did is told in the book of the desk."""
+        if self.desk.records.at_it() and type(number) is int:
+            threading.Thread(target=self._command, args=(app, number, self.desk.records.keep()), daemon=True).start()
+
+    def _command(self, app, number, deed):
+        records, pause, end = self.desk.records, BLINK, time.monotonic() + PATIENCE
+        while time.monotonic() < end:
+            time.sleep(pause)
+            pause = min(30, pause * 1.5)
+            if not self._is(app):   # it has another address or key by now, or is not to be asked any more
+                break
+            try:
+                about = app.ask(f"command/{number}", timeout=30)
+                state = str(about.get("status") or "").lower()
+            except Exception as error:
+                if getattr(error, "status", 0) == 404:   # it keeps them for a while only
+                    return records.end(deed, "odd", "end_unknown")
+                continue
+            if state == "completed" and str(about.get("result") or "").lower() == "unsuccessful":
+                state = "failed"
+            if state == "completed":
+                return records.end(deed, "done", detail=sentence(about.get("message")))
+            if state in ("failed", "aborted", "cancelled", "orphaned"):
+                return records.end(deed, "failed", "command_failed", sentence(str(about.get("exception") or about.get("message") or state).splitlines()[0]))
+        records.end(deed, "odd", "end_unknown")
+
+    def _is(self, app) -> bool:
+        """Whether this is still the server that the settings name."""
+        with self.desk.lock:
+            about = self.desk.settings["servers"].get(app.name)
+            return bool(about) and self.desk.has(app.name) and (app.key, app.about["url"]) == (self.desk.key(app.name), about["url"])
 
     def cards(self, now) -> list:
         """One line of each. They are asked side by side and kept for a minute, and one that takes the call and says nothing
@@ -976,22 +1046,22 @@ class Apps:
         start = int(start) // MANY * MANY if re.fullmatch(r"[0-9]{1,7}", start) else 0
         return self._shut({"id": name, "name": NAMES[name], "page": app.about.get("page") or app.url, **app.board(now, str(query.get("list") or ""), start, str(query.get("words") or "").strip()[:100])})
 
-    def act(self, name, what, id="", value=None, confirm=False) -> dict:
+    def act(self, name, what, id="", value=None, confirm=False, where="") -> dict:
         """Does one thing. `switch` is what turns a row on or off, and `value` says which of the two."""
         app = self._app(name)
         if what not in app.ACTS or what == "switch" and not isinstance(value, bool):
             raise self.refused("no_action")
         if app.ACTS[what][0] and not confirm:
             raise self.refused("confirm")
+        self.desk.records.note(title=app.called(str(id), where) if id else "")
         try:
             said = app.do(what, str(id), value)
         except Silent as error:
             if getattr(error, "status", 0) == 404:
                 raise self.refused("gone") from None
-            raise Silent(error.code, self._shut(error.detail)) from None
+            raise Silent(error.code, self._shut(error.detail), error.sent) from None
         finally:
             app.forget()
-        self.desk.journal("app", server=name, act=what)
         return {"said": said}
 
 

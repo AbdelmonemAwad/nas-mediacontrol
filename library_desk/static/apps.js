@@ -39,18 +39,26 @@ async function appsPage(mine) {
 
 /** The address and the key of one program. What was saved is tried at once, and what the program says stands below it. */
 function connection(id, servers, after) {
-  const s = servers[id], login = id === 'transmission', films = h('fieldset', { hidden: id !== 'plex' }), said = h('p', { class: 'answer', role: 'status' });
-  const offer = (rows, ticked) => films.replaceChildren(h('legend', {}, t('plex_films')), h('p', { class: 'help' }, t('plex_films_help')), ...rows.map(r => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'film', value: r.id, checked: ticked.includes(r.id) }), h('span', { dir: 'auto' }, r.name))));
-  if (id === 'plex') offer((s.films || []).map(f => ({ id: f, name: t('plex_number', { number: f }) })), s.films || []);
+  const s = servers[id], login = id === 'transmission', plex = id === 'plex', kinds = ['movie', 'show', 'artist', 'photo', 'other'], shelves = h('fieldset', { hidden: !plex }), said = h('p', { class: 'answer', role: 'status' });
+  /** The libraries of Plex by their kind. Films are told apart from the rest, since more than the page of Plex reads them. */
+  const offer = (rows, ticked) => shelves.replaceChildren(h('legend', {}, t('plex_libraries')), h('p', { class: 'help' }, t('plex_libraries_help')), ...kinds.filter(k => rows.some(r => r.kind === k)).map(k => h('div', { class: 'kind' }, h('span', { class: 'sm dim' }, of('plex_kinds', k)), rows.filter(r => r.kind === k).map(r => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: k === 'movie' ? 'film' : 'more', value: r.id, checked: ticked.includes(r.id) }), h('span', { dir: 'auto' }, r.name))))));
+  const chosen = () => ['film', 'more'].map(name => [...shelves.querySelectorAll(`input[name=${name}]:checked`)].map(x => x.value));
+  if (plex) {
+    const known = [...(s.films || []), ...(s.more || [])];
+    offer([...(s.films || []).map(f => [f, 'movie']), ...(s.more || []).map(f => [f, 'other'])].map(([f, kind]) => ({ id: f, kind, name: t('plex_number', { number: f }) })), known);
+    if (s.url && s.key_set) get('plex-libraries').then(found => { if (found.libraries) offer(found.libraries, chosen().flat()); }, error => { if (!(error instanceof Wrong)) throw error; });
+  }
   const given = () => {
-    const f = box.elements, ticked = id === 'plex' ? { films: [...films.querySelectorAll('input:checked')].map(x => x.value) } : {};
+    const f = box.elements, [films, more] = chosen(), ticked = plex ? { films, more } : {};
     return { url: f.url.value.trim(), key: f.key.value, page: f.page.value.trim(), ...(login && { user: f.user.value.trim() }), ...ticked };
   };
   const test = async () => {
     said.className = 'answer dim'; said.textContent = t('loading');
-    const now = given(), found = await post('test', { server: id, url: now.url, key: now.key, user: now.user });
+    const now = given(), busy = setTimeout(() => { said.textContent = t('test_slow'); }, 4000);
+    let found;
+    try { found = await post('test', { server: id, url: now.url, key: now.key, user: now.user }); } finally { clearTimeout(busy); }
     said.className = 'answer ' + (found.code === 'ok' ? 'good' : 'bad'); said.textContent = of('tests', found.code).replace('{detail}', found.detail);
-    if (found.films) offer(found.films, now.films);
+    if (found.libraries) offer(found.libraries, [...now.films, ...now.more]);
     return found;
   };
   const box = h('form', { class: 'form', onsubmit: doing(async () => {
@@ -58,12 +66,12 @@ function connection(id, servers, after) {
     box.elements.key.value = ''; servers[id] = kept.servers[id];
     if (!now.url) { said.className = 'answer good'; said.textContent = t('saved'); await after(); return; }
     const found = await test();
-    if (id === 'plex' && found.films?.length && !now.films.length) { said.className = 'answer'; said.textContent = t('plex_none'); return; }
+    if (plex && found.libraries?.length && !now.films.length && !now.more.length) { said.className = 'answer'; said.textContent = t('plex_none'); return; }
     said.prepend(t('saved') + '. ');
     if (['radarr', 'sonarr', 'plex'].includes(id)) await post('look');
     if (found.code === 'ok') await after();
   }, said) }, field(t('server_url'), { name: 'url', value: s.url, class: 'ltr', inputmode: 'url', placeholder: `http://127.0.0.1:${servers.ports[id]}` }), login && field(t('login_name'), { name: 'user', value: s.user || '', class: 'ltr', autocomplete: 'off' }, t('login_help')),
-  field(t(login ? 'password' : id === 'plex' ? 'plex_key' : 'server_key'), { name: 'key', type: 'password', class: 'ltr', autocomplete: 'new-password', placeholder: s.key_set ? '••••••••' : '' }, s.key_set ? t('key_set') : id === 'plex' ? t('plex_key_help') : of('app_key', id)), field(t('server_page'), { name: 'page', value: s.page, class: 'ltr', inputmode: 'url' }, t('server_page_help')), films,
+  field(t(login ? 'password' : id === 'plex' ? 'plex_key' : 'server_key'), { name: 'key', type: 'password', class: 'ltr', autocomplete: 'new-password', placeholder: s.key_set ? '••••••••' : '' }, s.key_set ? t('key_set') : id === 'plex' ? t('plex_key_help') : of('app_key', id)), field(t('server_page'), { name: 'page', value: s.page, class: 'ltr', inputmode: 'url' }, t('server_page_help')), shelves,
   h('div', { class: 'row' }, h('button', { class: 'btn go' }, t('save')), button(t('test'), async () => { try { await test(); } catch (error) { if (!(error instanceof Wrong)) throw error; said.className = 'answer bad'; said.textContent = error.message; } }), s.url && button(t('disconnect'), async () => { if (!await ask(t('disconnect_ask', { name: servers.names[id] }), t('disconnect'))) return; await post('settings', { [id]: { url: '', key: '' } }); await after(); }, { class: 'btn quiet bad' })), said);
   return box;
 }
