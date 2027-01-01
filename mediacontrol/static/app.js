@@ -15,7 +15,7 @@
 const NAV = () => [[['', t('home'), 'home']], shownSections().map(s => [SECTIONS[s][0], of('sections', s), SECTIONS[s][1], W.sections_short[s]]), [['down', t('down'), 'down'], ['torrents', t('torrents'), 'flow'], ['space', t('space'), 'disk'], ['sources', t('origins'), 'tag'], ['security', t('security'), 'watch']],
   [['apps', t('apps'), 'apps'], ['tools', t('tools'), 'tools'], ['log', t('log'), 'log'], ['settings', t('settings'), 'gear']]].filter(group => group.length);
 const PAGES = { '': homePage, ...Object.fromEntries(Object.entries(SECTIONS).map(([name, [where]]) => [where, (mine, ...rest) => sectionPage(mine, name, ...rest)])), down: (mine, where) => downPage(mine, Object.keys(SECTIONS).find(s => SECTIONS[s][0] === where && PARTS[s].includes('down')) || '', true),
-  torrents: torrentsPage, security: securityPage, apps: appsPage, app: appPage, space: spacePage, sources: sourcesPage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
+  torrents: torrentsPage, security: securityPage, apps: appsPage, app: appPage, space: spacePage, bin: binPage, sources: sourcesPage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
 /** What the bar of a phone has a place for, beside the way to all the rest: three sections at most. */
 const barred = () => ['', ...shownSections().slice(0, 3).map(s => SECTIONS[s][0]), 'down'];
 const LIBRARY = ['', ...Object.values(SECTIONS).map(s => s[0]), 'down', 'space', 'sources', 'security'];   // pressed once more, they are read anew
@@ -35,7 +35,7 @@ let counts = {}, counted = 0, countsCome = null;
 function frame(name) {
   document.body.classList.toggle('out', !about.signed_in);
   if (!about.signed_in) { side.replaceChildren(); return; }
-  const here = { tool: 'tools', add: 'tools', app: 'apps' }[name] || name, groups = NAV(), bar = barred();
+  const here = { tool: 'tools', add: 'tools', app: 'apps', bin: 'space' }[name] || name, groups = NAV(), bar = barred();
   const parts = [h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), t('name')),
     h('nav', { 'aria-label': t('name'), css: { '--n': bar.length + 1 } }, groups.map((group, i) => [i > 0 && h('hr'), group.map(([to, text, mark, short]) => h('a', { href: leads(to), onclick: () => { if (location.hash === '#/' + to && LIBRARY.includes(to)) show(true); }, class: bar.includes(to) ? '' : 'more', 'aria-current': to === here && 'page' }, icon(mark), short ? [h('span', { class: 'in-full' }, text), h('span', { class: 'in-short' }, short)] : h('span', {}, text), tally(to)))]),
       h('a', { href: '#/more', class: 'phone', 'aria-current': (here === 'more' || !bar.includes(here) && groups.flat().some(([to]) => to === here)) && 'page' }, icon('more'), h('span', {}, t('more_pages')), tallyMore())),

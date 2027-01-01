@@ -337,7 +337,10 @@ def tonight(desk, now, minutes, mood, family, unseen) -> dict:
 
 
 def space(desk, now, section="") -> dict:
-    return {**about(desk, now), **_space(desk, desk.shelf.queue(now), now, sections.choice(desk, section))}
+    of = sections.choice(desk, section)
+    every = _open(desk, _copies(desk, now, of))
+    twice = {s: _spare_copies([g for g in every if g["section"] == s]) for s in ("films", "series") if s in of}
+    return {**about(desk, now), **_space(desk, desk.shelf.queue(now), now, of), "twice": {s: x for s, x in twice.items() if x["size"]}, "binned": desk.bins.holds(of)}
 
 
 ORDER = {"title": lambda r: r["plain"], "newest": lambda r: (r["came"], r["plain"]), "largest": lambda r: (r["size"], r["plain"]), "rating": lambda r: (r["rating"], r["votes"])}
@@ -419,6 +422,38 @@ def decide_copy(desk, key, what, now) -> dict:
     return {"key": key, "what": what}
 
 
+def shelves(desk) -> list:
+    """The folders that copies lie in, each with what the desk may do there. Of a section that is switched off none is named."""
+    return desk.bins.rights(sections.choice(desk, "")) if desk.has("plex") else []
+
+
+def bin_page(desk, section="") -> dict:
+    """What was taken out of the library and can be put back. In which folder it lies now is told too: nobody shall have to
+    trust the desk to find a file again."""
+    return desk.bins.page(sections.choice(desk, section))
+
+
+def bin_move(desk, key, path, now) -> dict:
+    """Takes one superfluous copy out of the library. It is judged by what is known at this moment, and not by what the page
+    showed."""
+    desk.shelf.torrents(now)
+    found = group_of(desk, key, now)
+    one = next((v for v in found["rows"] if v["path"] == path), None)
+    if not one:
+        raise desk.shelf.refused("gone")
+    desk.records.note(title=_called(found), section=found["section"])
+    return desk.bins.move(found, one, _copies(desk, now, {"films", "series"}), now)
+
+
+def bin_act(desk, what, n, size=0) -> dict:
+    """Puts one back or deletes it for good."""
+    row = desk.bins.rows.get(n) or {}
+    if not row or row["section"] not in sections.choice(desk, ""):
+        raise desk.shelf.refused("gone")
+    desk.records.note(title=_called(row), section=row["section"])
+    return desk.bins.back(n) if what == "back" else desk.bins.delete(n, size)
+
+
 def _called(g) -> str:
     return f"{g['title']} S{g['season'] or 0:02}E{g['episode'] or 0:02}" if g["section"] == "series" else g["title"]
 
@@ -448,12 +483,13 @@ def _version(desk, g, v, server, there, shown) -> dict:
     mine = [there[h] for h in v["torrents"] if h in shown]
     sure = sorted((row for row in mine if row["hash"] in v["sure"]), key=lambda r: (not r["guarded"], r["added"]))
     source = desk.origins.of_file(server, v["file"], g["of"], v["size"]) if v["file"] else {**desk.origins.book().of_file("", 0), "why": "stranger" if v["known"] is False else ""}
+    veiled = bool(v["held"] and not mine and v["torrents"])   # a torrent holds it that is not told of
     secret = v["guarded"] and not set(v["whose"]) & shown and ("" not in v["whose"] or source["why"] == "veiled")   # only one that is not told of keeps it
     if not source["site"] and sure and source["why"] != "veiled":   # its server does not know where it is from, and its torrent does
         source = {**source, **desk.origins.book().line("", sure[0]["hash"], sure[0], release=sure[0]["name"])}
     return {"mark": v["mark"], "why": [{**w, "code": "veiled_keeps"} if secret and w["code"] in ("private_keeps", "private_once") else w for w in v["why"]], "path": v["path"], "name": re.split(r"[/\\]", v["path"])[-1], "size": v["size"], "minutes": round(v["seconds"] / 60, 1) or None, "picture": sharp(v), "lines": lines(v), "width": v["width"], "height": v["height"],
             "video": v["video"], "hdr": v["hdr"], "data": data(v)["rate"] or None, "whole": data(v)["whole"], "sound": [dict(zip(("language", "codec", "channels", "lossless"), s)) for s in v["sound"]], "heard": heard(v, g["language"]), "subtitles": v["subs"], "told": v["told"], "original": speaks(v, g["language"]), "several": v["several"],
-            "known": v["known"], "file": v["file"] or None, "guarded": None if secret else v["guarded"], "held": None if v["held"] and not mine and v["torrents"] else v["held"], "damaged": v["damaged"], "torrents": [{k: row[k] for k in ("id", "name", "site", "private", "guarded", "state")} for row in mine], "source": source, "frees": v["frees"], "beside": v["beside"]}
+            "known": v["known"], "file": v["file"] or None, "guarded": None if secret else v["guarded"], "held": None if veiled else v["held"], "can": "" if v["mark"] != "extra" else "bin_unasked" if veiled else desk.bins.can(g, v), "damaged": v["damaged"], "torrents": [{k: row[k] for k in ("id", "name", "site", "private", "guarded", "state")} for row in mine], "source": source, "frees": v["frees"], "beside": v["beside"]}
 
 
 def holds(desk) -> dict:

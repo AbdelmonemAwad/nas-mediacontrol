@@ -3,6 +3,20 @@
 The newest version is at the top. A version is `x.y.z`; the number after the dash in the name of the Synology package only rises, since
 DSM takes a package over another one by it. 0.7.1 is the first version with a release of its own.
 
+## 0.11.0 - 2027-01-02
+
+- **A superfluous copy can be taken out of the library.** Under the copies side by side stands **Move to the bin**, or the reason why one cannot go. The
+  file is renamed inside its own shared folder, into `.mediacontrol-bin`, together with the subtitles and the pictures that are called like it. Nothing is copied.
+- **The bin has a page**, which **Space** leads to: what was taken out and when, which copy stayed, and where each file was and is now. **Put back** brings it to its
+  old place and never writes over what is there by now. **Delete for good** asks first, and goes for one copy at a time.
+- **Right before a copy goes, everybody is asked anew**: the disk, Plex, Radarr or Sonarr, and Transmission. It stays when one of them does not answer, when a
+  torrent has the same data, when somebody is watching it, when it has changed, or when the copy that stays cannot be read from beginning to end.
+- **The last copy is not deleted.** Before a file in the bin is deleted for good, the copy that stayed is read once more. When that is gone or damaged, the file can
+  only be put back.
+- What is in the bin stands in a book of its own before anything is moved, so that an end of the app in the middle of it loses no file.
+- The settings show what the app may do in the shared folders of the library. It needs read and write there for this, and for nothing else.
+- **Space** tells what the superfluous copies take, and what the bin holds.
+
 ## 0.10.1 - 2027-01-01
 
 What the first hours of 0.10.0 on a large library showed:

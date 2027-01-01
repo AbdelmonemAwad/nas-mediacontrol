@@ -289,12 +289,14 @@ async function settingsPage(mine) {
     const box = h('form', { class: 'form', onsubmit: doing(async () => { const words = await save(box.elements, said); if (words !== said) { said.className = 'answer good'; said.textContent = words || t('saved'); } }, said) }, parts, h('div', { class: 'row' }, h('button', { class: 'btn' }, t('save')), more && more(() => box.elements, said)), said);
     return h('section', { class: 'setting' }, h('div', {}, h('h2', {}, title), text && h('p', { class: 'dim sm' }, text)), box);
   };
-  const languages = Object.entries(about.languages), rights = data.rights || [];
+  const languages = Object.entries(about.languages), rights = data.rights || [], shelves = data.shelves || [];
+  const allowed = rows => rows.map(r => h('li', {}, h('span', { class: 'ltr sm wraps' }, r.path), h('span', { class: 'sm has' }, sign(r.read ? 'ok' : 'ask', 'small'), h('span', {}, t(!r.read ? 'rights_no' : r.write ? 'rights_both' : 'rights_read')))));
   put(mine, h('div', { class: 'wrap' }, heading(t('settings')), h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('language'))), h('div', { class: 'form' }, opens(h('select', { class: 'inp', 'aria-label': t('language'), onchange: async e => { await post('settings', { language: e.target.value }); await speak(e.target.value); localStorage.setItem('desk-language', about.language); show(); } },
     languages.map(([id, name]) => h('option', { value: id, selected: id === about.language }, name)))))),
     sectionsSetting(data),
     h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('apps')), h('p', { class: 'dim sm' }, t('connections_text'))), h('div', { class: 'row' }, Object.entries(data.servers).filter(([, s]) => s.url).map(([id]) => h('a', { class: 'btn small', href: '#/app/' + id }, data.names_of[id])), h('a', { class: 'btn small quiet', href: '#/apps' }, t('settings_apps'), icon('fwd')))),
-    h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('rights_title')), h('p', { class: 'dim sm' }, t('rights_text'))), h('ul', { class: 'plain' }, rights.length ? rights.map(r => h('li', {}, h('span', { class: 'ltr sm wraps' }, r.path), h('span', { class: 'sm has' }, sign(r.read ? 'ok' : 'ask', 'small'), h('span', {}, t(!r.read ? 'rights_no' : r.write ? 'rights_both' : 'rights_read'))))) : h('li', { class: 'dim' }, t('rights_none')))),
+    h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('rights_title')), h('p', { class: 'dim sm' }, t('rights_text'))), h('ul', { class: 'plain' }, rights.length ? allowed(rights) : h('li', { class: 'dim' }, t('rights_none')))),
+    shelves.length > 0 && h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('rights_library')), h('p', { class: 'dim sm' }, t('rights_library_text'))), h('ul', { class: 'plain' }, allowed(shelves))),
     section(t('folders_title'), t('folders_help'), h('textarea', { class: 'inp ltr', name: 'folders', rows: 2, 'aria-label': t('folders_title'), value: data.folders.map(f => f.join(' = ')).join('\n') }), f => {
       const lines = f.folders.value.split('\n').filter(l => l.trim()).map(l => l.split('=').map(x => x.trim())), odd = lines.find(l => l.length !== 2 || !l[0] || !l[1]);
       if (odd) throw new Wrong(t('folders_odd', { line: `\u2068${odd.join(' = ')}\u2069` }));

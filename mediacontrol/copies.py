@@ -12,8 +12,8 @@ nobody would miss.
 The program that reads the library finds them in Plex and writes them into `copies.json`; `found` and the functions around it
 take out of the answers what is needed. What is said of them is decided by `judge`, which asks nobody and knows nothing but
 what it is given. A copy is called superfluous only when another one that stays has everything that it has, and only when
-each fact that is needed for this is known. Whatever is not certain is said to be so. Somebody will delete files by these
-words one day, and nothing here does: it changes nothing anywhere."""
+each fact that is needed for this is known. Whatever is not certain is said to be so. By these words somebody takes files out
+of the library, which `bins` does after it has asked everybody anew. Nothing here changes anything."""
 from __future__ import annotations
 
 import contextlib
@@ -56,6 +56,7 @@ CODEC = {"h264": "H.264", "hevc": "HEVC", "h265": "HEVC", "av1": "AV1", "vp9": "
 LOSSLESS = ("truehd", "mlp", "flac", "alac")
 HEARD = {"truehd": "TrueHD", "dca": "DTS", "opus": "Opus", "vorbis": "Vorbis"}   # the others are written in capitals
 VERDICTS = ("one", "doubt", "both", "same")
+BIN = ".mediacontrol-bin"    # the folder that `bins` puts superfluous copies into, one on each disk
 MADE = "/plex versions/"   # copies that Plex made for small devices, in a folder of its own. It looks after them itself
 # What a name says of the cut that is in the file. A copy with another cut is another film to whoever loves it.
 CUTS = {"extended": r"extended", "director": r"director'?s?[ ._-]*(?:cut|edition)|dc", "theatrical": r"theatrical", "unrated": r"unrated|uncut|uncensored", "final": r"final[ ._-]*cut", "ultimate": r"ultimate", "special": r"special[ ._-]*edition", "imax": r"imax", "open": r"open[ ._-]*matte",
@@ -115,7 +116,7 @@ def versions(entry) -> list:
     rows, sets = [], []   # `sets`: (what the names of all parts of one film have alike, {the numbers of a part: its place in `rows`})
     for m in entry.get("Media") or ():
         parts = [p for p in m.get("Part") or () if p.get("file")]
-        if not parts or MADE in parts[0]["file"].replace("\\", "/").casefold():
+        if not parts or MADE in (path := parts[0]["file"].replace("\\", "/").casefold()) or f"/{BIN}/" in path:
             continue
         length = m.get("duration") or sum(p.get("duration") or 0 for p in parts)
         one = {"path": parts[0]["file"], "files": [[p["file"], p.get("size") or 0] for p in parts], "size": sum(p.get("size") or 0 for p in parts), "seconds": round(length / 1000), "width": m.get("width") or 0, "height": m.get("height") or 0, "video": str(m.get("videoCodec") or "").lower()[:20], "frames": str(m.get("videoFrameRate") or "").lower()[:10],
@@ -809,10 +810,15 @@ class Copies:
             return self.table if self.table and plex.get("url") == self.table["url"] and self.desk.has("plex") else {}
 
     def groups(self) -> list:
-        """Those of the libraries that are chosen now. What lies in two of them is one all the same."""
+        """Those of the libraries that are chosen now. What lies in two of them is one all the same, and what was put into the
+        bin since Plex was read is none."""
         plex, table = self.desk.settings["servers"].get("plex") or {}, self.book()
         mine = {"films": set(plex.get("films", ())) - set(plex.get("videos", ())), "series": set(plex.get("more", ()))}
-        return list({g["key"]: g for g in reversed(table.get("groups", ())) if g["library"] in mine[g["section"]]}.values())[::-1]
+        groups, away = [g for g in table.get("groups", ()) if g["library"] in mine[g["section"]]], self.desk.bins.away(table.get("taken", 0))
+        if away:
+            groups = [g if len(left) == len(g["versions"]) else {**g, "versions": left, "key": key_of(g["section"], g["season"], g["episode"], left)} for g in groups
+                      if len(left := [v for v in g["versions"] if not all((path, size) in away for path, size in v["files"])]) > 1]
+        return list({g["key"]: g for g in reversed(groups)}.values())[::-1]
 
     def judged(self, faulty=frozenset()) -> list:
         """Every group with its verdict. `faulty` are the files, (server, number), that a check could not read. Nobody is

@@ -57,9 +57,14 @@ The newest release, and the newest version on `main`.
   you trust it. The last 300 that have gone stay there as history. Beside that it holds the hashes of the torrents and the numbers of the
   downloads that were looked at. Names of a section that is switched off are in it as well. It is sent nowhere; look through it before you
   share it.
-- **The page Copies compares and removes nothing.** No address of the app deletes, moves or changes a file because of what that page says; what can be sent
-  from it is only that copies are kept or looked at later. A way to make it do more is a vulnerability. A copy that is called superfluous and has
-  something the others lack is a mistake and belongs in an issue.
+- **A file of the library is moved by the app in one case only**: a copy that is called superfluous, into the bin in the same shared folder, or back from it. Which
+  file that is, is never taken from the request: it names one of the copies the app knows, and the app judges it anew and asks Plex, Radarr or Sonarr, and
+  Transmission before it moves it. It is deleted only from the bin, one at a time, with a confirmation and its size, and only while the copy that stayed can be read. A way to move or delete
+  any other file, to write over one, or to get a copy past one of these questions is a vulnerability. So is a file that is lost when the app ends in the middle.
+  A copy that is called superfluous and has something the others lack is a mistake and belongs in an issue.
+- **The right to write to the library belongs to the account of the package**, and whatever runs under it has that right too: a tool that was set up inside the app
+  can change files there as well. Give it only for the shared folders whose copies you want to move, or not at all. The book of the bin, `bin.json` in the data folder, has
+  the full paths of what was taken out and of what stayed.
 - **The histories of Radarr and Sonarr can hold the key of an account at a tracker**: in the address a download was loaded from, in the number its site
   gave it, or behind the address of its page. The app takes the fields it needs by their names and never looks at the first two. Of the address of a page it
   keeps neither a sign-in nor what follows a `?` or a `#`, and it keeps no address at all when a key may stand in the path or before the name of the site. An error says only of what kind it
