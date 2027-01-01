@@ -3,6 +3,20 @@
 The newest version is at the top. A version is `x.y.z`; the number after the dash in the name of the Synology package only rises, since
 DSM takes a package over another one by it. 0.7.1 is the first version with a release of its own.
 
+## 0.10.1 - 2027-01-01
+
+What the first hours of 0.10.0 on a large library showed:
+
+- **The list of the torrents arrives where Transmission is busy.** With a few thousand of them it hands out a long answer in small pieces, and after two and
+  a half minutes the app gave up, so that the copies waited for what it would have said. Its answers are asked for packed now. That is about
+  an eighth of the data.
+- The torrents that are as large as one of the copies are asked for their files before all others.
+- **Of two files with the same name and size, the app knows which one Radarr or Sonarr has**: the one that lies exactly where that says. This counts only
+  where that server and Plex call the folders alike, which the other files show.
+- The address of a site before the name of a film or an episode is not taken for a part of its title any more, also where a server has left only the words of
+  it. The other names that Sonarr knows a series by count as its titles, and episodes that are numbered as "Cap.314" are understood.
+- **A public site is not called a private tracker for a few torrents that carry the mark of one.** Most of those that came from it have to.
+
 ## 0.10.0 - 2027-01-01
 
 - **Copies side by side.** Where Plex has more than one file of a film or an episode, **Copies**, a tab under **Films** and **Series**, shows what each

@@ -493,6 +493,24 @@ class Forgetting(Place):
         book = self.read()
         self.assertEqual((book.loads["radarr"], book.tally(["radarr"])[0]["example.org"]["private"], book.tally(["radarr"])[0]["example.org"]["guarded"], book.private), ({}, True, True, {"example.org"}))
 
+    def test_one_torrent_with_the_mark_of_a_private_one_makes_no_private_site(self):
+        """Somebody put one up again at a free site, and its mark is still in it. It is taken for a private one itself."""
+        for n in range(1, 8):
+            self.films.grabbed(n, f"F{n}-GRP")
+        self.films.grabbed(8, "F8-GRP", site="example.net")
+        self.films.grabbed(9, "F9-GRP", site="example.net")
+        self.films.grabbed(10, "F10-GRP", site="example.net")
+        private = {3, 8, 9}
+        book = self.read(torrents={hashed(n): seen("tracker.test", n in private) for n in range(1, 11) if n not in (7,)})
+        rows = book.tally(["radarr"])[0]
+        self.assertEqual(({s: (r["private"], r["guarded"]) for s, r in rows.items()}, book.private), ({"example.org": (False, False), "example.net": (True, True)}, {"example.net"}))
+        self.assertEqual([book.line("radarr", hashed(n))["guarded"] for n in (1, 3, 7, 8, 10)], [False, True, False, True, False])   # the seventh was never seen, and the site decides
+        self.now += OPEN + DAY   # all are forgotten, and what is left of them still says which site is which
+        self.library()
+        book = self.read()
+        rows = book.tally(["radarr"])[0]
+        self.assertEqual((book.loads["radarr"], {s: (r["all"], r["private"], r["guarded"]) for s, r in rows.items()}), ({}, {"example.org": (7, False, False), "example.net": (3, True, True)}))
+
     def test_one_that_is_left_out_is_not_counted_instead(self):
         """A count would tell of its site once nobody knows any more whose it is."""
         for n in (1, 2):

@@ -21,6 +21,7 @@ from library_check.rules import LANGUAGE_OF, LANGUAGES
 from .arr import extra
 from .origins import Sources
 from .sections import NAMES, OF
+from .torrents import mostly
 
 LOVED, LOVED_VOTES = 7.2, 60_000     # a film many people like, by its rating at IMDb
 GOOD, GOOD_VOTES = 6.8, 20_000       # one that is worth an evening
@@ -200,13 +201,20 @@ def sagas(library, without=()) -> dict:
 
 # ---- downloads
 
-SITE = re.compile(r"^\s*(?:\[\s*)?(?:www\.)[\w.-]+\.\w{2,6}\s*\]?\s*-\s*", re.I)   # some sites put their address before the name
+# Some sites put their address before the name, and a server that names the file anew may leave nothing of it but the words.
+SITE = re.compile(r"\s*\[?\s*www(?:\.[\w.-]+\.\w{2,6}\s*\]?\s*-|[. _]+[\w-]{2,}[. _]+(?:com|org|net|info|to|cc|ws|me|tv|io|xyz|site)(?![^\W_])\s*\]?)[\s._-]*", re.I)
 YEAR = re.compile(r"(?<!\d)(19[2-9]\d|20[0-4]\d)(?!\d)")
+
+
+def unsigned(name) -> str:
+    """A name without the address of a site before it. There is a film that is called like one."""
+    rest = name[found.end():] if (found := SITE.match(name)) else name
+    return rest if re.match(r"[\W_]*[^\W\d_]", rest) or any(m.start() > 1 for m in YEAR.finditer(rest)) else name
 
 
 def named(release) -> tuple:
     """(title, year) as the name of a release has them, ("", 0) when it has no year behind a title."""
-    text = SITE.sub("", release or "")
+    text = unsigned(release or "")
     years = [m for m in YEAR.finditer(text) if m.start() > 1]
     if not years:
         return "", 0
@@ -288,8 +296,8 @@ def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpac
 
 def sites(rows) -> list:
     rows = list(rows)
-    many, own = Counter(r["source"]["site"] for r in rows), {r["source"]["site"] for r in rows if r["source"]["guarded"]}
-    return [[site, count, site in own] for site, count in many.most_common()]
+    many, own = Counter(r["source"]["site"] for r in rows), Counter(r["source"]["site"] for r in rows if r["source"]["guarded"])
+    return [[site, count, mostly(own[site], count)] for site, count in many.most_common()]
 
 
 def only(found, fits) -> dict:

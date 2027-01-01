@@ -9,6 +9,7 @@
 """More than one copy of one film: what is said of them, and that nothing that somebody would miss is ever called superfluous.
 The table of the verdicts has each rule twice, once where it holds and once just beside it."""
 import contextlib
+import copy
 import io
 import itertools
 import json
@@ -343,6 +344,9 @@ class Verdicts(unittest.TestCase):
             ("only Plex knows that there is another one in it", ({"holds": [[1, 2]]}, {"holds": [[1, 2], [1, 3]], "width": 1280, "height": 720, "size": GB}), "both", ["best", "stays"], "", "+several"),
             ("the folder of the season says nothing of the film", ({}, {"size": 900 * MB, "width": 1280, "name": "S01E02"}), "one", ["best", "extra"]),
             ("another way to write it", ({}, {"size": 900 * MB, "width": 1280, "name": "a show - 1x02 - a title"}), "one", ["best", "extra"]),
+            ("the address of a site before it", ({}, {"size": 900 * MB, "width": 1280, "name": "www.Site.org    -    A.Show.S01E02.720p-GRP"}), "one", ["best", "extra"]),
+            ("what a server left of such an address", ({}, {"size": 900 * MB, "width": 1280, "name": "www Site org A Show S01E02 720p"}), "one", ["best", "extra"]),
+            ("as some in Spain count", ({}, {"size": 900 * MB, "width": 1280, "name": "A Show [HDTV 720p][Cap.102]"}), "one", ["best", "extra"]),
             ("no number in the name", ({}, {"size": 900 * MB, "name": "episode"}), "doubt", ["doubt", "doubt"])), PART)
         why = self.judge(two, {}, about=PART)[0]["rows"]
         self.assertEqual([next(w["episodes"] for w in v["why"] if "episodes" in w) for v in why], [["S01E03"], ["S01E02"]])
@@ -350,6 +354,7 @@ class Verdicts(unittest.TestCase):
             found = self.judge({}, {"name": name, "size": 900 * MB}, about=PART)[0]
             self.assertEqual((found["verdict"], found["advice"], found["why"][0]["code"]), ("doubt", "split", code))
         self.assertEqual(self.judge({}, {"seconds": 1500, "size": GB}, about=PART)[0]["why"], [{"code": "lengths", "minutes": 25}])   # one length for the whole series proves nothing about this episode
+        self.assertEqual([copies.episodes_in(n) for n in ("A Show [HDTV 720p][Cap.314]", "A Show [Cap.1002_1003]", "A Show Cap 1080p", "Nightcap 314")], [(3, {14}), (10, {2, 3}), None, None])   # as some in Spain count
         self.assertEqual([copies.episodes_in(n) for n in ("A.Show.S01E02E03", "a s01e02-e04 x", "A S01E02-04", "1x02", "A.Show.S01E02-720p", "a 2x1080", "nothing")], [(1, {2, 3}), (1, {2, 3, 4}), (1, {2, 3, 4}), (1, {2}), (1, {2}), None, None])
 
     def test_the_server_has_another_file_by_now(self):
@@ -492,6 +497,20 @@ class Reading(Plexed, unittest.TestCase):
         self.house.films[3].update(hasFile=False)
         self.assertEqual([v["known"] for v in self.seek()["groups"][0]["versions"]], [False, False])   # it says itself that it has none
 
+    def test_which_of_two_that_are_called_alike_the_server_has(self):
+        """One that lies at the very place the server tells is the one. That says something only where both call the places alike,
+        and that is known from the others."""
+        twin = copied(8, "/old/series/A Show/Season 1/A.Show.S01E02.1080p-GRP.mkv", 3 * GB, 50, height=1080)
+        file, self.rest.episodes = self.house.files["episodefile"], [episode(PLAYED, twin)]
+        file[77].update(path="/data/series/A Show/Season 1/A.Show.S01E02.1080p-GRP.mkv")
+        self.assertEqual([v["known"] for v in self.seek()["groups"][1]["versions"]], [None, None])
+        for place, wished in (("/data", [True, False]), ("/elsewhere", [None, None])):
+            file[78] = {**copy.deepcopy(file[77]), "id": 78, "path": f"{place}/series/A Show/Season 1/A.Show.S01E03.1080p-GRP.mkv"}
+            more = {**episode(copied(6, "/data/series/A Show/Season 1/A.Show.S01E03.1080p-GRP.mkv", 3 * GB, 50, height=1080), copied(7, "/data/series/A Show/Season 1/A.Show.S01E03.720p-GRP.mkv", GB, 50, width=1280, height=720)), "ratingKey": "302", "index": 3}
+            self.rest.episodes = [episode(PLAYED, twin), more]
+            shows = {g["episode"]: [v["known"] for v in g["versions"]] for g in self.seek()["groups"] if g["section"] == "series"}
+            self.assertEqual(shows, {2: wished, 3: [True, False]}, place)
+
     def test_what_is_one_version(self):
         small = copied(8, "/data/films/Great Voyage/Plex Versions/Small/film.mp4", GB)
         halves = [copied(n, f"/data/films/Great Voyage/Great.Voyage.2010.CD{n}.avi", GB, 55, width=720, height=300) for n in (1, 2)]
@@ -549,6 +568,15 @@ class Reading(Plexed, unittest.TestCase):
         self.rest.movies, self.rest.episodes = self.rest.movies[1:], self.rest.episodes[1:]
         self.assertEqual(self.seek()["groups"], [])
         self.assertEqual([q for q in self.questions() if "metadata" in q], [])
+
+    def test_other_names_of_a_series(self):
+        """Sonarr knows by what else a series goes."""
+        self.rest.episodes = [episode(PLAYED, copied(4, "/data/series/A Show/Season 1/Jemands.Serie.S01E02.720p-GRP.mkv", 900 * MB, 50, width=1280, height=720))]
+        for also in ([], [{"title": "Jemands Serie"}]):
+            with mock.patch.dict(library.SERIES[0], alternateTitles=also):
+                group = next(g for g in self.seek()["groups"] if g["section"] == "series")
+            found = copies.judge(group, [{**v, "guarded": False, "held": False, "damaged": False, "known": v["size"] > GB} for v in group["versions"]])
+            self.assertEqual((found["verdict"], "other_title" in json.dumps(found, default=list)), ("one", False) if also else ("doubt", True), also)
 
     def test_names_in_another_language(self):
         """Plex may call the same film by another name than Radarr, and the files may have either."""
@@ -832,6 +860,17 @@ class Pages(Plexed, test_control.Control):
         for bad in ("{]", '{"format":2,"sizes":{"a":[1e999]}}', '{"format":2,"sizes":{"a":[Infinity,NaN]}}', '{"format":2,"sizes":[1]}', '{"format":2,"sizes":{"a":7}}'):
             store.write(self.desk._path("torrent-files.json"), bad)
             self.assertEqual(copies.Copies(self.desk, Refused).sizes, {}, bad)
+
+    def test_the_torrents_of_the_copies_come_first(self):
+        """With thousands of them the files of all take hours, and what somebody waits for is known by its size."""
+        for n in range(1, 91):
+            self.client.torrents[n] = torrent(n, f"T{n}", size=GB)
+        self.client.torrents[91] = torrent(91, "A.Show.S01E02.1080p-GRP", size=3 * GB + MB)   # hardly more than one of the copies has
+        self.fresh()
+        self.client.asked.clear()
+        self.know()
+        first = next(a for a in self.client.asked if a[0] == "torrent-get" and "files" in a[1].get("fields", ()))
+        self.assertIn(self.client.torrents[91]["hashString"].lower(), [str(h).lower() for h in first[1]["ids"]])
 
     def test_one_that_cannot_be_told_does_not_keep_the_others(self):
         """Whatever it is about one torrent that Transmission gives no answer for: the next question is about others."""

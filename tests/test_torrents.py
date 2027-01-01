@@ -10,6 +10,9 @@
 stops, removes, moves, verifies or slows a torrent of a private tracker, or takes files from it."""
 import base64
 import copy
+import gzip
+import http.client
+import io
 import json
 import os
 import random
@@ -19,7 +22,7 @@ import time
 import unittest
 from unittest import mock
 
-from mediacontrol import sections, torrents
+from mediacontrol import sections, torrents, wire
 from mediacontrol.desk import Desk, Refused
 from mediacontrol.torrents import Keeper, Transmission, site_of
 from mediacontrol.wire import Silent
@@ -166,6 +169,27 @@ class Speaking(Place):
         self.house.word = "another-word"   # as after an hour
         server.call("torrent-stop", {"ids": [2]})
         self.assertEqual(self.house.changes(), [("torrent-stop", {"ids": [2]})])   # it was asked twice and done once
+
+    def test_a_long_answer_comes_packed(self):
+        """A busy Transmission needs a minute for what it could send in some seconds."""
+        for n in range(100, 400):
+            self.house.torrents[n] = torrent(n, f"Film.{n}")
+        self.assertEqual(len(Transmission(self.url, transmission.USER, transmission.PASSWORD).call("torrent-get", {"fields": ["name"]})["torrents"]), len(self.house.torrents))
+        self.assertEqual(self.house.packed, 1)
+
+    def test_a_packed_answer_to_its_end(self):
+        def answer(data, **headers):
+            came = io.BytesIO(data)
+            came.headers = {"Content-Encoding": "gzip", **headers}
+            return came
+        text = b"0123456789" * 1000
+        packed = gzip.compress(text)
+        self.assertEqual(wire.whole(answer(packed), 5), text)
+        self.assertEqual(wire.whole(answer(packed, **{"Content-Encoding": "identity"}), 5), packed)
+        self.assertEqual(len(wire.whole(answer(packed), 5, 500)), 500)   # a small answer can open to one without an end
+        for bad in (packed[:-20], packed[:12], b"no gzip at all", b""):
+            with self.assertRaises(http.client.HTTPException, msg=bad):
+                wire.whole(answer(bad), 5)
 
     def test_whether_it_answers(self):
         login = transmission.USER, transmission.PASSWORD

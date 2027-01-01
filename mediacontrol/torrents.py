@@ -93,7 +93,8 @@ class Transmission(Wire):
         parts = urllib.parse.urlsplit(url)
         path = re.sub(r"/web(/index\.html)?$", "/rpc", parts.path.rstrip("/")) or "/transmission/rpc"
         login = base64.b64encode(f"{user}:{password}".encode()).decode()
-        super().__init__("Transmission", f"{parts.scheme}://{parts.netloc}{path + '/rpc' if path == '/transmission' else path}", {"Authorization": f"Basic {login}"} if user or password else {})
+        # A busy one hands out its answer in small pieces, one for each of its rounds. Packed, the list of all is an eighth as long.
+        super().__init__("Transmission", f"{parts.scheme}://{parts.netloc}{path + '/rpc' if path == '/transmission' else path}", {"Accept-Encoding": "gzip", **({"Authorization": f"Basic {login}"} if user or password else {})})
         self.status = 0   # of the last answer, or 0 when there was none
         self.at = []      # what it was asked for that takes long, and has not answered yet
 
@@ -174,6 +175,12 @@ def is_guarded(private, sites, rules) -> bool:
     tracker beside a free one is free only when that is free too."""
     more, free = rules
     return not (sites and free.issuperset(sites)) and (private or not more.isdisjoint(sites))
+
+
+def mostly(marked, many) -> bool:
+    """Whether a whole site is called private or guarded, by how many of its torrents are. One that comes from a private
+    tracker and was put up again at a free one can still have the mark, and that says nothing of the others there."""
+    return bool(marked) and 2 * marked >= many
 
 
 def owner(t, rules) -> dict:
@@ -511,7 +518,7 @@ class Keeper:
         parts, veiled = Counter({s: 0 for s in ("", *set(sections.OF.values()) - sections.off(self.desk))}), len(rows) - len(shown)
         parts.update(r["section"] for r in shown)
         shown = [r for r in shown if r["section"] in of]
-        states, sites, labels, own, fits = Counter(dict.fromkeys(("all", "loading", "sharing", "waits", "stopped", "checking", "trouble", "active"), 0)), Counter(), Counter(), set(), []
+        states, sites, labels, own, fits = Counter(dict.fromkeys(("all", "loading", "sharing", "waits", "stopped", "checking", "trouble", "active"), 0)), Counter(), Counter(), Counter(), []
         for r in shown:
             marks = {"", "all", r["state"], *(["trouble"] if r["error"] else []), *(["active"] if r["down"] or r["up"] else [])}
             states.update(marks - {""})
@@ -525,7 +532,7 @@ class Keeper:
         marks, known = self.desk.threats.marks(), stuck.knows(self.desk)
         start = max(0, start) if start < len(fits) else 0
         hours = self.desk.settings["share_hours"]
-        return {"rows": [{**r, "asks": hours.get(r["site"], 0), "threat": marks.get(r["hash"], ""), "known": known(r)} for r in fits[start:start + max(1, min(many, MOST))]], "to_come": sum(r["left"] for r in shown if r["state"] != "stopped"), "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, s in own] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
+        return {"rows": [{**r, "asks": hours.get(r["site"], 0), "threat": marks.get(r["hash"], ""), "known": known(r)} for r in fits[start:start + max(1, min(many, MOST))]], "to_come": sum(r["left"] for r in shown if r["state"] != "stopped"), "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, mostly(own[s], n)] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
                 "sections": dict(parts), "veiled": veiled, "size": sum(r["size"] for r in fits), "silent": self.silent, "taken": self.taken}
 
     def folders(self) -> list:

@@ -40,10 +40,10 @@ from library_check.sources import get, settled
 
 from . import judge, store
 from .arr import group_of
-from .torrents import is_guarded, site_of
+from .torrents import is_guarded, mostly, site_of
 from .wire import Silent, clean
 
-FORMAT = 2           # another number whenever something else is kept: what an older version wrote is then read anew
+FORMAT = 3           # another number whenever something else is kept: what an older version wrote is then read anew
 SERVERS = ("radarr", "sonarr")
 SIZE = 1000          # entries of one answer
 PAUSE = 1.5          # seconds after each of them, in which the server has time for somebody else
@@ -64,7 +64,7 @@ WHY = {"upgrade": "better", "manual": "hand", "missingfromdisk": "missing"}   # 
 LOAD = ("site", "by", "page", "kind", "group", "client", "first", "last", "came", "failed", "files", "replaced", "removed", "tracker", "private", "labels", "spot")   # `site` by its page and `tracker` by its torrent, `by` is the name of the indexer; `private` and `labels` are None until its torrent was seen, and `spot` is where that lies
 FILE = ("load", "at", "of", "release", "group", "size", "pieces", "old", "gone", "over")   # `of` its film or series, `size` as it was taken in, `pieces` the film or the episodes in it, `old` what was there before; `gone` why it left, and `over` when
 OLD = ("name", "why", "site", "when", "load")   # a file that was there before: why it left and when, and the download it came with
-COUNT = {"loads": 0, "came": 0, "failed": 0, "files": 0, "replaced": 0, "removed": 0, "last": 0, "private": 0, "kind": ""}   # what stays of the downloads of a site once they are forgotten
+COUNT = {"loads": 0, "came": 0, "failed": 0, "files": 0, "replaced": 0, "removed": 0, "last": 0, "private": 0, "open": 0, "kind": ""}   # what stays of the downloads of a site once they are forgotten
 BLANK = {**dict.fromkeys(("site", "by", "page", "kind", "group", "client", "tracker", "spot"), ""), **dict.fromkeys(("first", "last", "came", "failed", "files", "replaced", "removed"), 0), "private": None, "labels": None}
 
 # What a path can have in it that is a key, or that leads to a file and to no page.
@@ -181,7 +181,7 @@ def _sound(one) -> dict:
     somebody may have edited the file, and an error that came later would come again with each reading."""
     fits = (len(one["last"]) == 2 and all(_right("", n) for n in (*one["last"], one["first"], one["there"])) and isinstance(one["url"], str) and all(type(one[k]) in (int, float) and 0 <= one[k] < 10**12 for k in ("at", "library"))
             and all(len(x) == len(LOAD) and all(map(_right, LOAD, x)) for x in one["loads"].values()) and all(number.isdigit() and len(x) == len(FILE) and all(map(_right, FILE, x)) for number, x in one["files"].items())
-            and all(piece.isdigit() and x and _right("old", x) for piece, x in one["before"].items()) and all(k in COUNT and _right("many" if k == "private" else k, v) for count in one["counts"].values() for k, v in count.items())
+            and all(piece.isdigit() and x and _right("old", x) for piece, x in one["before"].items()) and all(k in COUNT and _right("many" if k in ("private", "open") else k, v) for count in one["counts"].values() for k, v in count.items())
             and all(type(n) is int for sites in one["indexers"].values() for n in sites.values()))
     if not fits:
         raise ValueError("another shape")
@@ -286,7 +286,7 @@ class Memory:
                 count = self.counts[self.site(load)]
                 for name in ("came", "failed", "files", "replaced", "removed"):
                     count[name] += load[name]
-                count.update(loads=count["loads"] + 1, last=max(count["last"], load["last"]), private=max(count["private"], load["private"] or 0), kind=load["kind"] or count["kind"])
+                count.update(loads=count["loads"] + 1, last=max(count["last"], load["last"]), private=count["private"] + (load["private"] == 1), open=count["open"] + (load["private"] == 0), kind=load["kind"] or count["kind"])
                 del self.loads[number]
         self.before = {piece: row for piece, row in self.before.items() if now - row[3] <= OPEN}
 
@@ -465,9 +465,16 @@ class Sources:
             self.files[server] = {int(number): row(FILE, [*x[:pieces], None, *x[pieces + 1:]]) for number, x in one["files"].items()}   # which episodes are in it only the next reading has to know
             self.counts[server] = {site: {**COUNT, **count} for site, count in one["counts"].items()}
             self.names[server] = {by: alias(one["indexers"], by) for by in one["indexers"]}
+        marked, many = Counter(), Counter()
         for server, loads in self.loads.items():
-            self.private.update(site for x in loads.values() if x[LOAD.index("private")] and (site := self.site(dict(zip(LOAD, x)), server=server)))
-            self.private.update(site for site, count in self.counts[server].items() if site and count["private"])
+            for load in (dict(zip(LOAD, x)) for x in loads.values()):
+                if load["private"] is not None and (site := self.site(load, server=server)):
+                    marked[site] += load["private"]
+                    many[site] += 1
+            for site, count in self.counts[server].items():
+                marked[site] += count["private"]
+                many[site] += count["private"] + count["open"]
+        self.private = {site for site, n in many.items() if site and mostly(marked[site], n)}
 
     def site(self, load, torrent=None, server="") -> str:
         """See `_site`. What an indexer leads to is what the history of its own server says: another server can have another
@@ -528,8 +535,8 @@ class Sources:
             row = self.row(rows, site)
             for name in ("came", "failed", "files", "replaced", "removed"):
                 row[name] += x[name]
-            row.update(all=row["all"] + many, last=max(row["last"], x["last"]), kind=x["kind"] or row["kind"], private=row["private"] or bool(x["private"]))
-            if site and x["kind"] != "usenet" and is_guarded(bool(x["private"]) or site in self.private, [tracker or site], self.rules):
+            row.update(all=row["all"] + many, last=max(row["last"], x["last"]), kind=x["kind"] or row["kind"], private=site in self.private)
+            if site and x["kind"] != "usenet" and is_guarded(site in self.private, [tracker or site], self.rules):
                 row["guarded"] = True
         for server in servers:
             sites = {}

@@ -293,10 +293,10 @@ More, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 At every change more than 500 tests run the program against stand-ins of all ten programs, on Python 3.10 and 3.14, and the
 Synology package is built, taken apart and started. On DSM 7.2.1 it looks after a library of several thousand films, and every version from
-0.2.0 to 0.9.2 that was installed there went over the one before with its settings kept.
+0.2.0 to 0.10.0 that was installed there went over the one before with its settings kept.
 
 **New and so far checked against the stand-ins only:** the list of other videos and the figures of music in 0.8.0, what the page for suspicious files
-of 0.9.0 can do about them, with the second question for an only copy, and everything in 0.10.0: the copies, the page of a title and the sources.
+of 0.9.0 can do about them, with the second question for an only copy, and in 0.10.0 the verdict that a copy is superfluous.
 
 **Not tried on real servers yet:** taking in episodes and albums, unpacking and deleting a download, most changes in Transmission and
 in the other programs, SABnzbd and slskd, setting up a tool inside the app on DSM, and a whole run of Kometa. The texts in the ten languages besides English
