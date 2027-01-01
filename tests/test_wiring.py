@@ -60,9 +60,10 @@ class Start(Place):
         before = self.shelf.steps("d", rows, str)
         self.assertEqual((len(before), Desk(self.desk.data).shelf.steps("d", [], lambda step: None)), (8, before))
 
-    def test_the_two_small_files_never_stop_the_desk(self):
+    def test_the_small_files_never_stop_the_desk(self):
         wrong = {"rhythm.json": [{"servers": {"radarr": one}} for one in (None, {"hours": {}}, {"first": 1}, {"first": 1, "hours": {"x": [1, 0, 0]}}, {"first": 1, "hours": {"5": [1, 0]}})],
-                 "plan.json": [{"day": "2020-01-01", "many": 4, "steps": [one]} for one in (None, 5, {}, {"name": "r9"}, {"name": "r9", "kind": "poor", "of": 9, "about": {"title": "x"}})]}
+                 "plan.json": [{"day": "2020-01-01", "many": 4, "steps": [one]} for one in (None, 5, {}, {"name": "r9"}, {"name": "r9", "kind": "poor", "of": 9, "about": {"title": "x"}})],
+                 "sorts.json": [{"words": {"radarr": one}} for one in (None, "x", [], ["http://x"], [1, []], ["http://x", "cinema"], ["http://x", [5]])] + [{"words": []}, {"whose": {"A": "nobody"}}, {"whose": {"A": None}}]}
         for name, tables in wrong.items():
             for table in [*tables, ...]:
                 with self.subTest(name=name, table=str(table)), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
@@ -239,7 +240,7 @@ class Downloads(Place):
 
     def test_those_beyond_the_sixtieth_are_counted(self):
         found = {"active": [{"n": n} for n in range(100)], "waits": 3, "sites": [], "stuck": []}
-        with mock.patch("mediacontrol.rooms._down", return_value=found):
+        with mock.patch("mediacontrol.rooms._seen", return_value=found):
             out = rooms.downloads(self.desk, NOW)
         self.assertEqual((len(out["active"]), out["waits"]), (60, 43))
 
@@ -252,8 +253,8 @@ class Downloads(Place):
 
 class Shown(Place):
     def test_of_each_cause_one_before_there_are_two_of_any(self):
-        stuck = [{"cause": cause, "count": n, "rows": [{"art": f"{cause}{i}", "title": "x"} for i in range(n)]} for cause, n in (("better", 5), ("title", 1), ("packed", 2))]
-        with mock.patch("mediacontrol.rooms._down", return_value={"stuck": stuck, "active": [], "waits": 0}):
+        stuck = [{"cause": cause, "count": n, "rows": [{"art": f"{cause}{i}", "title": "x", "server": "radarr"} for i in range(n)]} for cause, n in (("better", 5), ("title", 1), ("packed", 2))]
+        with mock.patch("mediacontrol.rooms._seen", return_value={"stuck": stuck, "active": [], "waits": 0}):
             faces = rooms.today(self.desk, "en", NOW)["lanes"]["stuck"]["faces"]
         self.assertEqual([f["art"] for f in faces], ["better0", "title0", "packed0", "better1"])
 
@@ -457,6 +458,7 @@ class Sample(test_torrents.Place):
     def test_how_far_the_checking_is(self):
         self.house.torrents[2].update(status=2, recheckProgress=.4567)
         self.house.torrents[4].update(status=1, recheckProgress=0)
+        self.keeper.all(self.now)
         rows = {r["id"]: r["checked"] for r in self.keeper.pulse([2, 4, 5])["rows"]}
         self.assertEqual(rows, {2: 45.7, 4: None, 5: None})
 

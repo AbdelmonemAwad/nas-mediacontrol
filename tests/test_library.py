@@ -291,7 +291,7 @@ class Doing(Place):
         job["at"] -= 90_000
         self.assertEqual(rooms.downloads(self.desk, NOW)["failed"], [])   # and a day later nobody asks any more
         job["at"] += 90_000
-        self.shelf.clear()
+        self.shelf.clear({"films"})
         self.assertEqual(rooms.downloads(self.desk, NOW)["failed"], [])
 
     def test_a_full_disk_ends_no_work_halfway(self):
@@ -563,7 +563,7 @@ class Pages(Site):
         store.write_json(self.desk.shelf.path, look.look(self.desk.surroundings(("radarr", "sonarr")), lambda line: None))
 
     def test_every_page_before_anything_is_set_up_and_after(self):
-        for path in ("frame", "today", "repair", "sagas", "downloads", "tonight", "space", "work"):
+        for path in ("frame", "today", "repair", "sagas", "downloads", "tonight", "space", "work", "titles?section=films", "videos"):
             self.assertEqual(self.ask("GET", f"/api/{path}")[0], 401, path)
         self.sign_in()
         for _ in range(2):
@@ -574,6 +574,19 @@ class Pages(Site):
                 self.assertNotIn(library.KEY, json.dumps(answer))
             self.fill()
         self.assertEqual(self.ask("GET", "/api/frame")[1]["down"], 5)
+
+    def test_every_part_of_a_section_before_it_has_a_program_and_after(self):
+        self.sign_in()
+        for count in (0, 1):
+            for name in ("films", "series"):
+                for path in ("today?", "repair?", "repair?aside=1&", "downloads?", "space?", "titles?", "titles?sort=newest&quality=4K&"):
+                    status, answer = self.ask("GET", f"/api/{path}section={name}")
+                    self.assertEqual(status, 200, f"{path}{name}: {answer}")
+                    self.assertNotIn(library.KEY, json.dumps(answer))
+                self.assertEqual(bool(self.ask("GET", f"/api/titles?section={name}")[1]["rows"]), bool(count), name)
+            if not count:
+                self.fill()
+        self.assertEqual(self.ask("GET", "/api/today?section=music")[1]["error"], "section_off")   # music is not shown as long as nobody asks for it
 
     def test_what_replaces_is_confirmed(self):
         self.sign_in()

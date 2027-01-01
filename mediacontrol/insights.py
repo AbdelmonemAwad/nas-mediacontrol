@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from library_check.rules import LANGUAGE_OF, LANGUAGES
 
 from .arr import extra
+from .sections import NAMES, OF
 
 LOVED, LOVED_VOTES = 7.2, 60_000     # a film many people like, by its rating at IMDb
 GOOD, GOOD_VOTES = 6.8, 20_000       # one that is worth an evening
@@ -56,6 +57,7 @@ class Library:
         for f in self.all.values():
             self.by_name[plain(f["title"])].append(f)
         self.taken = self.table.get("taken") or 0
+        self.music = self.table.get("music") or None   # only how much there is of it
 
     def of(self, link):
         """The film or the series a finding speaks of: ("radarr", film), ("sonarr", series), or (server, None)."""
@@ -249,7 +251,7 @@ def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpac
     upgrade by its picture alone. One that is sharper all the same, or in the original language where the film is only
     dubbed, or for one of the `faulty` films, stands by itself, so that it is not put away with the others. What was tried
     `in_vain` is not offered again as one that can go in without a question."""
-    active, waits, stuck, best = [], 0, [], {}
+    active, waiting, stuck, best = [], [], [], {}
     for item in queue:
         films, (busy, part) = item["server"] == "radarr", begun.get((item["server"], item["n"]), ("", None))
         if busy == "gone":
@@ -274,12 +276,24 @@ def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpac
         elif item["rest"] or (torrents.get(item["download"].upper()) or {}).get("state") == "loading":   # one that stands still has no time left to tell
             active.append({**row, **moving(torrents.get(item["download"].upper()))})
         else:
-            waits += 1
+            waiting.append((item["server"], key_of(item)))
     active.sort(key=lambda r: (r["still"] is not None, not r["rest"], r["rest"] or 0, -(r["still"] or 0)))   # what stopped last comes before what stands still for weeks
     for _, row in best.values():   # what may go in without a question: the best download of a film that has no file
         row["ready"] = not row["busy"]
-    many, own = Counter(r["source"]["site"] for _, r in stuck), {r["source"]["site"] for _, r in stuck if r["source"]["guarded"]}
-    return {"active": active, "waits": waits, "sites": [[site, count, site in own] for site, count in many.most_common()], "stuck": grouped(stuck)}
+    return {"active": active, "waits": len(waiting), "waiting": waiting, "sites": sites(r for _, r in stuck), "stuck": grouped(stuck)}
+
+
+def sites(rows) -> list:
+    rows = list(rows)
+    many, own = Counter(r["source"]["site"] for r in rows), {r["source"]["site"] for r in rows if r["source"]["guarded"]}
+    return [[site, count, site in own] for site, count in many.most_common()]
+
+
+def only(found, fits) -> dict:
+    """The same without the downloads that are not to be told of. `fits` is asked with the server and the key of each."""
+    stuck = [(g["cause"], r) for g in found["stuck"] for r in g["rows"] if fits(r["server"], r["key"])]
+    waiting, known = [w for w in found["waiting"] if fits(*w)], {site: n for n, (site, *_) in enumerate(found["sites"])}   # of two sites with as many, the order stays
+    return {"active": [r for r in found["active"] if fits(r["server"], r["key"])], "waits": len(waiting), "waiting": waiting, "sites": sorted(sites(r for _, r in stuck), key=lambda s: (-s[1], known[s[0]])), "stuck": grouped(stuck)}
 
 
 def grouped(rows) -> list:
@@ -317,30 +331,43 @@ def evening(library, minutes=130, mood="any", family=False, unseen=True, without
     return sorted(out, key=lambda f: -f["rating"] * min(1, f["votes"] / 200_000))
 
 
-def space(library, queue, now, limit=90) -> dict:
+def space(library, queue, now, limit=90, of=NAMES) -> dict:
+    """What a section that is not in `of` takes is counted with the rest of the disk. How fast the disk fills is told by all
+    that came."""
+    films, series = library.films if "films" in of else [], list(library.series.values()) if "series" in of else []
     kinds = {k: [0, 0] for k in ("4K", "1080p", "less", "series")}
-    for f in library.films:
+    for f in films:
         kind = kinds[s if (s := sharp(f["file"])) in kinds else "less"]
         kind[0], kind[1] = kind[0] + 1, kind[1] + f["file"]["size"]
-    kinds["series"] = [len(library.series), sum(s["size"] for s in library.series.values())]
+    kinds["series"] = [len(series), sum(s["size"] for s in series)]
+    music = library.music if "music" in of else None
+    if music:
+        kinds["music"] = [music["artists"], music["size"]]
     disk = next(iter(library.table.get("disks") or ()), None)
-    days, today = Counter(), datetime.fromtimestamp(now, timezone.utc).date()
-    for f in library.films:
-        days[f["file"]["added"][:10]] += f["file"]["size"]
-    for s in library.series.values():
-        days.update(s["days"])
-    heavy, large = [f for f in library.films if f["file"]["size"] >= HEAVY], [s for s in library.series.values() if s["large"]]
-    waiting = [i for i in queue if i["state"] == "stuck" and i["cause"] != "soon"]
+    today = datetime.fromtimestamp(now, timezone.utc).date()
+    days, every = _came(films, series), _came(library.films, library.series.values())
+    heavy, large = [f for f in films if f["file"]["size"] >= HEAVY], [s for s in series if s["large"]]
+    waiting = [i for i in queue if i["state"] == "stuck" and i["cause"] != "soon" and OF[i["server"]] in of]
     out = {"kinds": kinds, "disk": None, "days": [[d, days.get(d, 0)] for d in ((today - timedelta(days=n)).isoformat() for n in range(13, -1, -1))],
            "stuck": [len(waiting), sum(i["size"] for i in waiting)], "heavy": [len(heavy), sum(f["file"]["size"] for f in heavy)],
            "large": [len(large), sum(s["large"] for s in large), sum(s["large_size"] for s in large)],
-           "largest": [card(f) for f in sorted(library.films, key=lambda f: -f["file"]["size"])[:14]], "series": [{**small(s), "files": s["large"], "size": s["large_size"]} for s in sorted(large, key=lambda s: -s["large_size"])[:14]]}
+           "largest": [card(f) for f in sorted(films, key=lambda f: -f["file"]["size"])[:14]], "series": [{**small(s), "files": s["large"], "size": s["large_size"]} for s in sorted(large, key=lambda s: -s["large_size"])[:14]], **({"music": music} if music else {})}
     if disk:
         used = disk["total"] - disk["free"]
-        pace = sum(days.get((today - timedelta(days=n)).isoformat(), 0) for n in range(1, 15)) / 14
+        pace = sum(every.get((today - timedelta(days=n)).isoformat(), 0) for n in range(1, 15)) / 14
         until = max(0, round(disk["total"] * limit / 100) - used)
         out["disk"] = {**disk, "used": used, "other": max(0, used - sum(k[1] for k in kinds.values())), "limit": limit, "until": until, "pace": round(pace), "days": round(until / pace) if pace > 0 else None}
     return out
+
+
+def _came(films, series) -> Counter:
+    """How much came on each day."""
+    days = Counter()
+    for f in films:
+        days[f["file"]["added"][:10]] += f["file"]["size"]
+    for s in series:
+        days.update(s["days"])
+    return days
 
 
 def newest(library, many=16) -> list:

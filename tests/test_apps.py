@@ -15,13 +15,13 @@ import time
 import unittest
 from unittest import mock
 
-from mediacontrol import apps, store
+from mediacontrol import apps, sections, store
 from mediacontrol.desk import SERVERS, Desk, Refused
 from mediacontrol.wire import Silent
 from tests import apps as made
 
 NOW = 1_767_700_000   # 2026-01-06
-KINDS = {"number": (int, float), "size": (int, float), "speed": (int, float), "text": str, "time": int, "minutes": int}
+KINDS = {"number": (int, float), "size": (int, float), "speed": (int, float), "text": str, "time": int, "day": int, "minutes": int}
 
 
 class Keeper:
@@ -56,6 +56,7 @@ class Place(unittest.TestCase):
         with mock.patch("mediacontrol.store.os.fsync"):   # nothing here has to outlive a power cut
             self.desk, self.said = Desk(place.name), []
             self.desk.torrents, self.desk.shelf.trouble = Keeper(), self.said.append
+            self.desk.settings["sections"] = dict.fromkeys(sections.NAMES, True)
             for name in apps.ORDER:
                 self.desk.settings["servers"][name] = {"url": f"{self.url}/{name}", "page": "", **({"films": ["1"]} if name == "plex" else {})}
                 store.write(self.desk._path("keys", name), made.KEYS.get(name, ""))
@@ -99,7 +100,8 @@ class Shape(Place):
     def test_every_board_is_told_in_the_same_shape(self):
         for app in apps.ORDER:
             board = self.apps.board(app, NOW)
-            self.assertEqual((set(board), board["silent"]), ({"id", "name", "version", "page", "silent", "facts", "problems", "acts", "lists"}, ""), app)
+            self.assertEqual((set(board), board["silent"]), ({"id", "name", "version", "page", "silent", "facts", "problems", "acts", "lists", "hidden"}, ""), app)
+            self.assertEqual(board["hidden"], [])
             self.assertEqual((board["id"], board["name"], board["page"]), (app, apps.NAMES[app], f"{self.url}/{app}"))
             self.assertTrue(board["facts"], app)
             json.dumps(board, allow_nan=False)   # a browser reads no other number
@@ -141,7 +143,7 @@ class Shape(Place):
                 self.check_fact(f)
         by = {c["id"]: c for c in cards}
         self.assertEqual((by["radarr"]["version"], by["radarr"]["problems"], self.facts(by["radarr"])), ("6.0.1", 2, {"queue": 7, "missing": 42, "free": 150 * made.GB}))
-        self.assertEqual((by["plex"]["version"], self.facts(by["plex"])), ("1.43.0", {"playing": 2, "films": 8501, "not_chosen": 1}))
+        self.assertEqual((by["plex"]["version"], self.facts(by["plex"])), ("1.43.0", {"playing": 2, "films": 1234, "not_chosen": 1}))
         self.assertEqual(self.facts(by["transmission"]), {"down": 1000, "up": 2000, "loading": 1})
         self.assertEqual(self.facts(by["prowlarr"]), {"indexers_on": 2, "failing": 1, "indexers_off": 1})
         self.assertEqual(set(apps.ORDER), set(SERVERS))
@@ -440,6 +442,7 @@ class Family(Place):
         self.assertEqual([(part["id"], part["count"], len(part["rows"]), part["words"]) for part in board["lists"]], [("artists", 130, 60, True), ("missing", 70, 60, False), ("tasks", 2, 2, False)])
         one = board["lists"][0]["rows"][0]
         self.assertEqual((one["title"], one["on"], one["part"], self.facts(one)), ("Band 001", True, 66.7, {"albums": 3, "songs": 20, "size": made.GB}))
+        self.assertEqual(board["lists"][1]["rows"][0]["facts"], [{"id": "out", "value": 981_201_600, "kind": "day"}])   # noon of the day it came out
         turned = self.apps.board("lidarr", NOW, list="missing", start="60")["lists"]
         self.assertEqual([(part["start"], len(part["rows"])) for part in turned], [(0, 60), (60, 10), (0, 2)])   # only the one that was turned
         self.apps.board("lidarr", NOW + 1000)
@@ -624,7 +627,7 @@ class Others(Place):
     def test_plex_tells_only_of_the_libraries_that_were_chosen(self):
         rows = list(self.rows("plex", "playing").values())
         self.assertEqual([(r["title"], r["sub"], r["part"], r["state"]["id"], self.facts(r)) for r in rows], [("A Film", "2001", 25, "plays", {"minutes": 100}), ("", "", None, "paused", {})])
-        self.assertEqual([(r["title"], self.facts(r)) for r in self.rows("plex", "libraries").values()], [("Films", {"films": 8501, "scanned": 1_767_600_000})])
+        self.assertEqual([(r["title"], self.facts(r)) for r in self.rows("plex", "libraries").values()], [("Films", {"films": 1234, "scanned": 1_767_600_000})])
         self.assertEqual(self.apps.act("plex", "scan", "1"), {"said": "begun"})
         self.refused("confirm", "plex", "tidy", "1")
         self.apps.act("plex", "tidy", "1", confirm=True)
@@ -639,8 +642,8 @@ class Others(Place):
         self.house.shelves = [{"key": "3", "title": "Shows", "type": "show"}, {"key": "4", "title": "Songs", "type": "artist"}]
         self.desk.set_server("plex", f"{self.url}/plex", "", films=["1"], more=["3", "4", "x", "4000000000"])
         self.assertEqual({k: self.desk.settings["servers"]["plex"][k] for k in ("films", "more")}, {"films": ["1"], "more": ["3", "4"]})
-        self.assertEqual({r["title"]: {k: v for k, v in self.facts(r).items() if k != "scanned"} for r in self.rows("plex", "libraries").values()}, {"Films": {"films": 8501}, "Shows": {"series": 40, "episodes": 900}, "Songs": {"artists": 30, "albums": 200}})
-        self.assertEqual(self.facts(self.apps.board("plex", NOW)), {"playing": 2, "films": 8501, "series": 40, "episodes": 900, "artists": 30, "albums": 200, "not_chosen": 1})
+        self.assertEqual({r["title"]: {k: v for k, v in self.facts(r).items() if k != "scanned"} for r in self.rows("plex", "libraries").values()}, {"Films": {"films": 1234}, "Shows": {"series": 40, "episodes": 900}, "Songs": {"artists": 30, "albums": 200}})
+        self.assertEqual(self.facts(self.apps.board("plex", NOW)), {"playing": 2, "films": 1234, "series": 40, "episodes": 900, "artists": 30, "albums": 200, "not_chosen": 1})
         self.assertEqual(self.apps.act("plex", "scan", "4"), {"said": "begun"})
         self.assertNotIn("Hidden Title", json.dumps(self.apps.board("plex", NOW)))
         self.assertEqual(self.desk.surroundings("kometa").get("PLEX_FILMS", "1"), "1")   # what works on films is told of those alone

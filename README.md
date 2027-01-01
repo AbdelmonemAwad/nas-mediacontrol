@@ -33,21 +33,23 @@ package for Synology, and runs anywhere else with Python.
 
 <p align="center"><sub>Every film in these pictures is invented, and so are its poster and its tracker.</sub></p>
 
-**Contents:** [What it does](#what-it-does) · [Screenshots](#screenshots) · [Requirements](#requirements) · [Install](#install) · [First steps](#first-steps) · [What the check finds](#what-the-check-finds) · [What it never does by itself](#what-it-never-does-by-itself) · [Security](#security) · [Tested, and not](#tested-and-not) · [Build from source](#build-from-source) · [Licence](#licence)
+**Contents:** [What it does](#what-it-does) · [Sections](#sections) · [Screenshots](#screenshots) · [Requirements](#requirements) · [Install](#install) · [First steps](#first-steps) · [What the check finds](#what-the-check-finds) · [What it never does by itself](#what-it-never-does-by-itself) · [Security](#security) · [Tested, and not](#tested-and-not) · [Build from source](#build-from-source) · [Licence](#licence)
 
 ## What it does
 
 - **A plan for the day.** Home names the step that does most for the library, the ones after it, and how many are done.
+- **Keeps each kind in its place.** Films, series, music and other videos have a page each, and you choose which are
+  [shown](#sections). All films and all series can be searched, sorted and filtered by quality.
 - **Finds what is wrong.** Every night, once you switch its schedule on, it compares what Radarr and Sonarr know of each file with
   what the file should be, and lists those that are cut short, only dubbed, another episode or unreadable. Films many people love,
   in a poor copy, are listed too.
 - **Puts it right.** *Take it in* uses a better copy that has already arrived. *Find another copy* shows what the indexers have,
   the original language first. *My copy is fine* leaves a file out until it changes.
-- **Deals with downloads that got stuck.** Films, series and music that never reached the library, sorted by the reason. Each
-  can be looked into - its length, sound and picture beside those of your copy - and then taken in, unpacked, verified,
-  recognised or deleted.
+- **Deals with downloads that got stuck.** Films, series and, once its section is switched on, music that never reached the library,
+  sorted by the reason. Each can be looked into - its length, sound and picture beside those of your copy - and then taken in,
+  unpacked, verified, recognised or deleted.
 - **Controls Transmission**, nearly all of its settings included, and nine more programs: Radarr, Sonarr, Lidarr, Prowlarr,
-  Bazarr, Jackett, SABnzbd, slskd and Plex. Radarr or Sonarr is needed to begin with, the others are optional.
+  Bazarr, Jackett, SABnzbd, slskd and Plex. Radarr or Sonarr is needed to begin with, or Lidarr for music alone; the others are optional.
 - **Guards private trackers.** They punish whoever stops sharing, so their torrents are never paused, deleted, moved, verified
   or limited one by one.
 - **Completes film series**, with the ones that lack a single part first.
@@ -59,28 +61,59 @@ package for Synology, and runs anywhere else with Python.
   words and what can be done about it.
 - **Sends one message in the morning**, if you like, when something is new or a tool failed: counts and names of tools, no titles.
 
+## Sections
+
+Each kind of title is a place of its own in the menu. **Settings**, **Sections** says which of them are shown.
+
+| Section | From | At first | What is in it |
+|---|---|---|---|
+| **Films** | Radarr | on | Overview, all films, repairs, film series, tonight, downloads |
+| **Series** | Sonarr | on | Overview, all series, repairs, downloads |
+| **Music** | Lidarr | off | Overview, artists, missing albums, downloads |
+| **Other videos** | Plex alone | off | The libraries of Plex that no catalogue knows, such as courses or home videos, with a search and an order |
+
+Below them stand **Downloads**, **Torrents** and **Space** for all sections together, then **Apps**, **Tools**, **Log** and **Settings**.
+
+- **What is switched off is left out on every page**: its titles and pictures, how many there are, its entries in the log, its torrents and its
+  part of the message in the morning. On the pages for all sections together a line says so. What the app cannot assign to a section stays
+  visible, such as a torrent without any sign of where it belongs, the output of a tool, or the words of an error.
+- **Nothing is deleted or stopped by it.** The files stay, the downloads go on, and the check at night and the guards see everything as before.
+  Switched on again, the section is there as it was.
+- **It is no lock.** Whoever can sign in can switch a section on, and Plex, Radarr and the others still show everything. Where a title or a number
+  may show all the same: [SECURITY.md](SECURITY.md#worth-knowing).
+- **Other videos are asked for while you look at them**, 60 at a time, and only from the libraries of Plex you tick below the switch.
+  None of their titles is written to a file or a log.
+
 ## Screenshots
 
 <table>
+  <tr>
+    <td width="50%" valign="top"><b>Films</b> - what needs you, what arrived last, and where the space goes. Series and music have a page like it.<br><br><a href="docs/images/films.png"><img src="docs/images/films.png" alt="Films: four groups that wait for a decision, and the films that arrived last"></a></td>
+    <td width="50%" valign="top"><b>All films</b> - by their posters, with a search, an order and a filter for the quality.<br><br><a href="docs/images/all-films.png"><img src="docs/images/all-films.png" alt="All films as a wall of posters with quality and size"></a></td>
+  </tr>
   <tr>
     <td width="50%" valign="top"><b>Repairs</b> - each finding with what you have, what has arrived and what is wanted.<br><br><a href="docs/images/repairs.png"><img src="docs/images/repairs.png" alt="Repairs: a film that is only dubbed, beside the copy that has arrived"></a></td>
     <td width="50%" valign="top"><b>Downloads</b> - what never reached the library, by its reason, with the tracker it came from.<br><br><a href="docs/images/downloads.png"><img src="docs/images/downloads.png" alt="Downloads: four copies that are better than those in the library"></a></td>
   </tr>
   <tr>
     <td valign="top"><b>Torrents</b> - all of Transmission: search, filters, files, trackers, limits and settings.<br><br><a href="docs/images/torrents.png"><img src="docs/images/torrents.png" alt="Torrents: speeds, states and three torrents that need a look"></a></td>
-    <td valign="top"><b>Apps</b> - what every program is doing, what is wrong with it, and its everyday actions.<br><br><a href="docs/images/apps.png"><img src="docs/images/apps.png" alt="Apps: seven programs with their state, and below them those not connected yet"></a></td>
+    <td valign="top"><b>Apps</b> - what every program is doing, what is wrong with it, and its everyday actions.<br><br><a href="docs/images/apps.png"><img src="docs/images/apps.png" alt="Apps: eight programs with their state, and below them those not connected yet"></a></td>
   </tr>
   <tr>
     <td valign="top"><b>Film series</b> - which parts are missing, and a button that adds them to Radarr.<br><br><a href="docs/images/film-series.png"><img src="docs/images/film-series.png" alt="Film series that lack one part"></a></td>
     <td valign="top"><b>Space</b> - what takes it, what would free it, and what came in day by day.<br><br><a href="docs/images/space.png"><img src="docs/images/space.png" alt="Space: films, series and what is free, with a chart of fourteen days"></a></td>
   </tr>
   <tr>
+    <td valign="top"><b>Sections</b> - a switch for each, in the settings.<br><br><a href="docs/images/sections.png"><img src="docs/images/sections.png" alt="Settings: films and series are switched on, music and other videos are off"></a></td>
+    <td valign="top"><b>In twelve languages</b> - Arabic from right to left, Chinese (simplified), Dutch, English, French, German, Italian, Polish, Portuguese (Brazil), Russian, Spanish and Turkish.<br><br><a href="docs/images/films-ar.png"><img src="docs/images/films-ar.png" alt="The page of the films in Arabic"></a></td>
+  </tr>
+  <tr>
     <td valign="top"><b>Log</b> - how every program answered in the last 24 hours, what was asked, and why something failed.<br><br><a href="docs/images/log.png"><img src="docs/images/log.png" alt="Log: one program does not answer, and one order failed with its reason"></a></td>
     <td valign="top"><b>Light as well as dark</b> - it follows your system.<br><br><a href="docs/images/home-light.png"><img src="docs/images/home-light.png" alt="The home page in the light scheme"></a></td>
   </tr>
   <tr>
-    <td valign="top"><b>On a phone</b> - the same pages, with the navigation at the thumb.<br><br><a href="docs/images/phone.png"><img src="docs/images/phone.png" alt="Home and downloads on a phone"></a></td>
-    <td valign="top"><b>In twelve languages</b> - Arabic from right to left, Chinese (simplified), Dutch, English, French, German, Italian, Polish, Portuguese (Brazil), Russian, Spanish and Turkish.<br><br><a href="docs/images/home-ar.png"><img src="docs/images/home-ar.png" alt="The home page in Arabic"></a></td>
+    <td valign="top"><b>On a phone</b> - the same pages, with the navigation at the thumb.<br><br><a href="docs/images/phone.png"><img src="docs/images/phone.png" alt="Home and the films on a phone"></a></td>
+    <td valign="top"><b>Tonight</b> - say how long you have and what you feel like, and it names three of your films.<br><br><a href="docs/images/tonight.png"><img src="docs/images/tonight.png" alt="Tonight: one film for two hours, and two others"></a></td>
   </tr>
 </table>
 
@@ -90,7 +123,7 @@ package for Synology, and runs anywhere else with Python.
 |---|---|
 | **Synology** | A model with an Intel or AMD processor (`x86_64`) and DSM 7.2 or newer; it was tried on 7.2.1. Models with an ARM processor are not supported: the Python in the package is built for `x86_64` |
 | **Anywhere else** | Python 3.10 or newer, and nothing to install. To set up tools inside the app: 3.10.12, 3.11.4 or newer, with `pip` |
-| **To begin with** | Radarr, Sonarr or both, with their API keys. Everything else is optional |
+| **To begin with** | Radarr, Sonarr or both, with their API keys; for music alone Lidarr is enough. Everything else is optional |
 | **Space** | About 16 MB to download. A tool set up inside the app needs 3 GB free to begin with |
 
 ## Install
@@ -128,10 +161,12 @@ it, run `git pull`, and start it again with the same `--data`.
 
 1. **Apps**: enter the address and the API key of Radarr and Sonarr, then those of any other program you want to see here.
    Transmission wants the name and password of its own page.
-2. **Tools**, **Library check**: press *Check now* for the first run. Then tick *Start by itself* under *Schedule*; until then the check
+2. **Settings**, **Sections**: films and series are shown. Switch on music or other videos if you want them here too; for other videos, tick below
+   the switch which libraries of Plex they are.
+3. **Tools**, **Library check**: press *Check now* for the first run. Then tick *Start by itself* under *Schedule*; until then the check
    runs only when you start it. 03:30 every night is filled in.
-3. **Repairs**: look at what it found. Nothing has changed yet.
-4. To read the length and sound of a download from its file, or to unpack one, the app needs the right to your download folder. On
+4. **Films**, **Repairs**, and the same under **Series**: look at what it found. Nothing has changed yet.
+5. To read the length and sound of a download from its file, or to unpack one, the app needs the right to your download folder. On
    Synology let the account `librarydesk` into it: [how](docs/synology.md#the-download-folder). Anywhere else it is the account that
    started the program.
 
@@ -178,7 +213,8 @@ The check is also a program of its own **for the command line**. It writes a pag
   were entered for and to no other. No key gets into a log.
 - **A tool set up inside the app runs as the app** and can read what it keeps, the keys among it. The password is asked for again before one
   that does not ship with the app is set up.
-- **Of Plex only the libraries you tick are read.**
+- **Of Plex only the libraries you tick are read**, and the list of other videos only when you open their page.
+- **A section that is switched off is hidden, not locked.** Whoever can sign in can switch it on again.
 - **Nothing is loaded from elsewhere.** Posters come through the app, and the font is part of it.
 
 More, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
@@ -188,6 +224,8 @@ More, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 At every change more than 500 tests run the program against stand-ins of all ten programs, on Python 3.10 and 3.14, and the
 Synology package is built, taken apart and started. On DSM 7.2.1 it looks after a library of several thousand films, and every version since
 0.2.0 that was installed there went over the one before with its settings kept.
+
+**New in 0.8.0 and so far run against the stand-ins only:** the sections, the list of other videos and the figures of music.
 
 **Not tried on real servers yet:** taking in episodes and albums, unpacking and deleting a download, most changes in Transmission and
 in the other programs, SABnzbd and slskd, setting up a tool inside the app on DSM, and a whole run of Kometa. The texts in the ten languages besides English

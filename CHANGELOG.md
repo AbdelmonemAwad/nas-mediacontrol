@@ -3,6 +3,29 @@
 The newest version is at the top. A version is `x.y.z`; the number after the dash in the name of the Synology package only rises, since
 DSM takes a package over another one by it. 0.7.1 is the first version with a release of its own.
 
+## 0.8.0 - 2027-01-01
+
+- **Films, series, music and other videos have a page each**, and the menu is made of them. Repairs, film series, tonight and the downloads
+  are parts of the section they belong to. **Downloads** is there for all of them together as well, and an address from before leads to the
+  new place.
+- **Settings**, **Sections** says which of them are shown. Films and series are. **Music and other videos are switched off at first**, also
+  where music stood on the pages until now; a line there says so and leads to the switch.
+- A section that is switched off is left out on every page: its titles and pictures, how many there are, its entries in the log, its torrents and its
+  part of the message in the morning. What cannot be assigned to a section stays, and [SECURITY.md](SECURITY.md#worth-knowing) says what that is.
+  Nothing is deleted or stopped, and the checks and the guards go on with everything. It is no lock.
+- All films and all series can be looked through by their posters, with a search, an order and a filter for the quality.
+- Music has its artists, the missing albums and what it takes on the disk, as Lidarr tells it. Lidarr alone is enough for that.
+- Other videos are libraries of Plex that no catalogue knows, such as courses or home videos. They are read live from Plex, 60 at a time, and
+  only those that are ticked. None of their titles is written to a file or a log. One that had been ticked among the films is no longer
+  read for the evening.
+- What was hidden among the downloads stands at the end of their page and can be put back there, and several that are hidden at once can be taken
+  back right away. The line about what was not done is closed for the section it stands in, and not for the others.
+- Repairs keeps the seasons with episodes missing apart from the files that are wrong.
+- The torrents can be shown by section. What nobody can assign stands under *Unsorted* and is shown. Only as long as the server of a
+  section that is switched off has never said which downloads are its own, it is counted and not named.
+- A torrent that the settings keep out of the list could still be opened by its number, and its download stood on the page of the downloads. Both are
+  closed.
+
 ## 0.7.1 - 2026-12-27
 
 - A film that came in several files, `CD1` and `CD2` or `Part 1` and `Part 2`, is known as such: the page says so and what to do, and no

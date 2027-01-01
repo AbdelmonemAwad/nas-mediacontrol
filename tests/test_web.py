@@ -13,7 +13,9 @@ import http.client
 import json
 import os
 import re
+import shutil
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -462,12 +464,94 @@ NEEDS = {"ar": FORMS, "de": {"one", "other"}, "en": {"one", "other"}, "es": {"on
 ONE_OF_MANY = {"fr", "pt", "ru"}
 
 
+class Scripts(unittest.TestCase):
+    """The scripts of the page share one scope, and nothing puts them together before a browser reads them."""
+
+    def setUp(self):
+        self.names = re.findall(r'<script src="(\w+)\.js" defer></script>', text_of(HERE, "static", "index.html"))
+        self.texts = {name: text_of(HERE, "static", f"{name}.js") for name in self.names}
+
+    def piece(self, script, name):
+        """One function or constant, as it stands in that script."""
+        return re.search(rf"^(?:const {name} = .*?;$|function {name}\(.*?^\}}$)", self.texts[script], re.M | re.S)[0]
+
+    def said(self, *lines):
+        """What the last of these lines comes to. Node has no page, so this is for what needs none."""
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is not installed")
+        script = "(() => {\n" + "\n".join(lines[:-1]) + f"\nconsole.log(JSON.stringify({lines[-1]}));\n}})();"
+        done = subprocess.run([node, "-"], input=script, capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return json.loads(done.stdout)
+
+    def test_each_is_given_out(self):
+        self.assertEqual([f"/{name}.js" for name in self.names], [path for path in web.FILES if path.endswith(".js")])
+
+    def test_no_name_is_given_twice(self):
+        """A second one of the same name would keep the whole script from running."""
+        names = [name for text in self.texts.values() for name in re.findall(r"^(?:async )?(?:function|const|let|class) (\w+)", text, re.M)]
+        self.assertGreater(len(names), 300)
+        self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
+
+    def test_they_can_be_read_together(self):
+        """Also the names that stand further on in a line are in one scope. Nothing of it is run."""
+        whole = json.dumps("\n".join(self.texts.values()))
+        self.assertIs(self.said(f"new (require('vm').Script)({whole})", "true"), True)
+        twice = json.dumps("const one = 1, two = 2;\nconst three = 3, two = 4;")
+        self.assertIn("two", self.said(f"let why; try {{ new (require('vm').Script)({twice}); }} catch (error) {{ why = error.message; }}", "why"))
+
+    def test_where_an_address_of_before_leads(self):
+        """A repair goes to the section that its name tells of, and what belongs to none to the first that is shown."""
+        pieces = [self.piece("base", "SECTIONS"), self.piece("base", "shownSections"), self.piece("base", "sectionPlace"), self.piece("sections", "PARTS"), self.piece("app", "moved")]
+
+        def leads(shown, *wheres):
+            return self.said(f"const about = {{ sections: {json.dumps(dict.fromkeys(shown, True))} }};", *pieces, f"{json.dumps(wheres)}.map(where => moved(where.split('/').slice(1)))")
+        table = {"#/fix": "#/films/fix", "#/fix/short": "#/films/fix/short", "#/fix/all/library-check.film_files.12": "#/films/fix/all/library-check.film_files.12", "#/fix/all/library-check.films.12/search": "#/films/fix/all/library-check.films.12/search",
+                 "#/fix/all/library-check.files.7": "#/series/fix/all/library-check.files.7", "#/fix/all/library-check.gaps.7-2": "#/series/fix/all/library-check.gaps.7-2", "#/fix/all/another.things.1": "#/films/fix/all/another.things.1", "#/fix/poor/12": "#/films/fix/poor/12",
+                 "#/sagas": "#/films/sagas", "#/sagas/more": "#/films/sagas/more", "#/tonight": "#/films/tonight", "": "", "#/": "", "#/down": "", "#/films/fix": "", "#/series/all": "", "#/log/faults": ""}
+        self.assertEqual(dict(zip(table, leads(("films", "series"), *table))), table)
+        self.assertEqual(leads(("series", "music"), "#/fix", "#/fix/all/another.things.1", "#/fix/all/library-check.films.12", "#/sagas"), ["#/series/fix", "#/series/fix/all/another.things.1", "#/films/fix/all/library-check.films.12", "#/films/sagas"])
+        self.assertEqual(leads(("music",), "#/fix"), ["#/films/fix"])   # which says that it is switched off
+
+    def test_what_was_not_done_is_read_in_its_own_section(self):
+        """Somebody who closes the line above the films has not seen what failed for a series."""
+        deed = {"what": "drop", "title": "", "state": "failed", "code": "", "detail": "", "at": 1, "end": 1, "server": "", "rows": []}
+        book = [{**deed, "n": 9, "title": "One Film", "server": "radarr"}, {**deed, "n": 8, "title": "One Series", "server": "sonarr", "section": "series"}, {**deed, "n": 7, "title": "One Album", "server": "lidarr"},
+                {**deed, "n": 6, "rows": [{**deed, "title": "Two Films", "section": "films"}, {**deed, "title": "Two Albums", "section": "music"}]}, {**deed, "n": 5, "title": "Nobody Knows"}]
+        pieces = [self.piece("base", "SECTIONS"), self.piece("down", "DEEDS_HERE"), self.piece("down", "readSoFar"), self.piece("down", "undone")]
+
+        def left(kept):
+            return self.said(f"const localStorage = {{ getItem: () => {json.dumps(kept)} }};", *pieces, f"undone([], {json.dumps(book)}, readSoFar()).map(u => [u.title, u.server])")
+        every = [["One Film", "radarr"], ["One Series", "sonarr"], ["One Album", "lidarr"], ["Two Films", "radarr"], ["Two Albums", "lidarr"], ["Nobody Knows", ""]]
+        self.assertEqual(left(None), every)
+        self.assertEqual(left('{"films": 9}'), [u for u in every if u[1] != "radarr"])
+        self.assertEqual(left('{"": 9, "films": 9, "series": 7}'), [["One Series", "sonarr"], ["One Album", "lidarr"], ["Two Albums", "lidarr"]])
+        self.assertEqual(left("7"), every[:2])   # one number for all of them, from a version before
+
+    def test_every_address_leads_to_a_page(self):
+        sections = re.search(r"^const SECTIONS = \{(.*)\};$", self.texts["base"], re.M)[1]
+        places = set(re.findall(r"\w+: \['(\w+)'", sections))
+        pages = places | {""} | set(re.findall(r"(\w+): (?:\w+Page|\(mine)", re.search(r"^const PAGES = \{(.*?)\};$", self.texts["app"], re.M | re.S)[1]))
+        self.assertEqual(places, {"films", "series", "music", "videos"})
+        self.assertLess({"down", "torrents", "space", "apps", "tools", "log", "settings", "more"}, pages)
+        self.assertEqual(sorted({where for text in self.texts.values() for where in re.findall(r"'#/(\w*)", text)} - pages), [])
+        moved = re.search(r"^function moved\(.*?^\}$", self.texts["app"], re.M | re.S)[0]
+        for where in ("fix", "sagas", "tonight"):   # pages of their own in versions before, and still in somebody's bookmarks
+            self.assertIn(f"'{where}'", moved)
+
+    def test_every_drawing_is_there(self):
+        drawings = set(re.findall(r"^  (\w+): '", re.search(r"^const ICONS = \{$(.*?)^\};$", self.texts["base"], re.M | re.S)[1], re.M))
+        asked = {name for text in self.texts.values() for name in re.findall(r"\bicon\('(\w+)'", text)} | {"film", "series", "music", "video"}
+        self.assertEqual(sorted(asked - drawings), [])
+
+
 class Language(unittest.TestCase):
     """A sentence that is missing shows as its key, which only a visitor would see."""
 
     def setUp(self):
         self.tables = {n: Words(n, web.WORDS).table for n in available(web.WORDS)}
-        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "down", "torrents", "apps", "tools", "log", "app"))
+        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "sections", "down", "torrents", "apps", "tools", "log", "app"))
 
     def test_the_languages_say_the_same_things(self):
         def shape(value):
@@ -506,7 +590,7 @@ class Language(unittest.TestCase):
         self.assertEqual(sorted(k for k in set(re.findall(r"\bmany\('(\w+)'", self.page)) if not any(name == k or k.endswith("_") and name.startswith(k) for name in table["counted"])), [])
 
     def test_every_error_and_state_has_its_sentence(self):
-        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "torrents.py", "apps.py"))
+        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "sections.py", "torrents.py", "apps.py"))
         codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\(|Packed\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
         codes |= set(re.findall(r'(?:_need|Wrong)\([^\n]*, "([a-z_]+)"\)(?: from None)?$', text_of(HERE, "addons.py"), re.M))
         self.assertIn("not_github", codes)

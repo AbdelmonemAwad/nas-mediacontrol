@@ -97,8 +97,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def get(env, name, path):
-    request = urllib.request.Request(env[name + "_URL"].rstrip("/") + "/api/v3/" + path,
+def get(env, name, path, start="/api/v3/"):
+    request = urllib.request.Request(env[name + "_URL"].rstrip("/") + start + path,
                                      headers={"X-Api-Key": _key(env, name), "Accept": "application/json"})
     try:
         try:

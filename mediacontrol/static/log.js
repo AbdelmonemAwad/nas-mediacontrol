@@ -66,6 +66,7 @@ function logReason(r, names) {
 }
 /** The second line of a record: how far it came and why, or what else is known of it. A file is read on another day, and `when` says its times in full. */
 function logWhy(r, names, when = logClock) {
+  if (r.what === 'settings' && (r.on?.length || r.off?.length)) return ['on', 'off'].filter(k => r[k]?.length).map(k => of('log_sections', k).replace('{names}', listed(r[k].map(s => of('sections', s))))).join(t('comma'));
   if (!r.what && r.lasts && LOG_GONE.includes(r.code)) {
     const to = r.over || r.last || logNow(), time = bdi(lasted(Math.max(1, (r.over || logNow()) - r.at)));
     return woven(t(r.over ? 'log_range' : 'log_range_now'), { from: bdi(when(r.at)), to: bdi(new Date(to * 1000).toDateString() === new Date(r.at * 1000).toDateString() ? clock(to) : when(to)), time });
@@ -224,7 +225,7 @@ async function logPage(mine, book, one) {
     return [server && (gone && data.servers[server]?.code || code?.startsWith('test_')) && tryIt(server, { class: 'btn small go' }), server && gone && go('#/app/' + server, t('log_wire'), 'gear'),
       page && [...LOG_GONE, 'server_said', 'command_failed', 'end_unknown', 'sent_unheard'].includes(code) && !r.over && h('a', { class: 'btn small', href: page, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, icon('open'), t('log_open_app', { name: logName(r, data.names) })),
       data.tools.includes(r.tool) && go('#/tool/' + r.tool, t('log_tool', { name: logName(r, data.names) }), 'tools'), /guarded$/.test(code) ? go('#/torrents/settings', t('torrent_settings'), 'gear') : (logTorrents(r) || r.what === 'torrent_add') && go('#/torrents', t('torrents'), 'flow'), code === 'packed_room' && go('#/space', t('space'), 'disk'),
-      ['bring', 'unpack', 'take', 'drop', 'hide', 'grab'].includes(r.what) && go('#/down', t('down'), 'down'), r.code === 'reading' && go('#/', t('home'), 'home'), ['wrong_password', 'no_right', 'packed_right', 'message_not_sent'].includes(code) && go('#/settings', t('settings'), 'gear')];
+      ['bring', 'unpack', 'take', 'drop', 'hide', 'grab'].includes(r.what) && go(downPlace(r.server), t('down'), 'down'), r.code === 'reading' && go('#/', t('home'), 'home'), ['wrong_password', 'no_right', 'packed_right', 'message_not_sent'].includes(code) && go('#/settings', t('settings'), 'gear')];
   };
   const record = r => {
     const parts = r.rows.length > 1 || r.rows.length === 1 && (r.rows[0].title !== r.title || r.count > 1), took = r.end && r.end - r.at, technical = logTechnical(r), day = at => new Date(at * 1000).toDateString(), rest = logTorrents(r) && r.state === 'part' && r.rows.every(x => x.state === 'refused');
@@ -271,7 +272,7 @@ async function logPage(mine, book, one) {
     renew(list, h('h2', { class: 'vh' }, of('log_books', ours)), data.rows.length ? ours === 'deeds' ? deeds() : faults() : none());
     tick();
     const to = data.start + data.rows.length - data.ahead;
-    swap(foot, data.count > to - data.start && h('span', { class: 'n' }, t('from_to', { from: number(data.start + 1), to: number(to), all: number(data.count) })), data.start > 0 && button(t('log_newer'), turnTo(() => Math.max(0, data.start - LOG_MANY)), { class: 'btn small' }), to < data.count && button(t('log_older'), turnTo(() => to), { class: 'btn small' }),
+    swap(foot, data.count > to - data.start && h('span', { class: 'n' }, t('from_to', { from: number(data.start + 1), to: number(to), all: number(data.count) })), data.start > 0 && button(t('log_newer'), turnTo(() => Math.max(0, data.start - LOG_MANY)), { class: 'btn small' }), to < data.count && button(t('log_older'), turnTo(() => to), { class: 'btn small' }), data.left_out > 0 && offLine(data.hidden),
       data.rows.length > 0 && button([icon('bin'), of('log_clears', ours)], async () => { if (!await ask(t('log_clear_ask', { book: of('log_books', ours) }), of('log_clears', ours), '', true)) return; await post('log-clear', { book: ours, confirm: true }); tell(t('log_cleared')); await everything(); }, { class: 'btn small quiet bad' }));
   };
 

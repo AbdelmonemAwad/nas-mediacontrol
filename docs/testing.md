@@ -40,8 +40,33 @@ On DSM 7.2.1, with a library of several thousand films:
 - With the right to the download folder, the length and sound of real downloads were read, an archive in 86 parts was recognised as
   whole and stored, and films in two parts and on two discs were named as such.
 
+## New in 0.8.0
+
+- One house with Radarr, Sonarr, Lidarr, Plex, Bazarr, SABnzbd, slskd and Transmission, all of them stand-ins. Each section was switched off in
+  turn and every address that gives something out was asked: none named a title of it, and the other sections were still there. Before that a
+  work of each kind had failed, something was put aside, and the check had counted films and episodes, so that there was something to leave
+  out. A test fails when an address is added and not asked there.
+- Torrents of films were added and stopped, downloads of films deleted, hidden and taken in, and one in SABnzbd paused. The log named each of them,
+  and none once the films were switched off.
+- After a new start with a Lidarr that did not answer, the torrents of the music were still left out.
+- With a section switched off, a download inside the folder of a library was still not deleted, a torrent that shares its files with a private
+  tracker was still guarded, and the check still counted everything.
+- The list of other videos was read in pages of 60 from a stand-in of Plex, and no file of the app had one of their titles in it afterwards.
+- The scripts of the pages ran in Node with a small made-up document against the test server: every page was opened, and hiding and
+  putting back, searching, reading the library anew, switching a section and disconnecting a server were gone through. That shows whether the
+  addresses, the parts of a page and the answers fit together, and nothing of how it looks. That document is not in the repository; the tests
+  there run only the few functions that need no page.
+
+- The pages were looked at in Chrome with an invented library: on a desktop, on a low screen and at the width of a phone, light and dark, in English,
+  Arabic and French, with two and with all four sections. A script went through eight of them in all twelve languages at three widths and
+  looked for texts that are cut or stand outside the page.
+
+**Not done yet:** the new pages were not used with the keyboard alone or a screen reader, and not with a library of several thousand titles, with
+other videos in a real Plex or with the figures of a real Lidarr.
+
 ## Not tried on real servers yet
 
+- Everything that is [new in 0.8.0](#new-in-080).
 - Taking in episodes and albums from the page.
 - Unpacking and deleting a download.
 - Most changes in Transmission besides starting a torrent, and any change in Lidarr, Prowlarr, Bazarr, Jackett or Plex from the page.
@@ -51,5 +76,5 @@ On DSM 7.2.1, with a library of several thousand films:
 
 ## The translations
 
-The texts in the ten languages besides English and Arabic have been compared with the English one by one, and not yet read by
+The texts in the ten languages besides English and Arabic were compared with the English one by one up to 0.7.1, and have not yet been read by
 anybody whose language it is. Corrections are welcome: each language is one file in `mediacontrol/i18n/` and one in `library_check/i18n/`.

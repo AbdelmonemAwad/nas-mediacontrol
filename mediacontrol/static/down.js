@@ -49,14 +49,21 @@ const SOURCES = [[/br-?disk/i, 0, 'Blu-ray Disc'], [/remux/i, 5, 'Remux'], [/blu
 const sourceOf = quality => { const found = SOURCES.find(([like]) => like.test(quality)); return found ? { rank: found[1], name: found[2] } : { rank: 0, name: String(quality || '').replace(/-\d+p$/, '') }; };
 
 const DEEDS_HERE = ['bring', 'take', 'unpack', 'drop', 'grab'], NOT_DONE = ['part', 'refused', 'failed', 'broken'];
+/** How far somebody has read of what was not done, in each section: {section: the number of a deed}, with "" for what belongs
+ *  to none. In versions before it was one number for all of them. */
+function readSoFar() {
+  const kept = JSON.parse(localStorage.getItem('desk-down-read')) || {};
+  return typeof kept === 'number' ? Object.fromEntries(['', ...Object.keys(SECTIONS)].map(s => [s, kept])) : kept;
+}
 /** What was asked for within the last day and did not come about, or is worth a look, the last one first. The works tell it
  *  until the desk is started again, and the book of the desk after that. What was done later all the same is settled. */
 function undone(works, book, read) {
+  const part = (e, x) => x.section || e.section || Object.keys(SECTIONS).find(s => SECTIONS[s][2] === e.server) || '';
   const here = book.filter(e => DEEDS_HERE.includes(e.what)), done = new Set(), out = [], is = (what, title) => what + ' ' + title;
   for (const e of here) {   // the newest comes first
     for (const x of e.rows.length > 1 || e.rows.length && !e.title ? e.rows : [e]) {
       if (x.state === 'done') done.add(is(e.what, x.title));
-      else if ([...NOT_DONE, 'odd'].includes(x.state) && e.n > read && !done.has(is(e.what, x.title))) out.push({ what: e.what, title: x.title, state: x.state, code: x.code, detail: x.detail, at: e.end || e.at, server: e.server, deed: e.n });
+      else if ([...NOT_DONE, 'odd'].includes(x.state) && e.n > (read[part(e, x)] || 0) && !done.has(is(e.what, x.title))) out.push({ what: e.what, title: x.title, state: x.state, code: x.code, detail: x.detail, at: e.end || e.at, server: e.server || SECTIONS[part(e, x)]?.[2] || '', deed: e.n });
     }
   }
   for (const w of works) {
@@ -67,10 +74,12 @@ function undone(works, book, read) {
   return out.sort((a, b) => b.at - a.at).filter(x => { const one = is(x.what, x.title); return !seen.has(one) && seen.add(one); });
 }
 
-async function downPage(mine) {
+/** `section`: only its downloads. `common`: on the page for all of them, where one section after the other can be chosen; otherwise it is a part of that section. */
+async function downPage(mine, section = '', common = false) {
+  if (section && !shownSections().includes(section)) { put(mine, sectionOff(section)); return; }
+  const own = section && SECTIONS[section][2], parted = shownSections().filter(s => PARTS[s].includes('down'));
   let before = '', data, site = '', allSites = false, undoneAll = false, moreNow = 0, last = null, book = [], asked = 0, ticks = 0;
-  let read = Number(localStorage.getItem('desk-down-read')) || 0;   // how far somebody has read of what was not done
-  const open = new Set(['better']), taught = {}, chosen = new Map(), looked = new Map(), unfolded = new Set(), shown = {}, painted = {};
+  const open = new Set(['better']), taught = {}, chosen = new Map(), looked = new Map(), unfolded = new Set(), shown = {}, painted = {}, read = readSoFar();
   const top = h('div'), faults = h('div'), stuck = h('div'), active = h('div'), bar = h('div');
   const keyOf = r => r.server + r.n, films = r => r.server === 'radarr', FEW = 8, STEP = 40;
   const taking = r => films(r) && r.of && (r.unpacked || !['packed', 'disc', 'sample', 'done'].includes(r.cause));
@@ -274,14 +283,14 @@ async function downPage(mine) {
     every_.indeterminate = some;
     return h('article', { class: 'grp' + (is ? ' open' : ''), 'data-row': g.cause }, h('header', {}, h('span', { class: 'fig' }, number(g.count)), h('div', {}, h('h3', {}, h('button', { type: 'button', 'aria-expanded': String(is), onclick: () => { if (!open.delete(g.cause)) open.add(g.cause); drawStuck(); } }, of('stuck', g.cause))), h('p', {}, of('stuck_text', g.cause))), h('span', { class: 'stack', 'aria-hidden': 'true' }, faces.map(r => poster(r.art))),
       sure.length > 0 && button(t('bring_sure', { count: number(sure.length) }), () => bring(sure.map(r => ({ n: r.n, of: r.of, file: 0 })), '', false), { class: 'btn small' }), sized(g.size), icon(is ? 'fold' : 'unfold')),
-      is && h('div', { class: 'whole' }, h('label', {}, every_, t('choose_all')), g.cause === 'worse' && !site && button(t('hide_all'), async () => { if (!await ask(t('hide_all_ask', { count: many('downloads', g.count) }), t('hide'))) return; await post('hide', { cause: g.cause }); await look(true); }, { class: 'btn small quiet' })),
+      is && h('div', { class: 'whole' }, h('label', {}, every_, t('choose_all')), g.cause === 'worse' && !site && button(t('hide_all'), async () => { if (!await ask(t('hide_all_ask', { count: many('downloads', g.count) }), t('hide'))) return; await post('hide', { cause: g.cause, section }); await look(true); }, { class: 'btn small quiet' })),
       is && h('ul', { class: 'dlist' }, rows.map(r => row(g, r))),
       is && (rest > 0 || g.count > g.rows.length) && h('div', { class: 'further' }, rest > 0 ? button(many('down_more', Math.min(rest, STEP)), async () => { shown[g.cause] = rows.length + STEP; drawStuck(); stuck.querySelector(`[data-row="${keyOf(g.rows[rows.length])}"] [aria-expanded]`)?.focus({ preventScroll: true }); }, { class: 'btn small quiet' }) : h('span', { class: 'sm dim' }, t('first_only', { count: number(g.rows.length) }))));
   };
 
   const drawTop = () => {
     const flow = data.speeds && h('div', { class: 'flow' }, [['fall', 'down_speed_down', data.speeds.down], ['up', 'down_speed_up', data.speeds.up]].map(([mark, says, n]) => h('span', { title: t(says) }, icon(mark), h('span', { class: 'vh' }, t(says)), speeding(n, 'free'))));
-    swap(top, notice({ ...data, reading: false }), heading(t('down'), '', data.reading && data.taken && h('span', { class: 'reads', role: 'status' }, sign('runs', 'small'), t('down_reads_again')), flow, h('div', { class: 'row' }, data.transmission && h('a', { class: 'btn small', href: '#/torrents' }, icon('flow'), t('torrents')), Object.entries(data.pages).map(([s, url]) => h('a', { class: 'btn small quiet', href: url, target: '_blank', rel: 'noopener noreferrer', title: t('open_in', { name: titled(s) }) }, latin(titled(s)), icon('open'))))));
+    swap(top, notice({ ...data, reading: false }), (common ? (...more) => heading(t('down'), '', more) : (...more) => sectionHead(section, more))(data.reading && data.taken && h('span', { class: 'reads', role: 'status' }, sign('runs', 'small'), t('down_reads_again')), flow, h('div', { class: 'row' }, data.transmission && h('a', { class: 'btn small', href: '#/torrents' }, icon('flow'), t('torrents')), Object.entries(data.pages).filter(([s]) => !own || s === own).map(([s, url]) => h('a', { class: 'btn small quiet', href: url, target: '_blank', rel: 'noopener noreferrer', title: t('open_in', { name: titled(s) }) }, latin(titled(s)), icon('open'))))));
   };
 
   /** One thing that was not done, or is worth a look: what, why, when, and the way to it. */
@@ -300,10 +309,16 @@ async function downPage(mine) {
     return [sign(u.state === 'odd' ? 'odd' : 'no'), h('p', {}, h('b', {}, says), why_ && [gap(), why_]), h('span', { class: 'end' }, h('time', {}, new Date(u.at * 1000).toDateString() === new Date().toDateString() ? bdi(clock(u.at)) : moment(u.at)), here ? button(t('down_look_at'), go_, { class: 'btn small quiet' }) : u.deed > 0 && h('a', { class: 'btn small quiet', href: '#/log/deeds/' + u.deed }, t('down_in_log')), more)];
   };
   const drawFaults = () => {
-    const rows = undone(data.failed, book, read);
+    const rows = undone(data.failed, book, read).filter(u => !own || u.server === own);
     if (rows.length < 2) undoneAll = false;
     swap(faults, rows.length > 0 && h('section', { class: 'fault', 'aria-label': t('work_left') }, h('div', {}, undoneLine(rows[0], [rows.length > 1 && button(t('down_all_undone', { count: number(rows.length) }), async () => { undoneAll = !undoneAll; drawFaults(); }, { class: 'btn small quiet', 'aria-expanded': String(undoneAll) }),
-      h('button', { type: 'button', class: 'sq', title: t('clear_list'), 'aria-label': t('clear_list'), onclick: doing(async () => { read = Math.max(read, ...book.map(e => e.n)); localStorage.setItem('desk-down-read', read); await post('clear'); await look(true); }) }, icon('cross'))])),
+      h('button', { type: 'button', class: 'sq', title: t('clear_list'), 'aria-label': t('clear_list'), onclick: doing(async () => {
+        const last = Math.max(0, ...book.map(e => e.n));   // only of what stood here: in another section it was not seen
+        for (const s of section ? [section] : ['', ...parted]) read[s] = Math.max(read[s] || 0, last);
+        localStorage.setItem('desk-down-read', JSON.stringify(read));
+        await post('clear', { section });
+        await look(true);
+      }) }, icon('cross'))])),
       undoneAll && rows.slice(1, 40).map((u, i) => h('div', { 'data-row': 'u' + i }, undoneLine(u))), undoneAll && h('a', { class: 'btn small quiet', href: '#/log/deeds' }, t('down_open_log'))));
   };
 
@@ -318,7 +333,8 @@ async function downPage(mine) {
     const all = data.stuck.reduce((n, g) => n + g.count, 0), bytes = data.stuck.reduce((n, g) => n + g.size, 0), of_all = data.sites.reduce((n, s) => n + s[1], 0), MOST = 5;
     const chip = (name, text, count, own) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(site === name), title: own ? t('source_guarded') : null, onclick: doing(async () => { site = name; await look(true); }) }, !!own && icon('shield'), text, h('span', { class: 'n' }, number(count)));
     const sites = data.sites.filter(([name], i) => allSites || i < MOST || data.sites.length === MOST + 1 || (name || '-') === site), far = data.far;
-    if (!data.servers.some(s => s !== 'plex')) { swap(stuck, h('section', { class: 'calm' }, h('h2', {}, t('down_connect')), h('p', {}, t('down_connect_text')), h('div', { class: 'row' }, h('a', { class: 'btn go', href: '#/apps' }, t('down_connect_go'))))); return; }
+    if (own && !data.servers.includes(own)) { swap(stuck, sectionNeeds(section)); return; }
+    if (!connected()) { swap(stuck, h('section', { class: 'calm' }, h('h2', {}, t('down_connect')), h('p', {}, t('down_connect_text')), h('div', { class: 'row' }, h('a', { class: 'btn go', href: '#/apps' }, t('down_connect_go'))))); return; }
     if (!data.taken && data.reading) {   // nobody can say yet what a download is worth
       swap(stuck, h('section', { class: 'first' }, h('header', {}, h('h2', {}, t('lane_stuck'))), h('p', { class: 'reads', role: 'status' }, sign('runs'), h('span', {}, t('reading_first'), gap(), far?.all ? sentence('down_read_so_far', { done: number(far.done), all: number(far.all) }) : t('first_read'))), far?.all ? filled(100 * far.done / far.all) : '', bones(4)));
       return;
@@ -326,12 +342,15 @@ async function downPage(mine) {
     swap(stuck, of_all > 0 ? h('section', { class: data.stuck.some(g => g.count > 999) ? 'first wide' : 'first' }, h('header', {}, h('h2', {}, t('lane_stuck')), h('span', { class: 'sm dim' }, many('downloads', all), t('comma'), size(bytes)), data.sites.length > 1 && h('div', { class: 'chips', role: 'group', 'aria-label': t('fact_source') }, chip('', t('all_sources'), of_all), sites.map(([name, count, own]) => chip(name || '-', name ? latin(name) : t('source_unknown'), count, own)),
       data.sites.length > MOST + 1 && h('button', { type: 'button', class: 'chip', 'aria-expanded': String(allSites), onclick: () => { allSites = !allSites; drawStuck(); } }, icon(allSites ? 'fold' : 'unfold'), t(allSites ? 'down_fewer_sites' : 'down_more_sites')))),
         !data.transmission && h('p', { class: 'notice' }, h('span', {}, t('no_transmission_yet'), gap(), h('a', { class: 'link', href: '#/app/transmission' }, t('connect_it')))), data.stuck.map(group))
-      : data.unheard.length ? h('p', { class: 'dim empty' }, t('queue_unheard', { names: listed(data.unheard.map(titled)) })) : calm(t('down_calm'), h('span', {}, t('down_calm_text'), last?.title && [gap(), sentence('down_last', { title: last.title, when: moment(last.at) })], last?.check && [gap(), t('down_next_check', { when: last.check })]), h('a', { class: 'btn', href: '#/tonight' }, t('down_to_tonight')), h('a', { class: 'btn quiet', href: '#/fix' }, t('down_to_fix'))));
+      : unheard().length ? h('p', { class: 'dim empty' }, t('queue_unheard', { names: listed(unheard().map(titled)) })) : calm(t('down_calm'), h('span', {}, t('down_calm_text'), last?.title && [gap(), sentence('down_last', { title: last.title, when: moment(last.at) })], last?.check && [gap(), t('down_next_check', { when: last.check })]), joined(data).includes('films') && (!own || section === 'films') && h('a', { class: 'btn', href: '#/films/tonight' }, t('down_to_tonight')), (section ? section !== 'music' : joined(data).some(s => ['films', 'series'].includes(s))) && h('a', { class: 'btn quiet', href: section ? sectionPlace(section, 'fix') : fixPlace() || sectionPlace(joined(data)[0], 'fix') }, t('down_to_fix'))));
   };
+  const unheard = () => data.unheard.filter(s => !own || s === own);
+  /** Whether there is a program whose downloads could stand here. Where every section is switched off, nobody is asked to connect one. */
+  const connected = () => (own ? [own] : parted.length ? parted.map(s => SECTIONS[s][2]) : data.servers.filter(s => s !== 'plex')).some(s => data.servers.includes(s));
 
   const drawNow = () => {
     const rows = data.active.slice(0, FEW + moreNow), rest = data.active.length - rows.length, now = Date.now() / 1000;
-    swap(active, data.servers.some(s => s !== 'plex') && (data.active.length + data.waits > 0 || data.taken && !data.unheard.length) && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('lane_now')), (data.active.length > 0 || data.waits > 0) && h('span', { class: 'sm dim' }, !data.waits ? many('downloads', data.active.length) : t(data.active.length ? 'down_waits' : 'down_only_waits', { downloads: many('downloads', data.active.length), count: number(data.waits) })), data.transmission && data.active.length + data.waits > 0 && h('a', { class: 'link sm end', href: '#/torrents' }, t('down_queue'))),
+    swap(active, connected() && (data.active.length + data.waits > 0 || data.taken && !unheard().length) && h('section', { class: 'sec' }, h('header', {}, h('h2', {}, t('lane_now')), (data.active.length > 0 || data.waits > 0) && h('span', { class: 'sm dim' }, !data.waits ? many('downloads', data.active.length) : t(data.active.length ? 'down_waits' : 'down_only_waits', { downloads: many('downloads', data.active.length), count: number(data.waits) })), data.transmission && data.active.length + data.waits > 0 && h('a', { class: 'link sm end', href: '#/torrents' }, t('down_queue'))),
       rows.length ? h('ul', { class: 'going' }, rows.map(a => {
         const stands = a.still && now - a.still > 600, part = Math.floor(a.part);   // a moment without anything is none yet
         return h('li', { 'data-row': a.server + a.n }, face(a), about(a), filled(a.part, stands ? 'stuck' : ''), hundredth(part, 'free pc'), a.speed === null || a.speed === undefined ? h('span') : speeding(a.speed, 'pace'), h('span', { class: 'when' + (stands ? ' warn' : '') }, stands && sign('ask', 'small'), stands ? t('down_still', { time: long(now - a.still) }) : a.rest ? ahead(a.rest) : t('down_no_time')));
@@ -341,8 +360,24 @@ async function downPage(mine) {
   const drawBar = () => {
     const rows = [...chosen.values()], own = rows.filter(r => r.source?.guarded), free = rows.filter(r => !r.source?.guarded), sure = rows.filter(r => taking(r) && !r.busy && !r.doubt && !r.file);
     swap(bar, rows.length > 0 && h('div', { class: 'bulk', role: 'region', 'aria-label': t('chosen') }, h('span', {}, h('b', {}, many('chosen', rows.length)), t('comma'), size(rows.reduce((n, r) => n + r.size, 0)), own.length > 0 && h('span', { class: 'sm dim' }, t('comma'), many('chosen_guarded', own.length))), h('div', { class: 'row' },
-      sure.length > 0 && button(t('bring_these', { count: number(sure.length) }), async () => { await bring(sure.map(r => ({ n: r.n, of: r.of, file: 0 })), '', false); chosen.clear(); draw(); }, { class: 'btn small go' }), button(t('hide'), async () => { for (const r of rows) await post('decide', { what: 'hidden', key: r.key, title: r.title || r.release }); chosen.clear(); tell(t('hidden_these', { count: many('downloads', rows.length) })); await look(true); }, { class: 'btn small' }),
+      sure.length > 0 && button(t('bring_these', { count: number(sure.length) }), async () => { await bring(sure.map(r => ({ n: r.n, of: r.of, file: 0 })), '', false); chosen.clear(); draw(); }, { class: 'btn small go' }), button(t('hide'), async () => { for (const r of rows) await post('decide', { what: 'hidden', key: r.key, title: r.title || r.release }); chosen.clear(); tell(t('hidden_these', { count: many('downloads', rows.length) }), t('undo'), async () => { for (const r of rows) await post('decide', { what: 'hidden', key: r.key, title: r.title || r.release, back: true }); await look(true); }); await look(true); }, { class: 'btn small' }),
       free.length > 0 && button(t('drop_these', { count: number(free.length) }), async () => { if (await drop(free, async () => { chosen.clear(); await look(true); })) draw(); }, { class: 'btn small away' }), button(t('choose_none'), async () => { chosen.clear(); draw(); }, { class: 'btn small quiet' }))));
+  };
+
+  /** What somebody has hidden here, with the way to take it back. It is asked for when it is opened, and then again whenever it is another number. */
+  const drawAside = async () => {
+    aside.hidden = !data.aside;
+    swap(aside.firstChild, h('span', {}, t('aside'), ' ', h('span', { class: 'n faint' }, number(data.aside))));
+    if (!aside.open || !data.aside) return;
+    try {
+      const { aside: rows } = await get('repair', { section, aside: 1 });
+      if (mine === turn) swap(hiding, asideList(rows.filter(r => r.what === 'hidden'), () => look(true)));
+    } catch (error) { if (!(error instanceof Wrong)) throw error; tell(error.message); }
+  };
+  /** The sections between which can be chosen: one whose program is not connected has no downloads. */
+  const drawWhich = () => {
+    const mixed = joined(data).filter(s => parted.includes(s));
+    swap(which, mixed.length > 1 && h('nav', { class: 'which', 'aria-label': t('which_section') }, ['', ...mixed].map(s => h('a', { href: '#/down' + (s && '/' + SECTIONS[s][0]), 'data-of': s, 'aria-current': s === section && 'page' }, s ? of('sections', s) : t('tab_all'), h('span', { class: 'n', 'data-n': 'down' }, sectionTally(s, 'down'))))));
   };
 
   const draw = () => { drawTop(); drawFaults(); drawStuck(); drawNow(); drawBar(); };
@@ -350,29 +385,35 @@ async function downPage(mine) {
   const leaf = async () => { asked = Date.now(); try { book = (await get('log', { book: 'deeds', all: 1, since: Math.floor(Date.now() / 1000) - 86400 })).rows; } catch (error) { if (!(error instanceof Wrong)) throw error; } };
   const look = async anew => {
     const from = site;
-    const [now] = await Promise.all([get('downloads', site ? { site } : {}), anew || Date.now() - asked > 60000 ? leaf() : null]), same = JSON.stringify([now, book]);
+    const [now] = await Promise.all([get('downloads', { section, ...(site && { site }) }), anew || Date.now() - asked > 60000 ? leaf() : null]), same = JSON.stringify([now, book]);
     if (mine !== turn || from !== site) return;
     if (site && !now.sites.some(([name]) => (name || '-') === site)) { site = ''; await look(true); return; }   // the last one of that tracker is gone
     if (same === before && !anew) return;
     before = same; data = now; bring.bin = data.bin;
     if (!last && data.taken && !data.sites.length) {   // with nothing to decide the page tells what came last, and when it is looked for faults again
-      const perhaps = what => what.catch(error => { if (!(error instanceof Wrong)) throw error; }), [today, check] = await Promise.all([perhaps(get('today')), perhaps(get('tool', { id: 'library-check' }))]), one = today?.recent?.[0];
+      const perhaps = what => what.catch(error => { if (!(error instanceof Wrong)) throw error; }), [today, check] = await Promise.all([perhaps(get('today', { section })), section === 'music' ? null : perhaps(get('tool', { id: 'library-check' }))]), one = today?.recent?.[0];
       if (mine !== turn) return;
       last = { title: one?.added ? one.title : '', at: one?.added ? Date.parse(one.added) / 1000 : 0, check: check?.on && check.next ? next(check.next) : '' };
     }
     const there = new Map(data.stuck.flatMap(g => g.rows.map(r => [keyOf(r), r])));
     for (const key of [...chosen.keys()]) if (there.has(key)) chosen.set(key, { ...there.get(key), cause: chosen.get(key).cause }); else if (!site) chosen.delete(key);
     // Only what is another one is drawn anew: the speeds change all the time, and whoever reads or marks something is not disturbed by them.
-    const { active: going, speeds, waits, stuck: held, failed, ...rest } = data;
-    for (const [name, what, act] of [['top', [speeds, rest], drawTop], ['faults', [failed, book, held], drawFaults], ['stuck', [held, rest, last], drawStuck], ['now', [going, waits, rest], drawNow]]) {
+    const { active: going, speeds, waits, stuck: held, failed, aside: put_aside, ...rest } = data;
+    for (const [name, what, act] of [...(common ? [['which', data.servers, drawWhich]] : []), ['aside', put_aside, drawAside], ['top', [speeds, rest], drawTop], ['faults', [failed, book, held], drawFaults], ['stuck', [held, rest, last], drawStuck], ['now', [going, waits, rest], drawNow]]) {
       const words = JSON.stringify(what);
       if (anew || painted[name] !== words) act();
       painted[name] = words;
     }
+    swap(left, common && offLine(data.hidden, true));
     drawBar();
   };
-  put(mine, h('div', { class: 'wrap down' }, top, faults, stuck, active), bar);
-  const slow = setTimeout(() => { if (!data) { swap(top, heading(t('down'))); swap(stuck, bones(5)); } }, 250);
+  const left = h('div'), which = common && h('div'), hiding = h('div'), aside = folded('', false, hiding);
+  aside.hidden = true;
+  aside.addEventListener('toggle', () => { if (data) drawAside(); });
+  const parts = !common && sectionTabs(section, 'down');
+  put(mine, h('div', { class: 'wrap down' }, top, which), parts, h('div', { class: 'wrap down' }, faults, stuck, active, aside, left), bar);
+  if (parts) inView(parts);
+  const slow = setTimeout(() => { if (!data) { swap(top, common ? heading(t('down')) : sectionHead(section)); swap(stuck, bones(5)); } }, 250);
   try { await look(true); } finally { clearTimeout(slow); }
   renewing(mine, async () => { for (const key of [...looked.keys()]) await anew(key); await look(true); });
   every(5, mine, async () => { if (++ticks % 3 === 0 || data.stuck.some(g => g.rows.some(r => r.busy))) await look(); });   // what is being worked on is worth a closer look

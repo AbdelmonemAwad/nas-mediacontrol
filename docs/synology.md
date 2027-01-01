@@ -22,7 +22,7 @@ are, so that a newer version finds the settings and the rights of the one before
    when you start it. 03:30 every night is filled in.
 
 **A newer version** is installed the same way, over the one that is there. Settings, findings, history and the tools set up
-inside the app stay.
+inside the app stay. From 0.8.0 on, music is shown only once it is switched on: [Sections](#sections).
 
 If the page does not open, the firewall of DSM may be closed for it: Control Panel, Security, Firewall. Allow port 8780
 for your home network only. The page speaks plain HTTP and is made for the network at home; do not forward the port on
@@ -33,6 +33,17 @@ dot in it, such as `nas.example.com`, is refused until it is entered in Settings
 
 Tools in containers come from another network, Docker's own. For them allow the subnet that Container Manager shows
 under Network as well, or give the container `network_mode: host` and the address `http://127.0.0.1:8780`.
+
+## Sections
+
+Films, series, music and other videos have a page each, and **Settings**, **Sections** says which are shown. Films and series are switched on
+at first; music and other videos are not, also after an update from a version that had music on its pages.
+
+- **Music** needs Lidarr. Once it is switched on, the app reads the library anew and then knows how much there is.
+- **Other videos** need Plex. Below the switch stand its libraries of that kind, those Plex keeps without a catalogue, such as courses or home
+  videos. Tick the ones you want to see; the others are not read.
+
+Switching a section off deletes and stops nothing, and it is no lock: [what it does and does not do](../README.md#sections).
 
 ## The download folder
 

@@ -91,7 +91,11 @@ const ICONS = {
   apps: 'M12 3.5 19.5 8v8L12 20.5 4.5 16V8zM4.5 8l7.5 4.2L19.5 8M12 12.2v8.3',
   slow: 'M5 17a7.5 7.5 0 1 1 14 0M12 13.5 9 9.5M4 20h16',
   falls: 'M7 5v14m-3.5-3.5L7 19l3.5-3.5M13 7h7M13 12h5M13 17h3',
-  rises: 'M7 19V5M3.5 8.5 7 5l3.5 3.5M13 7h3M13 12h5M13 17h7'
+  rises: 'M7 19V5M3.5 8.5 7 5l3.5 3.5M13 7h3M13 12h5M13 17h7',
+  film: 'M4 5h16v14H4zM8 5v14M16 5v14M4 9.7h4M4 14.3h4M16 9.7h4M16 14.3h4',
+  series: 'M4 8h16v10.5H4zM8.5 4 12 8l3.5-4M9 21h6',
+  music: 'M9.5 17.3V6.2L19 4.3v10.9M9.5 17.3a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 0 1 5.2 0ZM19 15.2a2.6 2.6 0 1 1-5.2 0 2.6 2.6 0 0 1 5.2 0Z',
+  video: 'M3.5 7h11.5v10H3.5zM15 10.7l5.5-3.2v9L15 13.3'
 };
 const drawn = (tag, given) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(given)) e.setAttribute(k, v); return e; };
 /** One of the drawings above. The arrows are drawn for a page that is read from the right, and turn round on another one. */
@@ -141,6 +145,17 @@ const calm = (title, text, ...more) => h('div', { class: 'calm' }, h('h2', {}, s
 const seek = field => h('span', { class: 'seek' }, icon('search'), field);
 const opens = list => h('span', { class: 'sel' }, list, icon('unfold'));
 const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, text);
+
+/** The parts of the library: {name: the place of its page, its drawing, the program its titles come from}. */
+const SECTIONS = { films: ['films', 'film', 'radarr'], series: ['series', 'series', 'sonarr'], music: ['music', 'music', 'lidarr'], other: ['videos', 'video', 'plex'] };
+const shownSections = () => Object.keys(SECTIONS).filter(s => about.sections?.[s]);
+const sectionPlace = (name, ...rest) => ['#', SECTIONS[name][0], ...rest].join('/');
+/** One quiet line where something is left out since its section is switched off, with the way to switch it on. `apart`: on a
+ *  page that would know nothing of the other videos in any case, as no program loads them and the disk does not tell them from the rest. */
+function offLine(hidden, apart) {
+  const names = (hidden || []).filter(s => !apart || s !== 'other').map(s => of('sections', s));
+  return names.length > 0 && h('p', { class: 'hid' }, h('span', {}, sentence('sections_off', { names: listed(names) })), h('a', { class: 'link', href: '#/settings' }, t('settings')));
+}
 
 /** A sentence whose values keep their own direction. */
 function sentence(key, values) {
@@ -235,12 +250,13 @@ function weekFrom() {
   return [0, 1, 2, 3, 4, 5, 6].map(i => (i + first) % 7);
 }
 const clock = at => new Date(at * 1000).toLocaleTimeString(place(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-function moment(at) {
+/** A day in words: today, one of this week by its name, or its date. */
+function daySaid(at) {
   const day = new Date(at * 1000), back = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at * 1000).setHours(0, 0, 0, 0)) / 864e5);
-  const name = back === 0 ? t('today') : back === 1 ? t('yesterday') : back === -1 ? t('tomorrow')
+  return back === 0 ? t('today') : back === 1 ? t('yesterday') : back === -1 ? t('tomorrow')
     : day.toLocaleDateString(place(), back > 0 && back < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long', ...(Math.abs(back) > 300 && { year: 'numeric' }) });
-  return t('at', { day: name, time: clock(at) });
 }
+const moment = at => t('at', { day: daySaid(at), time: clock(at) });
 function length(seconds) {
   if (seconds < 90) return t('seconds', { count: Math.round(seconds) });
   const minutes = Math.round(seconds / 60);

@@ -24,7 +24,7 @@ from collections import Counter
 from datetime import datetime
 from urllib.parse import quote, urlencode, urlsplit
 
-from . import judge, store, wire
+from . import judge, sections, store, wire
 from .records import undone
 from .rhythm import REFUSED, ROUND
 from .wire import Silent
@@ -113,7 +113,8 @@ def site(address) -> str:
 
 
 def fact(name, value, kind="number"):
-    """One number of a program; None for what it did not say. A time is in seconds since 1970, a speed in bytes a second."""
+    """One number of a program; None for what it did not say. A time is in seconds since 1970, a day too, as its noon in
+    London, so that it is the same day nearly everywhere; a speed in bytes a second."""
     if kind == "text":
         value = wire.clean(value, 120)
         return {"id": name, "value": value, "kind": kind} if value else None
@@ -141,6 +142,8 @@ class App(wire.Wire):
     HEAD, START, KIND, AGES, CARD, PAGED = "X-Api-Key", "/", "application/json", {}, (), ()
     ACTS = {}       # what can be done: {name: (whether it has to be confirmed, tone)}
     COMMANDS = {}   # those of them that are a command of the server
+    LISTS, ROWS = {}, {}   # the section of a list that holds titles of one, and of what is done with a row of it
+    TALLIES = {}   # and of a figure that counts what one has. How it goes, how fast and what is free is told whatever is hidden
 
     def __init__(self, name, url, key, about=None, house=None):
         super().__init__(NAMES[name], url, {self.HEAD: key} if self.HEAD else {}, self.START)
@@ -264,6 +267,11 @@ class App(wire.Wire):
         """The most telling first: a card has room for three."""
         return []
 
+    def figures(self, got) -> list:
+        """Those of them that may be told."""
+        off = sections.off(self.house.desk)
+        return [f for f in self.facts(got) if f and self.TALLIES.get(f["id"]) not in off]
+
     def problems(self, got) -> list:
         return [p for p in got.get("health") or () if p["text"]]
 
@@ -271,29 +279,43 @@ class App(wire.Wire):
         return [what for what in self.ACTS if what in self.COMMANDS]
 
     def lists(self, got) -> list:
-        """(part, rows, what can be done with all of them, whether it can be searched)"""
+        """(part, rows, what can be done with all of them, whether it can be searched). Where the rows of a list are not all
+        of one section, each has a word `of`, which `owner` reads and which stays here."""
         return []
+
+    def owner(self, row) -> str:
+        """The section a row belongs to, or "" when it belongs to none or nobody can tell."""
+        return row.get("of") or ""
+
+    def meant(self, what, number) -> str:
+        """The section of the row that something is to be done with."""
+        return self.ROWS.get(what, "")
 
     def card(self) -> dict:
         parts = self.keys(self.CARD)
         first, got = self.kept.get(parts[0]), self.known(parts)
         state = "asking" if not first else "up" if not first["fault"] else "refused" if first["fault"][0] == "key_refused" else "silent"
-        return {"set": True, "state": state, "why": first["fault"][0] if first and first["fault"] else "", "version": self.version(got), "facts": [f for f in self.facts(got) if f][:3] if state == "up" else [], "problems": len(self.problems(got)) if state == "up" else 0}
+        return {"set": True, "state": state, "why": first["fault"][0] if first and first["fault"] else "", "version": self.version(got), "facts": self.figures(got)[:3] if state == "up" else [], "problems": len(self.problems(got)) if state == "up" else 0}
 
     def board(self, now, only="", start=0, words="") -> dict:
         parts = self.keys(self.AGES, only, start, words)
         for thread, began in self.begin(parts, now):
             thread.join(max(0, began + PATIENT - time.monotonic()))
-        got = self.known(parts)
+        got, lists, off, hidden = self.known(parts), [], sections.off(self.house.desk), set()
         with self.lock:
-            faults = [self.kept[p]["fault"] for p in parts if p in self.kept and self.kept[p]["fault"]] + [("server_slow", "") for p in parts if p not in self.kept]
-        said = [{"tone": "warn", "text": text} for text in dict.fromkeys(text for code, text in faults if code == "server_said") if text and not text.isdigit()]
-        lists = []
+            faults = [(*self.kept[p]["fault"], p[0]) for p in parts if p in self.kept and self.kept[p]["fault"]] + [("server_slow", "", p[0]) for p in parts if p not in self.kept]
+        mute = {part for *_, part in faults if sections.PROGRAMS.get(self.name) in off or self.LISTS.get(part) in off}   # what is said of these can be a path with a title in it
+        said = [{"tone": "warn", "text": text} for text in dict.fromkeys(text for code, text, part in faults if code == "server_said" and part not in mute) if text and not text.isdigit()]
         for name, rows, acts, searched in self.lists(got):
-            if rows is not None:   # one that was never answered is not shown as an empty one
-                page = rows if name in self.PAGED else cut(rows, *((start, words) if name == only else ()))
+            if self.LISTS.get(name) in off:
+                hidden.add(self.LISTS[name])
+            elif rows is not None:   # one that was never answered is not shown as an empty one
+                every = [(r, self.owner(r)) for r in (rows["rows"] if name in self.PAGED else rows)]
+                told = [{k: v for k, v in r.items() if k != "of"} for r, of in every if of not in off]
+                hidden |= {of for _, of in every if of in off}
+                page = {**rows, "rows": told, "count": max(0, rows["count"] - len(every) + len(told)) if finite(rows["count"]) else 0} if name in self.PAGED else cut(told, *((start, words) if name == only else ()))
                 lists.append({"id": name, "count": page["count"] if finite(page["count"]) else 0, "start": page["start"], "rows": page["rows"], "acts": self.deeds(acts), "words": searched})
-        return {"version": self.version(got), "silent": faults[0][0] if faults else "", "facts": [f for f in self.facts(got) if f], "problems": said + self.problems(got), "acts": self.deeds(self.acts(got) if any(got.values()) else ()), "lists": lists}
+        return {"version": self.version(got), "silent": faults[0][0] if faults else "", "facts": self.figures(got), "problems": said + self.problems(got), "acts": self.deeds(self.acts(got) if any(got.values()) else ()), "lists": lists, "hidden": [s for s in sections.NAMES if s in hidden]}
 
     # ---- doing
 
@@ -369,6 +391,7 @@ class Arr(App):
     CARD = ("status", "health", "queue", "missing", "disks")
     COMMANDS = {"rss": "RssSync", "refresh_queue": "RefreshMonitoredDownloads", "backup": "Backup", "search_missing": "MissingMoviesSearch"}
     ACTS = {"rss": (False, ""), "refresh_queue": (False, ""), "backup": (False, ""), "search_missing": (True, ""), "run": (False, "")}
+    LISTS, TALLIES = {"history": "films"}, {"queue": "films", "missing": "films"}
 
     def command(self, name, **more) -> str:
         made = self.ask("command", {"name": name, **more})
@@ -382,7 +405,12 @@ class Arr(App):
         return {"version": about.get("version")}
 
     def ask_health(self):
-        return [{"tone": "bad" if h.get("type") == "error" else "warn", "text": sentence(h.get("message"))} for h in self.rows_of("health") if h.get("type") != "ok"]
+        """One about a film that its catalogue does not know any more has its title."""
+        return [{"tone": "bad" if h.get("type") == "error" else "warn", "text": sentence(h.get("message")), "named": str(h.get("source") or "").startswith("Removed")} for h in self.rows_of("health") if h.get("type") != "ok"]
+
+    def problems(self, got):
+        told = sections.holds(self.house.desk, self.name)
+        return [{k: p[k] for k in ("tone", "text")} for p in super().problems(got) if told or not p["named"]]
 
     def ask_queue(self):
         return self.ask("queue/status").get("totalCount")
@@ -424,7 +452,7 @@ class Arr(App):
 
 
 class Sonarr(Arr):
-    COMMANDS = {**Arr.COMMANDS, "search_missing": "MissingEpisodeSearch"}
+    COMMANDS, LISTS, TALLIES = {**Arr.COMMANDS, "search_missing": "MissingEpisodeSearch"}, {"history": "series"}, {"queue": "series", "missing": "series"}
 
 
 class Lidarr(Arr):
@@ -433,6 +461,8 @@ class Lidarr(Arr):
     PAGED = ("missing",)
     COMMANDS = {**Arr.COMMANDS, "search_missing": "MissingAlbumSearch"}
     ACTS = {**Arr.ACTS, "refresh": (False, ""), "search_artist": (True, ""), "search": (False, ""), "switch": (False, "")}
+    LISTS, ROWS = {"artists": "music", "missing": "music"}, dict.fromkeys(("refresh", "search_artist", "search", "switch"), "music")
+    TALLIES = dict.fromkeys(("queue", "missing", "artists", "followed"), "music")
 
     def ask_artists(self):
         rows = []
@@ -444,7 +474,7 @@ class Lidarr(Arr):
 
     def ask_missing(self, start, words):
         found = self.ask("wanted/missing", page=start // MANY + 1, pageSize=MANY, sortKey="albums.releaseDate", sortDirection="descending", monitored="true", includeArtist="true")
-        rows = [self.row(a["id"], a["title"], (a.get("artist") or {}).get("artistName"), [fact("out", when(a.get("releaseDate")), "time")], acts=["search"]) for a in found.get("records") or ()]
+        rows = [self.row(a["id"], a["title"], (a.get("artist") or {}).get("artistName"), [fact("out", when(f"{str(a.get('releaseDate'))[:10]}T12:00:00Z"), "day")], acts=["search"]) for a in found.get("records") or ()]
         return {"count": found.get("totalRecords") or 0, "start": start, "rows": rows}
 
     def facts(self, got):
@@ -469,7 +499,7 @@ class Lidarr(Arr):
 
 
 class Prowlarr(Arr):
-    START = "/api/v1/"
+    START, LISTS, TALLIES = "/api/v1/", {}, {}
     AGES = {"status": 60, "health": 60, "indexers": 30, "resting": 30, "asked": 120, "apps": 120}
     CARD = ("status", "health", "indexers", "resting")
     COMMANDS = {"sync": "ApplicationIndexerSync"}
@@ -543,6 +573,8 @@ class Bazarr(App):
     AGES = {"status": 600, "badges": 30, "health": 60, "films": 60, "episodes": 60, "providers": 30, "tasks": 10}
     CARD, PAGED = ("status", "badges", "health"), ("films", "episodes")
     ACTS = {"search": (False, ""), "search_series": (False, ""), "reset": (False, ""), "run": (False, "")}
+    LISTS, ROWS = {"films": "films", "episodes": "series"}, {"search": "films", "search_series": "series"}
+    TALLIES = {"films_lack": "films", "episodes_lack": "series"}
 
     def ask_status(self):
         about = self.ask("system/status", timeout=SMALL).get("data")
@@ -646,8 +678,8 @@ class Sabnzbd(App):
         rows = []
         for s in about.get("slots") or ():
             state = self.STATES.get(s.get("status"), "waits")
-            rows.append(self.row(s["nzo_id"], self._name(s.get("filename")), s.get("cat") if s.get("cat") not in ("*", "None") else "", [fact("size", amount(s.get("mb"), 2**20), "size"), fact("left", amount(s.get("mbleft"), 2**20), "size")], state,
-                                 acts=["resume" if state == "paused" else "pause", "delete"], part=percent(amount(s.get("percentage")))))
+            rows.append({**self.row(s["nzo_id"], self._name(s.get("filename")), s.get("cat") if s.get("cat") not in ("*", "None") else "", [fact("size", amount(s.get("mb"), 2**20), "size"), fact("left", amount(s.get("mbleft"), 2**20), "size")], state,
+                                    acts=["resume" if state == "paused" else "pause", "delete"], part=percent(amount(s.get("percentage")))), "of": str(s.get("cat") or "")})
         limit = amount(about.get("speedlimit")) if amount(about.get("speedlimit_abs")) else None   # it also tells of a part of a speed that nobody entered, and then nothing is held back
         return {"count": about.get("noofslots") or 0, "start": start, "rows": rows, "version": about["version"], "paused": bool(about.get("paused")), "loads": about.get("status") == "Downloading", "all": about.get("noofslots_total", about.get("noofslots")),
                 "speed": amount(about.get("kbpersec"), 1024), "left": amount(about.get("mbleft"), 2**20), "free": amount(about.get("diskspace2"), 2**30), "limit": 100 if limit is None else limit}
@@ -657,7 +689,7 @@ class Sabnzbd(App):
         rows = []
         for s in about.get("slots") or ():
             state = self.STATES.get(s.get("status"), "busy")
-            rows.append(self.row(s["nzo_id"], self._name(s.get("name")), sentence(s.get("fail_message")), [fact("size", s.get("bytes"), "size"), fact("at", s.get("completed") or None, "time")], state, acts=[*(["retry"] if state == "failed" else ()), *(["forget"] if state != "busy" else ())]))
+            rows.append({**self.row(s["nzo_id"], self._name(s.get("name")), sentence(s.get("fail_message")), [fact("size", s.get("bytes"), "size"), fact("at", s.get("completed") or None, "time")], state, acts=[*(["retry"] if state == "failed" else ()), *(["forget"] if state != "busy" else ())]), "of": str(s.get("category") or "")})
         return {"count": about.get("noofslots") or 0, "start": start, "rows": rows}
 
     def ask_warnings(self):
@@ -667,7 +699,13 @@ class Sabnzbd(App):
         return str((got["queue"] or {}).get("version") or "")[:40]
 
     def facts(self, got):
+        """It counts all there is. Of those of a section that is switched off the ones that came with the answer are taken away
+        again: it gives the first sixty."""
         q = got["queue"]
+        if q and (off := sections.off(self.house.desk)):
+            first = (self.kept.get(("queue", 0, "")) or {}).get("value") or q   # the page may have only those with some words
+            away = [r for r in first["rows"] if self.owner(r) in off]
+            q = {**q, "all": max(0, q["all"] - len(away)) if finite(q["all"]) else None, "left": max(0, q["left"] - sum(f["value"] for r in away for f in r["facts"] if f["id"] == "left")) if finite(q["left"]) else None}
         return [fact("status", "paused" if q["paused"] else "loading" if q["loads"] else "idle", "text"), fact("speed", q["speed"], "speed"), fact("queue", q["all"]), fact("left", q["left"], "size"), fact("free", q["free"], "size")] if q else []
 
     def problems(self, got):
@@ -679,6 +717,15 @@ class Sabnzbd(App):
     def lists(self, got):
         limits = got["queue"] and [self.row(n, f"{n} %", state="now" if n == got["queue"]["limit"] else "", acts=["limit"] if n != got["queue"]["limit"] else ()) for n in self.LIMITS]
         return [("queue", got["queue"], (), True), ("limits", limits, (), False), ("history", got["history"], (), True)]
+
+    def owner(self, row):
+        """A download here has what a torrent has: a number that the server knows which waits for it, and a category."""
+        return self.house.desk.shelf.sorter()({"hash": row["id"], "labels": [row["of"]], "folder": ""}) if "of" in row else ""
+
+    def meant(self, what, number):
+        with self.lock:
+            rows = [r for part, one in self.kept.items() if part[0] in self.PAGED for r in (one["value"] or {}).get("rows", ())]
+        return self.owner(next((r for r in rows if r["id"] == number), {"id": number, "of": ""}))
 
     def job(self, number) -> str:
         """The number of one download. A word like `all` in its place would mean every one of them."""
@@ -718,6 +765,8 @@ class Slskd(App):
     AGES = {"status": 10, "downloads": 10, "shares": 120}
     CARD = ("status", "downloads")
     ACTS = {"connect": (False, "go"), "disconnect": (True, ""), "rescan": (False, ""), "cancel": (False, "bad"), "retry": (False, "")}
+    LISTS, ROWS = {"downloads": "music", "shares": "music"}, {"cancel": "music", "retry": "music"}
+    TALLIES = dict.fromkeys(("loading", "waiting", "failed", "shared"), "music")
 
     def ask_status(self):
         about = self.ask("application", timeout=SMALL)
@@ -863,16 +912,32 @@ class Plex(App):
     AGES = {"playing": 10, "libraries": 60, "status": 600}
     CARD = ("playing", "status", "libraries")
     ACTS = {"scan": (False, ""), "tidy": (True, "")}
-    COUNTS = {"movie": {"films": 1}, "show": {"series": 2, "episodes": 4}, "artist": {"artists": 8, "albums": 9}, "photo": {"photos": 13}}   # what a library of each kind has, by the numbers of Plex
+    COUNTS = {"movie": {"films": 1}, "show": {"series": 2, "episodes": 4}, "artist": {"artists": 8, "albums": 9}, "photo": {"photos": 13}, "video": {"videos": 1}}   # what a library of each kind has, by the numbers of Plex
+    SORTS = {"title": "titleSort", "newest": "addedAt:desc", "longest": "duration:desc", "largest": "mediaSize:desc"}
+    SHARP = {"4k": "4K", "1080": "1080p", "720": "720p"}
 
-    def container(self, path) -> dict:
-        about = self.ask(path).get("MediaContainer")
+    def __init__(self, *about):
+        super().__init__(*about)
+        self.owns, self.machine, self.thumbs = None, None, {}   # {number of a library: its section}; the name of this Plex in its links; and {number of a video: where its picture is}, of those a page was told
+        self.held = {}   # {number of a library of other videos: (when, how many it has)}
+
+    def container(self, path, **query) -> dict:
+        about = self.ask(path, **query).get("MediaContainer")
         if not isinstance(about, dict):
             raise self.strange()
         return about
 
     def chosen(self) -> list:
-        return [str(n) for part in ("films", "more") for n in self.about.get(part, ())]
+        return [str(n) for part in ("films", "more", "videos") for n in self.about.get(part, ())]
+
+    def kinds(self, rows) -> dict:
+        """What is picked as other videos is that, whatever it says of itself."""
+        videos = {str(n) for n in self.about.get("videos", ())}
+        self.owns = {str(d.get("key")): "other" if str(d.get("key")) in videos else sections.PLEX.get(sections.kind_of(d), "") for d in rows}
+        return self.owns
+
+    def meant(self, what, number):
+        return (self.kinds(self.container("library/sections").get("Directory") or ()) if self.owns is None else self.owns).get(number, "")
 
     def ask_status(self):
         return {"version": str(self.container("identity").get("version") or "").split("-")[0]}
@@ -882,32 +947,96 @@ class Plex(App):
         for n, m in enumerate(self.container("status/sessions").get("Metadata") or ()):
             state = "plays" if (m.get("Player") or {}).get("state") != "paused" else "paused"
             shown, length, sub = str(m.get("librarySectionID")) in self.chosen(), m.get("duration") or 0, str(m.get("year") or "")
+            of = self.meant("", str(m.get("librarySectionID"))) if shown else ""
             if m.get("type") == "episode":
                 sub = f"{m.get('grandparentTitle') or ''} S{m.get('parentIndex') or 0:02d}E{m.get('index') or 0:02d}"
             elif m.get("type") == "track":
                 sub = " · ".join(str(m[k]) for k in ("grandparentTitle", "parentTitle") if m.get(k))
-            rows.append(self.row(n, m.get("title"), sub, [fact("minutes", round(length / 60_000) or None, "minutes")], state, part=percent((m.get("viewOffset") or 0) / length * 100) if length else None) if shown else self.row(n, "", state=state))
+            rows.append({**self.row(n, m.get("title"), sub, [fact("minutes", round(length / 60_000) or None, "minutes")], state, part=percent((m.get("viewOffset") or 0) / length * 100) if length else None), "of": of} if shown else self.row(n, "", state=state))
         return rows
 
     def ask_libraries(self):
-        rows, others = [], 0
-        for d in self.container("library/sections").get("Directory") or ():
+        rows, others, every = [], 0, self.container("library/sections").get("Directory") or ()
+        owns = self.kinds(every)
+        for d in every:
             if str(d.get("key")) not in self.chosen():
                 others += 1
                 continue
-            counts = [fact(what, self.container(f"library/sections/{int(d['key'])}/all?type={number}&X-Plex-Container-Start=0&X-Plex-Container-Size=0").get("totalSize")) for what, number in self.COUNTS.get(d.get("type"), {}).items()]
-            rows.append(self.row(d["key"], d["title"], facts=[*counts, fact("scanned", d.get("scannedAt"), "time")], state="scans" if d.get("refreshing") else "", acts=["scan", "tidy"]))
+            counts = [fact(what, self.container(f"library/sections/{int(d['key'])}/all?type={number}&X-Plex-Container-Start=0&X-Plex-Container-Size=0").get("totalSize")) for what, number in self.COUNTS.get("video" if owns[str(d["key"])] == "other" else d.get("type"), {}).items()]
+            rows.append({**self.row(d["key"], d["title"], facts=[*counts, fact("scanned", d.get("scannedAt"), "time")], state="scans" if d.get("refreshing") else "", acts=["scan", "tidy"]), "of": owns[str(d["key"])]})
         return {"rows": rows, "others": others}
 
     def facts(self, got):
-        about, playing = got["libraries"] or {"rows": (), "others": 0}, got["playing"]
+        about, playing, off = got["libraries"] or {"rows": (), "others": 0}, got["playing"], sections.off(self.house.desk)
         counts = Counter()
-        for f in (f for r in about["rows"] for f in r["facts"] if f["kind"] == "number"):
+        for f in (f for r in about["rows"] if r["of"] not in off for f in r["facts"] if f["kind"] == "number"):
             counts[f["id"]] += f["value"]
-        return [fact("playing", len(playing)) if playing is not None else None, *(fact(what, counts[what]) for part in self.COUNTS.values() for what in part if what in counts), fact("not_chosen", about["others"] or None)]
+        return [fact("playing", sum(r.get("of") not in off for r in playing)) if playing is not None else None, *(fact(what, counts[what]) for part in self.COUNTS.values() for what in part if what in counts), fact("not_chosen", about["others"] or None)]
 
     def lists(self, got):
         return [("playing", got["playing"], (), False), ("libraries", got["libraries"] and got["libraries"]["rows"], (), False)]
+
+    def videos(self, library, words, sort, start) -> dict:
+        """One page of a library of other videos. It can have more than ten thousand, so Plex is asked for these few each
+        time, and nothing of them is kept but where their pictures are. A title of them stands in no file and no log: of an
+        error only its number is told."""
+        picked = [str(n) for n in self.about.get("videos", ())]
+        if library and library not in picked:
+            raise self.house.refused("section_off")
+        start, out = start if 0 <= start < 10**7 else 0, {"libraries": [], "library": "", "all": 0, "count": 0, "start": 0, "rows": []}
+        if not picked:
+            return out
+        try:
+            out["libraries"] = [{"id": str(d["key"]), "name": wire.clean(d.get("title"), 80)} for d in self.container("library/sections").get("Directory") or () if str(d.get("key")) in picked and d.get("type") == "movie"]
+            out["library"] = library = next((one["id"] for one in out["libraries"] if one["id"] == library), out["libraries"][0]["id"] if out["libraries"] else "")
+            if not library:
+                return out
+            if self.machine is None:
+                self.machine = str(self.container("identity").get("machineIdentifier") or "")
+            found = self.container(f"library/sections/{self.number(library)}/all", type=1, sort=self.SORTS.get(sort, "titleSort"), **({"title": words} if words else {}), **{"X-Plex-Container-Start": start, "X-Plex-Container-Size": MANY})
+            out["all"] = sum(self._many(one["id"]) for one in out["libraries"])
+        except Silent as error:
+            raise Silent(error.code, str(getattr(error, "status", "") or "")) from None
+        rows = found.get("Metadata") or ()
+        return {**out, "count": found.get("totalSize") or len(rows), "start": start, "rows": [self._video(m) for m in rows if re.fullmatch("[0-9]{1,9}", str(m.get("ratingKey")))]}
+
+    def _many(self, library) -> int:
+        """How many videos are in a library, asked for without any of them, and not again within a minute."""
+        now = self.house.desk.clock()
+        at, n = self.held.get(library, (0, 0))
+        if now - at >= KEPT:
+            n = self.container(f"library/sections/{self.number(library)}/all", type=1, **{"X-Plex-Container-Start": 0, "X-Plex-Container-Size": 0}).get("totalSize") or 0
+            self.held[library] = now, n
+        return n
+
+    def _video(self, m) -> dict:
+        number, media, thumb = str(m["ratingKey"]), next(iter(m.get("Media") or ()), {}), str(m.get("thumb") or "").lstrip("/")
+        length = m.get("duration") or media.get("duration") or 0
+        if re.fullmatch(r"library/metadata/[0-9]{1,9}/thumb/[0-9]{1,15}", thumb):
+            with self.lock:
+                self.thumbs[number] = thumb
+                for old in list(self.thumbs)[:-2000]:
+                    del self.thumbs[old]
+        else:
+            thumb = ""
+        return {"id": int(number), "title": wire.clean(m.get("title"), 300), "year": m.get("year") or 0, "seconds": round(length / 1000), "art": f"v{number}" if thumb else "", "size": total([p for one in m.get("Media") or () for p in one.get("Part") or ()], "size"), "added": m.get("addedAt") or 0,
+                "sharp": self.SHARP.get(str(media.get("videoResolution") or "").lower(), "SD") if media else "", "codec": wire.clean(media.get("videoCodec"), 20), "seen": bool(m.get("viewCount")),
+                "plex": f"https://app.plex.tv/desktop/#!/server/{self.machine}/details?key=%2Flibrary%2Fmetadata%2F{number}" if re.fullmatch(r"[0-9a-f]{20,64}", self.machine or "") else ""}
+
+    def picture(self, number) -> bytes:
+        """The picture of a video that a page was told of. Of anything else in Plex none is given out, whatever its number."""
+        thumb = self.thumbs.get(str(int(number)))
+        if not thumb:
+            raise self.house.refused("gone")
+        try:
+            data = self.read("photo/:/transcode", timeout=SMALL, width=400, height=225, minSize=1, upscale=0, url="/" + thumb)
+        except Silent as error:   # one that makes no small ones gives the large one
+            if error.code != "server_said":
+                raise
+            data = self.read(thumb, timeout=SMALL)
+        if not data.startswith((b"\xff\xd8", b"\x89PNG", b"RIFF")):
+            raise self.strange()
+        return data
 
     def library(self, number) -> int:
         if number not in self.chosen():
@@ -970,6 +1099,12 @@ class Apps:
         """An address or a key is another one: nothing that was known counts any more."""
         with self.lock:
             self.apps = {}
+
+    def turned(self):
+        """Another section is shown or hidden now: what was counted for that of Transmission counts no more. All the others
+        are told by what is shown at that moment."""
+        with self.lock:
+            self.apps.pop("transmission", None)
 
     def trouble(self, words):
         self.desk.shelf.trouble(self._shut(words))
@@ -1070,6 +1205,15 @@ class Apps:
         start = int(start) // MANY * MANY if re.fullmatch(r"[0-9]{1,7}", start) else 0
         return self._shut({"id": name, "name": NAMES[name], "page": app.about.get("page") or app.url, **app.board(now, str(query.get("list") or ""), start, str(query.get("words") or "").strip()[:100])})
 
+    def videos(self, library="", words="", sort="title", start=0) -> dict:
+        """One page of the other videos, of the libraries that were picked for that, and only while their section is shown."""
+        if not sections.shown(self.desk, "other"):
+            raise self.refused("section_off")
+        return self._shut(self._app("plex").videos(str(library), str(words).strip()[:100], sort, start))
+
+    def picture(self, number) -> bytes:
+        return self._app("plex").picture(number)
+
     def act(self, name, what, id="", value=None, confirm=False, where="") -> dict:
         """Does one thing. `switch` is what turns a row on or off, and `value` says which of the two."""
         app = self._app(name)
@@ -1077,8 +1221,11 @@ class Apps:
             raise self.refused("no_action")
         if app.ACTS[what][0] and not confirm:
             raise self.refused("confirm")
-        self.desk.records.note(title=app.called(str(id), where) if id else "")
         try:
+            of = app.meant(what, str(id)) if id else ""
+            self.desk.records.note(title=app.called(str(id), where) if id else "", section=of)
+            if not sections.shown(self.desk, of):   # no page has this row, so it is as if it was not there
+                raise self.refused("gone")
             said = app.do(what, str(id), value)
         except Silent as error:
             if getattr(error, "status", 0) == 404:

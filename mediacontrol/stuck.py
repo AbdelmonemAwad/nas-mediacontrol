@@ -22,7 +22,7 @@ import time
 
 from library_check.rules import seconds
 
-from . import arr, crates, insights, look, media, store
+from . import arr, crates, insights, look, media, sections, store
 from .torrents import Ground, place
 
 PATIENCE = 25        # seconds for all that is asked about one download, side by side
@@ -514,7 +514,7 @@ def _torrent_of(desk, item, now):
 def _known(desk, item, row):
     """The same with all there is to know, asked for at this moment. Transmission counts its torrents anew when it is
     started, so the one that answers to the number has to have the hash as well."""
-    one = desk.torrents.one(row["id"])
+    one = desk.torrents.whole(row["id"])
     return one if one["hash"].upper() == item["download"].upper() else None
 
 
@@ -667,7 +667,7 @@ def _ready(desk, server, n, now) -> dict:
 
 def rights(desk, now) -> list:
     """The folders downloads arrive in, as far as the queues and the torrents tell, each with what the desk may do there."""
-    names = {re.sub(r"[/\\][^/\\]+[/\\]?$", "", item["path"]) for item in desk.shelf.queue(now) if item["path"]} | set(desk.torrents.folders() if desk.torrents.ready() else ())
+    names = {re.sub(r"[/\\][^/\\]+[/\\]?$", "", item["path"]) for item in desk.shelf.queue(now) if item["path"] and sections.holds(desk, item["server"])} | set(desk.torrents.folders() if desk.torrents.ready() else ())
     names = {name.rstrip("/") for name in names if name}
     tops = sorted(name for name in names if not any(name != other and name.startswith(other + "/") for other in names))[:40]
     return [{"path": name, "read": os.access(desk.here(name), os.R_OK | os.X_OK), "write": os.access(desk.here(name), os.W_OK | os.X_OK)} for name in tops]

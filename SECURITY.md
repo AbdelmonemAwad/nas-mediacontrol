@@ -39,7 +39,18 @@ The newest release, and the newest version on `main`.
   replaced. A way to
   bring that about from another page, or without a session, is a vulnerability.
 - Posters come through the app, from an address that holds a secret word only the page is told. It is another one
-  after *Sign out every device* and after a new password.
+  after *Sign out every device*, after a new password, and after a section was switched on or off.
+- **A section that is switched off is hidden, not locked.** The app leaves it out of its own pages and answers, for everybody alike, and whoever
+  is signed in can switch it on. The files, and what Plex, Radarr and the others show, stay as they are. A few things
+  cannot be assigned to a section and may still name a title of it: the output of a tool and the files it hands out,
+  a warning in the words of SABnzbd or Bazarr, the words with which a server refuses a question, and entries the log has from before 0.8.0. The
+  names of the libraries of Plex stay where they are chosen. A few numbers still count it, without saying so: what a tool other than the
+  library check counts, what SABnzbd has waiting beyond the first 60 downloads, and the space it takes, which is part of *Everything else*. A
+  title or a number of it that shows anywhere else is a mistake and belongs in an issue.
+- Hiding a section takes nothing away from what protects the library: the guard of private trackers, the refusal to delete what
+  lies in a library, and the check all see what is hidden. A way to get past one of them by switching a section off is a vulnerability.
+- Of Plex only the libraries that were ticked are read, and the list of other videos only when their page is opened. Their titles stand in
+  no file and no log, and a picture is given out only for a video a page was told of.
 - A tool in a container runs the commands of its own compose file; the app sends the name of one of them and values for the variables listed there, never a
   command. A tool's token lets it report its own runs and nothing else. It stands in
   that compose file, so whoever can read the file has it; the tool's page makes a new one.
