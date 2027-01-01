@@ -43,6 +43,15 @@ def song(number, state, size=10 * MB, here=0, **more):
     return {"id": f"id-{number}", "username": "stranger one", "filename": f"@@share\\music\\Some Band\\First Album\\0{number}.flac", "size": size, "state": state, "bytesTransferred": here, "averageSpeed": 1000.5, "requestedAt": "2026-01-06T10:00:00", **more}
 
 
+def video(number, title, minutes=10, size=GB, added=1_767_000_000, **more):
+    """One entry of a library of other videos."""
+    return {"ratingKey": str(number), "type": "movie", "title": title, "duration": minutes * 60_000, "addedAt": added, "thumb": f"/library/metadata/{number}/thumb/{added}",
+            "Media": [{"duration": minutes * 60_000, "width": 1920, "height": 1080, "videoResolution": "1080", "videoCodec": "h264", "Part": [{"size": size, "file": "/videos/HIDDEN-LOGIN.mkv"}]}], **more}
+
+
+HOME_VIDEOS = {"key": "5", "title": "Home Videos", "type": "movie", "agent": "tv.plex.agents.none", "scanner": "Plex Video Files", "scannedAt": 1_767_600_000, "refreshing": False}
+
+
 class House:
     """What all of them know, and what each was asked to do."""
 
@@ -61,6 +70,9 @@ class House:
         self.songs = [song(1, "Completed, Succeeded", here=10 * MB), song(2, "InProgress", here=5 * MB), song(3, "Queued, Remotely"), song(4, "Completed, Errored", exception="stranger one said no")]
         self.sites = [("alpha", "Alpha", "public"), ("beta", "Beta", "private"), ("gamma", "Gamma", "semi-private")]
         self.empties = []
+        who = {"User": {"title": "somebody"}, "Player": {"state": "playing", "title": "somebody's phone", "address": "192.0.2.7"}}
+        self.machine, self.videos, self.small = "HIDDEN-LOGIN", [], True   # the videos of the library 5, as `video` makes them, and whether it makes small pictures
+        self.playing = [{"title": "A Film", "year": 2001, "librarySectionID": "1", "duration": 6_000_000, "viewOffset": 1_500_000, **who}, {"title": "Hidden Title", "grandparentTitle": "Hidden Title", "librarySectionID": "2", "duration": 60, "viewOffset": 30, **who, "Player": {"state": "paused"}}]
 
     def did(self, program) -> list:
         """What was changed in one of them, as (method, call, query, body)."""
@@ -198,11 +210,18 @@ class House:
         if method == "PUT" or path.endswith("/refresh"):
             self.asked[-1] = ("plex", "PUT" if method == "PUT" else "SCAN", path, query, body)
             return b""
-        who = {"User": {"title": "somebody"}, "Player": {"state": "playing", "title": "somebody's phone", "address": "192.0.2.7"}}
-        return {"/identity": {"MediaContainer": {"version": "1.43.0-abc", "machineIdentifier": "HIDDEN-LOGIN"}},
-                "/status/sessions": {"MediaContainer": {"size": 2, "Metadata": [{"title": "A Film", "year": 2001, "librarySectionID": "1", "duration": 6_000_000, "viewOffset": 1_500_000, **who}, {"title": "Hidden Title", "grandparentTitle": "Hidden Title", "librarySectionID": "2", "duration": 60, "viewOffset": 30, **who, "Player": {"state": "paused"}}]}},
+        if path == "/library/sections/5/all":
+            rows = [v for v in self.videos if query.get("title", "").casefold() in v["title"].casefold()]
+            name, _, down = query.get("sort", "titleSort").partition(":")
+            rows.sort(key=lambda v: {"titleSort": v["title"], "mediaSize": v["Media"][0]["Part"][0]["size"]}.get(name) or v.get(name, 0), reverse=down == "desc")
+            start, size = int(query.get("X-Plex-Container-Start", 0)), int(query.get("X-Plex-Container-Size", len(rows)))
+            return {"MediaContainer": {"size": len(rows[start:start + size]), "totalSize": len(rows), "Metadata": rows[start:start + size]}}
+        if path == "/photo/:/transcode" and self.small or re.fullmatch(r"/library/metadata/\d+/thumb/\d+", path):
+            return b"\xff\xd8" + (b"small " if path.startswith("/photo") else b"large ") + (query.get("url") or path).encode()
+        return {"/identity": {"MediaContainer": {"version": "1.43.0-abc", "machineIdentifier": self.machine}},
+                "/status/sessions": {"MediaContainer": {"size": 2, "Metadata": self.playing}},
                 "/library/sections": {"MediaContainer": {"Directory": [{"key": "1", "title": "Films", "type": "movie", "scannedAt": 1_767_600_000, "refreshing": False}, {"key": "2", "title": "Hidden Title", "type": "movie"}, *self.shelves]}},
-                "/library/sections/1/all": {"MediaContainer": {"size": 0, "totalSize": 8501}}, "/library/sections/3/all": {"MediaContainer": {"totalSize": {"2": 40, "4": 900}.get(query.get("type"), 0)}}, "/library/sections/4/all": {"MediaContainer": {"totalSize": {"8": 30, "9": 200}.get(query.get("type"), 0)}}}.get(path, (404, b"<html>404</html>"))
+                "/library/sections/1/all": {"MediaContainer": {"size": 0, "totalSize": 1234}}, "/library/sections/6/all": {"MediaContainer": {"totalSize": 7}}, "/library/sections/3/all": {"MediaContainer": {"totalSize": {"2": 40, "4": 900}.get(query.get("type"), 0)}}, "/library/sections/4/all": {"MediaContainer": {"totalSize": {"8": 30, "9": 200}.get(query.get("type"), 0)}}}.get(path, (404, b"<html>404</html>"))
 
 
 def start(house, port=0):

@@ -4,7 +4,8 @@ A file can play well, carry the right name, and still be half of the film. Radar
 notice: the length each file has, the length it should have, its audio languages, the day it arrived and the day it was
 first shown. The check compares them, and changes nothing: it downloads and deletes nothing, and sends GET requests only.
 
-NAS MediaControl runs it every night, once its schedule is switched on, and shows what it finds under **Repairs**. It is also a program of its own, for the
+NAS MediaControl runs it every night, once its schedule is switched on, and shows what it finds under **Repairs**, for the films and for
+the series. It looks at both, also while one of them is [switched off](../README.md#sections) on the pages. It is also a program of its own, for the
 command line.
 
 [What it finds](#what-it-finds) · [What it cannot know](#what-it-cannot-know) · [How well it does](#how-well-it-does) · [From the command line](#from-the-command-line) · [Inside Plex](#inside-plex) · [Leaving files out](#leaving-files-out)

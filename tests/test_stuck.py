@@ -17,7 +17,7 @@ import time
 import zipfile
 from unittest import mock
 
-from mediacontrol import arr, crates, rooms, store, stuck
+from mediacontrol import arr, crates, rooms, sections, store, stuck
 from mediacontrol.arr import Silent
 from mediacontrol.desk import Refused
 from mediacontrol.torrents import Keeper
@@ -52,6 +52,7 @@ class Place(test_library.Place):
         self.desk.set_server("lidarr", self.url, library.KEY)
         self.desk.set_server("transmission", url, transmission.PASSWORD, user=transmission.USER)
         self.desk.settings["folders"] = [["/downloads", self.folder]]
+        self.desk.settings["sections"] = dict.fromkeys(sections.NAMES, True)   # what is left out while one is off is looked at in test_sections
         self.desk.torrents, self.house.client, self.house.queue = Keeper(self.desk, Refused), self.client, []
 
     def read(self):

@@ -156,9 +156,11 @@ the path in the environment variable `RESULT_FILE`:
 `level` is `high` (replace), `medium` (look at) or `info`. `group` (letters, digits, `-` and `_`) and `id` (one line)
 name the row and stay the same from run to run. Any text may also be one for each language:
 `{"en": "Empty", "ar": "..."}`. A link is an address, or `{"server": "radarr", "path": "/movie/7"}` for the server
-entered in the settings. Findings count only when the run ended well, and a file larger than 20 MB is left out. When a
-count in `facts` that has a `code` falls by more than a fifth, the new findings wait until a person has said that the
-number is right.
+entered in the settings. That server also says which [section](../README.md#sections) the row belongs to: `radarr` the films, `sonarr` the
+series, `lidarr` the music. Only then can it be left out while the section is switched off; a row without such a link is
+always shown. Findings count only when the run ended well, and a file larger than 20 MB is left out. When a count in
+`facts` that has a `code` falls by more than a fifth, the new findings wait until a person has said that the number is
+right.
 
 ## What is in the container
 

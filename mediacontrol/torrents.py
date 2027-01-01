@@ -23,7 +23,7 @@ import unicodedata
 import urllib.parse
 from collections import Counter, defaultdict, deque
 
-from . import judge, store
+from . import judge, sections, store
 from .records import AWAY
 from .rhythm import REFUSED
 from .wire import TRIAL, Silent, Wire, clean
@@ -462,8 +462,8 @@ class Keeper:
         """The row of one torrent by its hash, from what was read last."""
         return self._known().get(str(number).upper()) if self.ready() else None
 
-    def _shown(self, rows) -> list:
-        """Those that the page may show: neither with a label nor in a folder that somebody chose to leave out."""
+    def _bare(self, rows) -> list:
+        """Those that have neither a label nor a folder that somebody chose to leave out."""
         veil = [str(v) for v in self.desk.settings["veil"]]
         labels, folders = {v.casefold() for v in veil}, [place(v) for v in veil if re.match(r"/|[A-Za-z]:[\\/]", v)]
 
@@ -472,13 +472,38 @@ class Keeper:
             return any(x.casefold() in labels for x in row["labels"]) or any(spot[:len(f)] == f for f in folders)
         return [r for r in rows if not hidden(r)] if veil else list(rows)
 
-    def shows(self, row) -> bool:
-        return bool(self._shown([row]))
+    def _shown(self, rows) -> list:
+        """Those that the page may show: of these also none of a section that is switched off."""
+        rows, off = self._bare(rows), sections.off(self.desk)
+        if not off:
+            return rows
+        of = self.desk.shelf.sorter()
+        return [r for r in rows if of(r) not in off]
 
-    def page(self, now, state="", site="", label="", words="", sort="added", back=True, start=0, many=100) -> dict:
-        """One page of the list. `site` may be "-": those without a tracker."""
-        rows = list(self.all(now).values())
-        shown, wanted, sort = self._shown(rows), words.casefold().split(), sort if sort in SORTS else "added"
+    def shows(self, row) -> bool:
+        """Whether the book may name it. An entry says of which section it is, and is left out with it."""
+        return bool(self._bare([row]))
+
+    def veiled(self, now) -> set:
+        """The hashes of those that somebody chose to leave out."""
+        rows = self.all(now)
+        return set(rows) - {r["hash"] for r in self._bare(rows.values())} if self.desk.settings["veil"] else set()
+
+    def whose(self, number) -> str:
+        """The section of a torrent by its number or its hash, for the book."""
+        number = number.upper() if isinstance(number, str) else number
+        row = next((r for r in self.rows.values() if number in (r["id"], r["hash"])), None)
+        return self.desk.shelf.sorter()(row) if row else ""
+
+    def page(self, now, state="", site="", label="", words="", sort="added", back=True, start=0, many=100, section="") -> dict:
+        """One page of the list. `site` may be "-": those without a tracker. So may `section`: those that nobody can assign,
+        which are shown whatever is switched off. All other numbers are those of the section."""
+        of = {""} if section == "-" else sections.choice(self.desk, section)
+        rows, sort_of = list(self.all(now).values()), self.desk.shelf.sorter()
+        shown, wanted, sort = [{**r, "section": sort_of(r)} for r in self._shown(rows)], words.casefold().split(), sort if sort in SORTS else "added"
+        parts, veiled = Counter({s: 0 for s in ("", *set(sections.OF.values()) - sections.off(self.desk))}), len(rows) - len(shown)
+        parts.update(r["section"] for r in shown)
+        shown = [r for r in shown if r["section"] in of]
         states, sites, labels, own, fits = Counter(dict.fromkeys(("all", "loading", "sharing", "waits", "stopped", "checking", "trouble", "active"), 0)), Counter(), Counter(), set(), []
         for r in shown:
             marks = {"", "all", r["state"], *(["trouble"] if r["error"] else []), *(["active"] if r["down"] or r["up"] else [])}
@@ -491,8 +516,8 @@ class Keeper:
         fits.sort(key=lambda r: (r["name"].casefold() if sort == "name" else r[sort], r["id"]), reverse=bool(back))
         start = max(0, start) if start < len(fits) else 0
         hours = self.desk.settings["share_hours"]
-        return {"rows": [{**r, "asks": hours.get(r["site"], 0)} for r in fits[start:start + max(1, min(many, MOST))]], "to_come": sum(r["left"] for r in rows if r["state"] != "stopped"), "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, s in own] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
-                "veiled": len(rows) - len(shown), "size": sum(r["size"] for r in fits), "silent": self.silent, "taken": self.taken}
+        return {"rows": [{**r, "asks": hours.get(r["site"], 0)} for r in fits[start:start + max(1, min(many, MOST))]], "to_come": sum(r["left"] for r in shown if r["state"] != "stopped"), "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, s in own] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
+                "sections": dict(parts), "veiled": veiled, "size": sum(r["size"] for r in fits), "silent": self.silent, "taken": self.taken}
 
     def folders(self) -> list:
         """The folders that are in use, the usual ones first, to choose from."""
@@ -504,6 +529,10 @@ class Keeper:
     def pulse(self, ids) -> dict:
         """What moves, for the rows that are on the page. It is asked every few seconds, so it is little."""
         server, now, ids = self._server(), self.desk.clock(), [i for i in ids if type(i) is int and i > 0][:LIVELY]
+        if self.desk.settings["veil"] or sections.off(self.desk):   # a number that is not known yet may be that of one that is left out
+            wanted = set(ids)
+            told = {r["id"] for r in self._shown([r for r in list(self.rows.values()) if r["id"] in wanted])}
+            ids = [i for i in ids if i in told]
         if now < self.rest:
             raise Silent(self.silent, server.label)
         if server.at:   # it answers one question after the other, and is at one of ours: that this one would come late says nothing
@@ -573,6 +602,13 @@ class Keeper:
         return free if free is not None and free >= 0 else None
 
     def one(self, number) -> dict:
+        """The same for a page: one that is not shown is answered like one that is not there."""
+        row = self.whole(number)
+        if not self._shown([row]):
+            raise self.refused("gone")
+        return {**row, "section": self.desk.shelf.sorter()(row)}
+
+    def whole(self, number) -> dict:
         """Everything about one torrent. The addresses of its trackers and of its peers stay here."""
         found = self._server().call("torrent-get", {"ids": [int(number)], "fields": ONE}).get("torrents") if int(number) > 0 else None
         if not found:
@@ -612,11 +648,14 @@ class Keeper:
         if what == "remove" and value["files"] and confirm is not True:
             raise self.refused("confirm")
         from . import stuck   # it builds on this module
-        self.desk.records.note(server="transmission", count=len(ids), title=self.called(ids[0]) if len(ids) == 1 else "")
+        self.desk.records.note(server="transmission", count=len(ids), title=self.called(ids[0]) if len(ids) == 1 else "", section=self.whose(ids[0]) if len(ids) == 1 else "")
         server, names = self._server(), {key: (h, r["name"]) for h, r in self.rows.items() for key in (h, r["id"])}
-        now = self._torrents(server, LIMITS if what == "limits" else (), None if risky(what, value) else ids)
+        now = self._torrents(server, [*(LIMITS if what == "limits" else ()), "labels"], None if risky(what, value) else ids)
         found = {**now, **{t["hash"]: t for t in now.values()}}
-        meant = {i: found[i] for i in ids if i in found and (i not in names or names[i][0] == found[i]["hash"])}
+        about = {i: {"hash": t["hash"], "name": t["name"], "folder": t.get("downloadDir") or "", "labels": [str(x) for x in t.get("labels") or ()]} if (t := found.get(i)) else self.rows[names[i][0]] for i in ids if i in found or i in names and names[i][0] in self.rows}
+        shown = {r["hash"] for r in self._shown(about.values())}
+        away = {i for i, r in about.items() if r["hash"] not in shown}   # one that the pages do not show is for them not there
+        meant = {i: found[i] for i in ids if i in found and i not in away and (i not in names or names[i][0] == found[i]["hash"])}
         left = kept(what, value, list(dict.fromkeys(t["id"] for t in meant.values())), now, lambda path: self._lies(server, path), lambda places: stuck.living(self.desk, places))
         why = {i: left[meant[i]["id"]] if i in meant else "gone" for i in ids if i not in meant or meant[i]["id"] in left}
         if "gone" in why.values():
@@ -633,12 +672,12 @@ class Keeper:
                     server.call(METHODS[what], {"ids": hashes, **json.loads(order)}, LONG)
         finally:   # whatever came of it, what is known is older now
             self._changed(server, going, what == "remove")
-        return {"done": len(going), "kept": [{"id": found[i]["id"] if i in found else i, "name": names[i][1] if i in names else found[i]["name"] if i in found else "", "why": why[i]} for i in ids if i in why]}
+        return {"done": len(going), "kept": [{"id": found[i]["id"] if i in found and i not in away else i, "name": "" if i in away else names[i][1] if i in names else found[i]["name"] if i in found else "", "why": why[i]} for i in ids if i in why]}
 
     def called(self, number) -> str:
         """The name of a torrent for the book of the desk. One that somebody chose to leave out of the pages is not named there."""
         rows = [r for r in self.rows.values() if number in (r["id"], r["hash"])]
-        return rows[0]["name"] if rows and self._shown(rows) else ""
+        return rows[0]["name"] if rows and self.shows(rows[0]) else ""
 
     @staticmethod
     def _order(what, value, t) -> dict:
@@ -729,7 +768,7 @@ class Keeper:
                     stop = [now[i] for i in named if i in now and any(o["guarded"] for o in ground.beside(now[i]["places"], now[i]))]
                     if stop:
                         server.call("torrent-stop", {"ids": [t["hashString"] for t in stop]})
-                        self.desk.records.deed("torrents_stop", "odd", "shared_guarded", by="desk", server="transmission", count=len(stop), title=self.called(stop[0]["hash"]) if len(stop) == 1 else "")
+                        self.desk.records.deed("torrents_stop", "odd", "shared_guarded", by="desk", server="transmission", count=len(stop), title=self.called(stop[0]["hash"]) if len(stop) == 1 else "", section=self.whose(stop[0]["hash"]) if len(stop) == 1 else "")
                         self._changed(server, stop)
             except (Silent, self.refused):
                 continue
@@ -823,8 +862,9 @@ class Keeper:
         if not about.get("hashString"):
             raise Silent("server_said")
         held = ""
-        if self.shows({"labels": order.get("labels") or [], "folder": order.get("download-dir") or "/", "name": about.get("name") or ""}):
-            self.desk.records.note(title=about.get("name") or "")
+        row = {"hash": about["hashString"].upper(), "labels": order.get("labels") or [], "folder": order.get("download-dir") or "/", "name": about.get("name") or ""}
+        if self.shows(row):
+            self.desk.records.note(title=row["name"], section=self.desk.shelf.sorter()(row))
         if new:
             try:
                 held = self._begin(server, new, bool(given.get("paused")))

@@ -114,7 +114,7 @@ async function toolPage(mine, id) {
       !tool.installing && h('div', { class: 'standing' }, toolSign(tool.state), h('p', {}, h('b', {}, of('states', tool.state)), (last?.why || tool.waits_for || tool.slow) && t('full_stop'), last?.why ? [gap(), of('why', last.why)] : '', tool.waits_for && [gap(), sentence('waits_for', { name: tool.waits_for })], tool.slow && [gap(), t('takes_long')])),
       tool.installing && h('ol', { class: 'steps' }, [1, 2, 3, 4].map(n => h('li', { class: n > step ? 'later' : '', 'aria-current': n === step && 'step' }, sign(n < step ? 'ok' : n === step ? 'runs' : 'wait'), h('span', {}, t('install_step_' + n)), h('span', { class: 'xs faint name', dir: 'ltr' }, n === step ? tool.installing.line.replace(/^step \d of 4: /, '') : '')))),
       !tool.installing && facts.length > 0 && h('dl', { class: 'tallies' }, facts.map(f => h('div', {}, h('dt', {}, f.label), h('dd', { class: typeof f.value === 'number' || String(f.value).length < 9 ? '' : 'long' }, bdi(number(f.value)))))),
-      !tool.installing && tool.open > 0 && h('p', { class: 'row' }, h('a', { class: 'btn small', href: '#/fix' }, icon('fix'), t('open_count', { count: number(tool.open) }))));
+      !tool.installing && tool.open > 0 && fixPlace() && h('p', { class: 'row' }, h('a', { class: 'btn small', href: fixPlace() }, icon('fix'), t('open_count', { count: number(tool.open) }))));
     runs.hidden = tool.runs.length < 2;
     swap(runs, h('header', {}, h('h2', {}, t('history'))), h('ul', { class: 'past' }, tool.runs.map(r => h('li', {}, toolSign(r.state, 'small'), h('div', {}, h('b', {}, of('states', r.state)), h('span', { class: 'dim' }, moment(r.started || r.asked)), r.why && h('p', { class: 'xs dim' }, of('why', r.why), r.exit ? ` (${r.exit})` : '')),
       h('span', { class: 'xs faint' }, r.action === 'install' ? [t('install_run'), t('comma')] : tool.actions.length > 1 && [bdi(tool.actions.find(a => a.id === r.action)?.label || r.action), t('comma')], of('by', r.by)), h('span', { class: 'sm n' }, r.started && r.ended ? length(r.ended - r.started) : '')))));
@@ -246,6 +246,42 @@ function handForm(id, guess, intro) {
 
 // ---- settings
 
+/** The sections of the library, each with what is in it and its switch. A switch works at once, and the names of the pages follow it. */
+function sectionsSetting(data) {
+  const shelves = h('fieldset', { class: 'shelves' }), plex = { videos: [], ...data.servers.plex };
+  const chosen = async given => {
+    const now = await post('settings', given);
+    Object.assign(about, { sections: now.sections, art: now.art });
+    sectionsAnew();
+    frame('settings');
+    return now;
+  };
+  let turns = Promise.resolve();
+  /** One switch after the other, each as it stands when it is its turn. One that could not be done is put back. */
+  const trying = (box, what) => { turns = turns.catch(() => {}).then(async () => { try { await what(); } catch (error) { if (!(error instanceof Wrong)) throw error; box.checked = !box.checked; tell(error.message); } }); };
+  /** The libraries of Plex that other videos are read from. They are asked for only when somebody wants the section. */
+  const offer = async () => {
+    shelves.hidden = !about.sections.other;
+    if (shelves.hidden) return;
+    if (!plex.url) { swap(shelves, h('p', { class: 'help' }, t('videos_connect'), gap(), h('a', { class: 'link', href: '#/app/plex' }, t('connect_it')))); return; }
+    swap(shelves, h('p', { class: 'help', role: 'status' }, t('loading')));
+    let found;
+    try { found = (await get('plex-libraries')).libraries; } catch (error) { if (!(error instanceof Wrong)) throw error; }
+    const rows = (found || []).filter(l => l.kind === 'video' || plex.videos.includes(l.id));
+    swap(shelves, !found ? h('p', { class: 'help' }, t('videos_unread')) : !rows.length ? h('p', { class: 'help' }, t('videos_none')) : [h('legend', {}, t('videos_from')), rows.map(l => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: l.id, checked: plex.videos.includes(l.id), onchange: e => trying(e.target, async () => {
+      const boxes = [...shelves.querySelectorAll('input')], videos = [...plex.videos.filter(v => !boxes.some(b => b.value === v)), ...boxes.filter(b => b.checked).map(b => b.value)];   // all of them, since another one may have been ticked meanwhile
+      plex.videos = (await chosen({ plex: { url: plex.url, page: plex.page, key: '', videos } })).servers.plex.videos;
+    }) }), h('span', { dir: 'auto' }, l.name)))]);
+  };
+  const row = name => {
+    const [, mark, server] = SECTIONS[name], holds = data.holds?.[name], joined = data.servers[server]?.url;
+    return h('li', {}, icon(mark), h('label', { class: 'sw' }, h('span', {}, h('b', {}, of('sections', name)), h('span', { class: 'help' }, of('section_from', name)), h('span', { class: 'help holds' }, holds ? [many(COUNTED[name], holds.count), t('comma'), size(holds.size)] : !joined && t('not_connected_yet', { name: titled(server) }))),
+      h('input', { type: 'checkbox', role: 'switch', checked: data.sections[name], 'aria-label': of('sections', name), onchange: e => trying(e.target, async () => { await chosen({ sections: { [name]: e.target.checked } }); if (name === 'other') offer(); }) })), name === 'other' && shelves);
+  };
+  offer();
+  return h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('sections_title')), h('p', { class: 'dim sm' }, t('sections_text'))), h('ul', { class: 'switches' }, Object.keys(SECTIONS).map(row)));
+}
+
 async function settingsPage(mine) {
   const data = await get('settings');
   const section = (title, text, parts, save, more) => {
@@ -256,6 +292,7 @@ async function settingsPage(mine) {
   const languages = Object.entries(about.languages), rights = data.rights || [];
   put(mine, h('div', { class: 'wrap' }, heading(t('settings')), h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('language'))), h('div', { class: 'form' }, opens(h('select', { class: 'inp', 'aria-label': t('language'), onchange: async e => { await post('settings', { language: e.target.value }); await speak(e.target.value); localStorage.setItem('desk-language', about.language); show(); } },
     languages.map(([id, name]) => h('option', { value: id, selected: id === about.language }, name)))))),
+    sectionsSetting(data),
     h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('apps')), h('p', { class: 'dim sm' }, t('connections_text'))), h('div', { class: 'row' }, Object.entries(data.servers).filter(([, s]) => s.url).map(([id]) => h('a', { class: 'btn small', href: '#/app/' + id }, data.names_of[id])), h('a', { class: 'btn small quiet', href: '#/apps' }, t('settings_apps'), icon('fwd')))),
     h('section', { class: 'setting' }, h('div', {}, h('h2', {}, t('rights_title')), h('p', { class: 'dim sm' }, t('rights_text'))), h('ul', { class: 'plain' }, rights.length ? rights.map(r => h('li', {}, h('span', { class: 'ltr sm wraps' }, r.path), h('span', { class: 'sm has' }, sign(r.read ? 'ok' : 'ask', 'small'), h('span', {}, t(!r.read ? 'rights_no' : r.write ? 'rights_both' : 'rights_read'))))) : h('li', { class: 'dim' }, t('rights_none')))),
     section(t('folders_title'), t('folders_help'), h('textarea', { class: 'inp ltr', name: 'folders', rows: 2, 'aria-label': t('folders_title'), value: data.folders.map(f => f.join(' = ')).join('\n') }), f => {

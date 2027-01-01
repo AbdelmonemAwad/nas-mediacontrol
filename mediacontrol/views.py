@@ -9,7 +9,7 @@
 """What the pages show, put together from the desk in one language."""
 from __future__ import annotations
 
-from . import addons, apps, engine, judge, store
+from . import addons, apps, engine, judge, sections, store
 from .desk import GOOD, SERVERS, Refused
 
 
@@ -17,7 +17,7 @@ def _facts(desk, name, language):
     """The counts of the last result, and otherwise what the last good run printed."""
     kept = desk.shown(desk.result, name, instead={}).get("facts")
     if kept:
-        return [{"label": judge.in_language(f["label"], language), "value": f["value"]} for f in kept]
+        return [{"label": judge.in_language(f["label"], language), "value": f["value"]} for f in sections.told(desk, kept, desk.tools[name].get("ignore"))]
     for run in desk.state["runs"].get(name, ()):
         if run["state"] in GOOD and run["facts"]:
             return [{"label": addons.say(desk.tools[name], k, language), "value": v} for k, v in run["facts"].items()]
@@ -79,7 +79,7 @@ def _run(run, desk, language):
 
 def card(desk, name, language, now):
     desk.unread.pop(name, None)
-    tool, runs = desk.tools[name], desk.state["runs"].get(name, [])
+    tool, runs, of = desk.tools[name], desk.state["runs"].get(name, []), sections.choice(desk)
     running = desk.state["running"].get(name) or {}
     watched = desk.watched.get(name, {})
     offers = [a for a in desk.offers(name, now) if a["effect"] != "deletes"]
@@ -91,7 +91,7 @@ def card(desk, name, language, now):
             "main": {"id": offers[0]["id"], "label": addons.say(tool, offers[0]["label"], language), "effect": offers[0]["effect"]} if offers else None,
             "waits_for": addons.say(desk.tools[waits], desk.tools[waits]["name"], language) if waits else "",
             "slow": bool(running.get("started") and now - running["started"] > tool["limit_minutes"] * 60),
-            "new": desk.shown(desk.new, name, now, instead=0), "open": sum(r["level"] == "high" for r in desk.shown(desk.findings, name, now, instead=[]))}
+            "new": desk.shown(desk.new, name, now, instead=0), "open": sum(r["level"] == "high" and sections.of_row(r, tool.get("ignore")) in of for r in desk.shown(desk.findings, name, now, instead=[]))}
     if name in desk.unread and not running:
         out["state"] = "unread"
     return out
@@ -145,7 +145,7 @@ def tool(desk, name, language, now, address):
     if description.get("files"):
         out["files"] = [f"{desk.settings['address'] or address}/out/{desk.settings['out']}/{name}/{file}" for file in description["files"]]
     if held := desk.shown(desk.held, name, instead=None):
-        out["fell"] = [{**f, "label": judge.in_language(f["label"], language)} for f in held["fell"]]
+        out["fell"] = [{**f, "label": judge.in_language(f["label"], language)} for f in sections.told(desk, held["fell"], description.get("ignore"))]
     return out
 
 
@@ -165,18 +165,20 @@ def output(desk, name, secrets_known):
     return {"text": judge.blank("\n".join(lines), secrets_known).strip("\n"), "running": name in desk.state["running"]}
 
 
-def findings(desk, language, now, only="", levels=("high", "medium"), aside=False):
-    rows, counts = [], {level: 0 for level in judge.LEVELS}
+def findings(desk, language, now, only="", levels=("high", "medium"), aside=False, section=""):
+    of, rows, counts = sections.choice(desk, section), [], {level: 0 for level in judge.LEVELS}
     for name, description in desk.tools.items():
         if only and name != only or not desk.own(name)["on"]:
             continue
         if aside:
             for group, part in desk.shown(desk.aside, name, now, instead={}).items():
                 rows += [{"tool": name, "group": group, "id": number, "title": judge.in_language(e["title"], language), "where": judge.in_language(e["where"], language),
-                          "until": min(filter(None, e["codes"].values()), default=None), "at": e["at"], "codes": list(e["codes"])} for number, e in part.items()]
+                          "until": min(filter(None, e["codes"].values()), default=None), "at": e["at"], "codes": list(e["codes"]), "section": s} for number, e in part.items() if (s := desk.section_of(name, group, e)) in of]
             continue
         fresh, order = desk.shown(desk.fresh, name, instead=set()), {"high": 0, "medium": 1, "info": 2}
         for row in desk.shown(desk.findings, name, now, instead=[]):
+            if sections.of_row(row, description.get("ignore")) not in of:
+                continue
             counts[row["level"]] += 1
             if row["level"] in levels:
                 rows.append({"tool": name, "group": row["group"], "id": row["id"], "level": row["level"], "title": judge.in_language(row["title"], language), "where": judge.in_language(row["where"], language),
@@ -201,14 +203,14 @@ def _address(desk, link):
 
 def settings(desk):
     return {"language": desk.settings["language"], "collection_language": desk.settings["collection_language"] or desk.settings["language"], "names": desk.settings["names"], "address": desk.settings["address"],
-            "limit": desk.settings["limit"],
+            "limit": desk.settings["limit"], "sections": sections.chosen(desk),
             "servers": {s: {**desk.settings["servers"].get(s, {"url": "", "page": ""}), "key_set": bool(desk.key(s))} for s in SERVERS}, "message": desk.settings["message"],
             "guard": desk.settings["guard"], "share_hours": desk.settings["share_hours"], "veil": desk.settings["veil"], "folders": desk.settings["folders"], "ports": apps.PORTS, "names_of": apps.NAMES}
 
 
 def log(desk, language, book, **query) -> dict:
     """A page of one of the two books, with the names of the tools that stand in it and how each server answers."""
-    out = desk.records.page(book, **query)
+    out = desk.records.page(book, **query, off=sections.off(desk))
     names = {n: addons.say(d, d["name"], language) for n, d in desk.tools.items()}
     acts = {n: {a["id"]: addons.say(d, a["label"], language) for a in d["actions"]} for n, d in desk.tools.items()}
     for row in out["rows"]:
@@ -216,7 +218,7 @@ def log(desk, language, book, **query) -> dict:
             row["act_name"] = acts.get(row["tool"], {}).get(row.get("act"), "")
         if row["tool"] and row.get("state") == "runs":
             row["usual"] = usual([r for r in desk.state["runs"].get(row["tool"], ()) if r["action"] == row.get("act")])
-    return {**out, "names": {p: names.get(p) or apps.NAMES.get(p, p) for p in out["programs"]}, "tools": [p for p in out["programs"] if p in desk.tools], "servers": {s: a for s, a in desk.records.answers().items() if desk.has(s)}}
+    return {**out, "names": {p: names.get(p) or apps.NAMES.get(p, p) for p in out["programs"]}, "tools": [p for p in out["programs"] if p in desk.tools], "servers": {s: a for s, a in desk.records.answers().items() if desk.has(s)}, "hidden": sections.hidden(desk)}
 
 
 __all__ = ["Refused", "card", "findings", "home", "log", "output", "settings", "tool"]

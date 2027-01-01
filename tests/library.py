@@ -88,6 +88,7 @@ class House:
         self.history = []   # what a server took in, and from where
         self.quiet = ()   # what is not answered
         self.offered = {}   # what else is said of a release
+        self.name, self.clients, self.lacks = "", [], []   # what it calls itself; the programs it has its downloads loaded by; and the albums it waits for
 
     def answer(self, method, path, query, body):
         name = re.sub("^/api/v[13]/", "", path)
@@ -114,7 +115,7 @@ class House:
                 self.take(int(found[1]), self.later.pop(int(found[1])))
             return self.commands[int(found[1])] if self.trips < 0 else ...
         if name == "command":
-            return self.command(body)
+            return self.command(body) if body else []
         if name == "movie" and method == "POST":
             made = film(max(self.films) + 1, body["title"], body["year"], size=0) | {"tmdbId": body["tmdbId"]}
             self.films[made["id"]] = made
@@ -130,8 +131,8 @@ class House:
             rows = [("Remux-2160p", 2160, "French", 50, ()), ("Bluray-1080p", 1080, "English", 40, ()), ("WEBDL-1080p", 1080, "English", 2, ()), ("DVD", 480, "English", 9, ("Wrong movie",))]
             return {} if method == "POST" else [{"guid": f"http://indexer/{i}?key=HIDDEN", "indexerId": i, "indexer": "Example", "title": f"R{i}", "quality": {"quality": {"name": q, "resolution": r}}, "size": GB, "languages": [{"name": words}], "seeders": n,
                                                  "releaseWeight": i, "rejections": list(why), **self.offered} for i, (q, r, words, n, why) in enumerate(rows)]
-        return {"system/status": {"appName": "Lidarr" if path.startswith("/api/v1/") else "Radarr", "version": "6.0.0"}, "movie": list(self.films.values()), "series": SERIES, "artist": self.artists, "collection": SAGAS, "diskspace": [{"path": "/films", "totalSpace": 1000 * GB, "freeSpace": 150 * GB}],
-                "history": {"page": 1, "totalRecords": len(self.history), "records": self.history}, "config/mediamanagement": {"recycleBin": "/bin"}, "movie/lookup/tmdb": {"tmdbId": int(query.get("tmdbId", 0)), "title": "Great Voyage II", "year": 2013}, "movie/editor": [],
+        return {"system/status": {"appName": self.name or ("Lidarr" if path.startswith("/api/v1/") else "Radarr"), "version": "6.0.0"}, "movie": list(self.films.values()), "series": SERIES, "artist": self.artists, "collection": SAGAS, "diskspace": [{"path": "/films", "totalSpace": 1000 * GB, "freeSpace": 150 * GB}],
+                "downloadclient": self.clients, "wanted/missing": {"totalRecords": len(self.lacks), "records": self.lacks}, "history": {"page": 1, "totalRecords": len(self.history), "records": self.history}, "config/mediamanagement": {"recycleBin": "/bin"}, "movie/lookup/tmdb": {"tmdbId": int(query.get("tmdbId", 0)), "title": "Great Voyage II", "year": 2013}, "movie/editor": [],
                 "rootfolder": [{"id": n, "path": path} for n, path in enumerate(self.roots)], "episode": self.pieces["episode"], "track": self.pieces["track"], "episodefile": list(self.files["episodefile"].values())}.get(name)
 
     def delete(self, number, query):

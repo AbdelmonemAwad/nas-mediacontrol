@@ -11,10 +11,23 @@
 
 // The frame around the pages, the way from one to the other, and the door.
 
-const NAV = [['', 'home', 'home'], ['fix', 'fix', 'fix'], ['sagas', 'sagas', 'saga'], ['down', 'down', 'down'], ['tonight', 'tonight', 'moon'], null, ['torrents', 'torrents', 'flow'], ['apps', 'apps', 'apps'], ['space', 'space', 'disk'], ['tools', 'tools', 'tools'], ['log', 'log', 'log'], ['settings', 'settings', 'gear']];
-const PAGES = { '': homePage, fix: fixPage, sagas: sagasPage, down: downPage, torrents: torrentsPage, apps: appsPage, app: appPage, tonight: tonightPage, space: spacePage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
-const MORE = ['torrents', 'apps', 'space', 'tools', 'log', 'settings'];   // what the bar of a phone has no place for, and leads to in one go
-const LIBRARY = ['', 'fix', 'sagas', 'down', 'tonight', 'space'];   // pressed once more, they are read anew
+/** The pages in their groups, each with its place, its name, its drawing and a shorter name for the bar of a phone where it needs one. A section of the library has one while it is switched on. */
+const NAV = () => [[['', t('home'), 'home']], shownSections().map(s => [SECTIONS[s][0], of('sections', s), SECTIONS[s][1], W.sections_short[s]]), [['down', t('down'), 'down'], ['torrents', t('torrents'), 'flow'], ['space', t('space'), 'disk']],
+  [['apps', t('apps'), 'apps'], ['tools', t('tools'), 'tools'], ['log', t('log'), 'log'], ['settings', t('settings'), 'gear']]].filter(group => group.length);
+const PAGES = { '': homePage, ...Object.fromEntries(Object.entries(SECTIONS).map(([name, [where]]) => [where, (mine, ...rest) => sectionPage(mine, name, ...rest)])), down: (mine, where) => downPage(mine, Object.keys(SECTIONS).find(s => SECTIONS[s][0] === where && PARTS[s].includes('down')) || '', true),
+  torrents: torrentsPage, apps: appsPage, app: appPage, space: spacePage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
+/** What the bar of a phone has a place for, beside the way to all the rest: three sections at most. */
+const barred = () => ['', ...shownSections().slice(0, 3).map(s => SECTIONS[s][0]), 'down'];
+const LIBRARY = ['', ...Object.values(SECTIONS).map(s => s[0]), 'down', 'space'];   // pressed once more, they are read anew
+
+/** Where a page stands now that was one of its own before the library had sections, or "". A repair belongs to the section that
+ *  its name tells of, and one that tells of none to the first that has repairs. */
+function moved([name = '', ...rest]) {
+  if (name === 'sagas' || name === 'tonight') return sectionPlace('films', name, ...rest);
+  if (name !== 'fix') return '';
+  const [tab, key = ''] = rest, group = key.split('.')[1];
+  return sectionPlace(tab === 'poor' || /^film/.test(group) ? 'films' : ['files', 'gaps'].includes(group) ? 'series' : shownSections().find(s => PARTS[s].includes('fix')) || 'films', name, ...rest);
+}
 
 function go(where) { if (location.hash === where) show(); else location.hash = where; }
 
@@ -22,16 +35,20 @@ let counts = {}, counted = 0, countsCome = null;
 function frame(name) {
   document.body.classList.toggle('out', !about.signed_in);
   if (!about.signed_in) { side.replaceChildren(); return; }
-  const here = { tool: 'tools', add: 'tools', app: 'apps' }[name] || name;
+  const here = { tool: 'tools', add: 'tools', app: 'apps' }[name] || name, groups = NAV(), bar = barred();
   const parts = [h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), t('name')),
-    h('nav', { 'aria-label': t('name') }, NAV.map(n => n ? h('a', { href: leads(n[0]), onclick: () => { if (location.hash === '#/' + n[0] && LIBRARY.includes(n[0])) show(true); }, class: MORE.includes(n[0]) ? 'more' : '', 'aria-current': n[0] === here && 'page' }, icon(n[2]), h('span', {}, t(n[1])), tally(n[0])) : h('hr')),
-      h('a', { href: '#/more', class: 'phone', 'aria-current': [...MORE, 'more'].includes(here) && 'page' }, icon('more'), h('span', {}, t('more_pages')), tally('log'))),
+    h('nav', { 'aria-label': t('name'), css: { '--n': bar.length + 1 } }, groups.map((group, i) => [i > 0 && h('hr'), group.map(([to, text, mark, short]) => h('a', { href: leads(to), onclick: () => { if (location.hash === '#/' + to && LIBRARY.includes(to)) show(true); }, class: bar.includes(to) ? '' : 'more', 'aria-current': to === here && 'page' }, icon(mark), short ? [h('span', { class: 'in-full' }, text), h('span', { class: 'in-short' }, short)] : h('span', {}, text), tally(to)))]),
+      h('a', { href: '#/more', class: 'phone', 'aria-current': (here === 'more' || !bar.includes(here) && groups.flat().some(([to]) => to === here)) && 'page' }, icon('more'), h('span', {}, t('more_pages')), tally('log'))),
     diskLine()].filter(Boolean);
   if (parts.length !== side.childNodes.length || parts.some((part, i) => !part.isEqualNode(side.childNodes[i]))) swap(side, parts);   // a link that is made anew while it is being pressed would not lead anywhere
+  sectionTell();
 }
-/** An error that is still going on is the only number that is not simply how many there are. */
+/** An error that is still going on is the only number that is not simply how many there are. That of a section is what there is to replace in it. */
 const leads = name => '#/' + (name === 'log' && counts.log > 0 ? 'log/faults' : name);
-const tally = name => counts[name] > 0 && h('b', name === 'log' ? { class: 'wrong', title: t('log_going_on') } : {}, number(counts[name]));
+const tally = name => {
+  const fixes = name in { films: 0, series: 0 } && counts.fix_of?.[name], count = fixes || ['down', 'log'].includes(name) && counts[name];
+  return count > 0 && h('b', name === 'log' ? { class: 'wrong', title: t('log_going_on') } : fixes ? { title: t('open_count', { count: number(count) }) } : {}, number(count));
+};
 /** What is left on the disk, and how much of it until the point from which on it is too full. */
 function diskLine() {
   const disk = counts.disk;
@@ -40,17 +57,28 @@ function diskLine() {
   return h('a', { class: 'disk', href: '#/space' }, phrase('disk_left', { free: h('strong', {}, sized(disk.free, 'free')), all: size(disk.total) }), room(used, counts.limit), h('span', { class: left < 0 ? 'warn' : 'faint' }, sentence(left < 0 ? 'disk_over' : 'disk_until', { size: measured(Math.abs(left)).join(' '), limit: percent(counts.limit) })));
 }
 async function morePage(mine) {
-  const draw = () => put(mine, h('div', { class: 'wrap' }, heading(t('more_pages')), h('nav', { class: 'rest', 'aria-label': t('more_pages') }, NAV.filter(n => n && MORE.includes(n[0])).map(n => h('a', { href: leads(n[0]) }, icon(n[2]), h('span', {}, t(n[1])), tally(n[0]), icon('fwd')))), diskLine()));
+  const draw = () => put(mine, h('div', { class: 'wrap' }, heading(t('more_pages')), h('nav', { class: 'rest', 'aria-label': t('more_pages') }, NAV().flat().filter(([to]) => !barred().includes(to)).map(([to, text, mark]) => h('a', { href: leads(to) }, icon(mark), h('span', {}, text), tally(to), icon('fwd')))), diskLine()));
   draw();
   await countsCome?.catch(() => {});   // the numbers and the disk come a moment later
   draw();
   every(20, mine, async () => { await count(); draw(); });
 }
+/** The section that the open page is about, or "". */
+const openSection = () => { const [, name, part] = location.hash.split('/'); return Object.keys(SECTIONS).find(s => SECTIONS[s][0] === (name === 'down' ? part : name)) || ''; };
 /** The numbers beside the pages. They are asked for with each page, but not more often than every few seconds. */
 async function count(name) {
   if (Date.now() - counted < 8000) return;
   counted = Date.now();
-  try { counts = await (countsCome = get('frame')); if (about.signed_in) frame(location.hash.split('/')[1] || ''); } catch (error) { if (!(error instanceof Wrong)) throw error; }
+  try {
+    counts = await (countsCome = get('frame'));
+    if (!about.signed_in) return;
+    if (JSON.stringify(counts.sections) !== JSON.stringify(about.sections)) {
+      const open = openSection(), was = about.sections[open];
+      await switched();
+      if (open && open === openSection() && was !== about.sections[open]) { show(); return; }   // nothing of it stands there any longer, or all of it is there again
+    }
+    frame(location.hash.split('/')[1] || '');
+  } catch (error) { if (!(error instanceof Wrong)) throw error; }
 }
 
 /** A question belongs to the page it was asked on. It stays when that page is only made anew. */
@@ -60,6 +88,8 @@ async function show(anew) {
   leaving.abort(); leaving = new AbortController();
   if (anew !== true || !about.signed_in) shut();
   clearTimeout(timer);
+  const now = moved(location.hash.split('/').slice(1));
+  if (now && about.signed_in) history.replaceState(null, '', now);
   const [, name = '', ...rest] = location.hash.split('/');
   frame(name);
   document.title = t('name');
@@ -98,7 +128,7 @@ const password = (label, name) => h('label', {}, h('b', {}, label), h('input', {
 
 function enter(answer) {
   session = answer.session;
-  about.art = answer.art;
+  Object.assign(about, { art: answer.art, sections: answer.sections });
   localStorage.setItem('desk-session', session);
   about.signed_in = about.set_up = true;
 }

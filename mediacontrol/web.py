@@ -27,13 +27,13 @@ import urllib.request
 
 from library_check.words import Words, available
 
-from . import __version__, addons, apps, arr, insights, judge, notify, records, rooms, store, stuck, torrents, views, wire
+from . import __version__, addons, apps, arr, insights, judge, notify, records, rooms, sections, store, stuck, torrents, views, wire
 from .access import host_name, known_host
 from .desk import SERVERS, Refused
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS = os.path.join(HERE, "i18n")
-FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "down", "torrents", "apps", "tools", "log", "app")},
+FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "sections", "down", "torrents", "apps", "tools", "log", "app")},
          **{f"/font-{n}.woff2": (f"font-{n}.woff2", "font/woff2") for n in ("400", "500", "600", "700")},
          "/icon.svg": ("icon.svg", "image/svg+xml"), "/icon-small.svg": ("icon-small.svg", "image/svg+xml"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
          "/icon-512.png": ("icon-512.png", "image/png")}
@@ -100,7 +100,7 @@ def test_plex(url, key) -> dict:
             return wire.read(wire.whole(answer, wire.TRIAL, 2_000_000))["MediaContainer"]
     try:
         version = str(ask("/identity").get("version", ""))[:20]
-        return {"code": "ok", "detail": version.split("-")[0], "libraries": [{"id": str(d["key"]), "name": str(d["title"])[:80], "kind": d["type"]} for d in ask("/library/sections").get("Directory", ()) if d.get("type") in apps.Plex.COUNTS]}
+        return {"code": "ok", "detail": version.split("-")[0], "libraries": [{"id": str(d["key"]), "name": str(d["title"])[:80], "kind": sections.kind_of(d)} for d in ask("/library/sections").get("Directory", ()) if d.get("type") in apps.Plex.COUNTS]}
     except urllib.error.HTTPError as error:
         return {"code": "key_refused" if error.code in (401, 403) else "redirects" if 300 <= error.code < 400 else "not_this_server", "detail": str(error.code)}
     except TimeoutError:
@@ -131,7 +131,8 @@ def deed_of(name, given):
     if name == "logout":
         return "logout_all" if given.get("everyone") else "logout", {}
     if name == "decide":
-        return "decide_back" if given.get("back") else f"decide_{word('what')}", {"title": str(given.get("title") or "")}
+        section = sections.OF.get(str(given.get("key")).partition(":")[0], "") if given.get("what") == "hidden" else "films"
+        return "decide_back" if given.get("back") else f"decide_{word('what')}", {"title": str(given.get("title") or ""), "section": section}
     if name == "torrents":
         value = given.get("value")
         return f"torrents_{word('what')}" + ("_files" if given.get("what") == "remove" and isinstance(value, dict) and value.get("files") else ""), {"server": "transmission"}
@@ -148,14 +149,15 @@ def deed_of(name, given):
     return None
 
 
-def outcome(name, answer, called) -> dict:
-    """How something ended that is over with its answer, for the book. `called` gives the name of a torrent, as far as it is to be told."""
-    kept = [{"title": called(k["id"]), "state": "refused", "code": k["why"], "detail": ""} for k in (answer["kept"] if name == "torrents" else ())]
+def outcome(name, answer, called, whose=lambda number: "") -> dict:
+    """How something ended that is over with its answer, for the book. `called` gives the name of a torrent, as far as it is
+    to be told, and `whose` its section."""
+    kept = [{"title": called(k["id"]), "state": "refused", "code": k["why"], "detail": "", "section": whose(k["id"])} for k in (answer["kept"] if name == "torrents" else ())]
     if name == "torrents" and kept:
         return {"state": "part" if answer["done"] else "refused", "code": kept[0]["code"], "rows": kept}
     if name == "torrent_add":
-        name = called(answer["hash"])
-        return {**({"title": name} if name else {}), **({"state": "odd", "code": answer["held"] or "there_already"} if answer["held"] or answer["twice"] else {})}
+        name, section = called(answer["hash"]), whose(answer["hash"])
+        return {**({"title": name} if name else {}), **({"section": section} if section else {}), **({"state": "odd", "code": answer["held"] or "there_already"} if answer["held"] or answer["twice"] else {})}
     if name == "test":
         return {"detail": answer["detail"]} if answer["code"] == "ok" else {"state": "failed", "code": f"test_{answer['code']}", "detail": answer["detail"]}
     if name == "test_message" and not answer["sent"]:
@@ -270,7 +272,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 with open(os.path.join(HERE, "static", name), "rb") as f:
                     data = f.read()
                 return self._send(200, data.replace(b"<!-- late -->", late(self.headers.get("Accept-Language"))) if path == "/" else data, kind)
-            if found := re.fullmatch(r"/art/([A-Za-z0-9_-]+)/([rsl])([0-9]{1,9})/([a-z]+)", path):
+            if found := re.fullmatch(r"/art/([A-Za-z0-9_-]+)/([rslv])([0-9]{1,9})/([a-z]+)", path):
                 return self._picture(*found.groups())
             if path == "/app.webmanifest":
                 return self._send(200, self._manifest(), "application/manifest+json")
@@ -333,9 +335,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if n and "work" in answer:
                 works, kept = answer["work"], answer.get("kept") or ()
-                book.follow(n, works if isinstance(works, list) else [works], [{"title": self.desk.shelf.told(k["server"], k["n"], k["title"]), "state": "refused", "code": k["why"], "detail": k["detail"]} for k in kept])
+                book.follow(n, works if isinstance(works, list) else [works], [{"title": self.desk.shelf.told(k["server"], k["n"], k["title"]), "state": "refused", "code": k["why"], "detail": k["detail"], "section": sections.OF.get(k["server"], "")} for k in kept])
             elif n and not book.stays(n):
-                book.end(n, **outcome(name, answer, self.desk.torrents.called))
+                book.end(n, **outcome(name, answer, self.desk.torrents.called, self.desk.torrents.whose))
         except Exception as error:   # it is done: a fault in writing it down must not make it look as if it was not
             book.end(n)
             self.server.trouble(f"{name}, written down: {type(error).__name__}: {error}", n)
@@ -366,13 +368,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "icons": [{"src": f"icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png"} for n in (192, 512)]}
 
     def _picture(self, word, server, number, kind):
-        """A poster as Radarr or Sonarr keeps it. An <img> cannot say who asks, so its address holds a word that only the
-        page was told, and the browser keeps the picture."""
+        """A poster as Radarr or Sonarr keeps it, or the picture of a video in Plex. An <img> cannot say who asks, so its
+        address holds a word that only the page was told, and the browser keeps the picture."""
         desk = self.server.desk
-        if kind not in PICTURES or not secrets.compare_digest(word.encode(), desk.settings["art"].encode()):
+        if kind not in PICTURES or not secrets.compare_digest(word.encode(), desk.settings["art"].encode()) or not sections.shown(desk, sections.LETTERS[server]):
             raise Answer(404, "no_page")
         try:
-            data = desk.shelf.server({"r": "radarr", "s": "sonarr", "l": "lidarr"}[server]).picture(number, PICTURES[kind])
+            data = desk.apps.picture(number) if server == "v" else desk.shelf.server({"r": "radarr", "s": "sonarr", "l": "lidarr"}[server]).picture(number, PICTURES[kind])
         except (arr.Silent, Refused):
             raise Answer(404, "no_page") from None
         self._send(200, data, "image/jpeg", keep="private, max-age=604800")
@@ -426,11 +428,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def get_session(self, given, now):
         inside = self.server.access.signed_in(self.headers.get("X-Desk-Session", ""), now)
-        return {"set_up": self.server.access.set_up(), "signed_in": inside, **({"art": self.desk.settings["art"]} if inside else {}),
+        return {"set_up": self.server.access.set_up(), "signed_in": inside, **({"art": self.desk.settings["art"], "sections": sections.chosen(self.desk)} if inside else {}),
                 "language": self.desk.settings["language"], "languages": {n: Words(n, WORDS)("language_name") for n in available(WORDS)}, "version": __version__}
 
     def _let_in(self, now) -> dict:
-        return {"session": self.server.access.open(now), "art": self.desk.settings["art"]}
+        return {"session": self.server.access.open(now), "art": self.desk.settings["art"], "sections": sections.chosen(self.desk)}
 
     def post_setup(self, given, now):
         if self.server.access.set_up():
@@ -486,7 +488,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with self.desk.lock:
             return views.home(self.desk, self._language(given), now)
 
-    # ---- the library; its servers are asked outside the lock, since they take their time
+    # ---- the library; its servers are asked outside the lock, since they take their time. A route that is about several
+    # sections takes the name of one as `section`, and tells of all that are shown without it
+
+    def _shown(self, server):
+        """What belongs to a section that is switched off is not opened by an address that somebody typed either."""
+        if not sections.holds(self.desk, server):
+            raise Refused("section_off")
 
     def get_frame(self, given, now):
         self.desk.shelf.refresh(now)
@@ -494,7 +502,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def get_today(self, given, now):
         self.desk.shelf.refresh(now)
-        return rooms.today(self.desk, self._language(given), now)
+        return rooms.today(self.desk, self._language(given), now, given.get("section", ""))
 
     def post_plan_more(self, given, now):
         """Whoever is done with the plan of the day may have a few more."""
@@ -502,26 +510,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {}
 
     def get_repair(self, given, now):
-        return rooms.repair(self.desk, self._language(given), now, given.get("levels", "high").split(","), given.get("aside") == "1", given.get("poor") == "1")
+        return rooms.repair(self.desk, self._language(given), now, given.get("levels", "high").split(","), given.get("aside") == "1", given.get("poor") == "1", given.get("section", ""))
 
     def get_sagas(self, given, now):
         return rooms.sagas(self.desk, given.get("kind", "one"), now)
 
     def get_downloads(self, given, now):
-        return rooms.downloads(self.desk, now, given.get("site", ""))
+        return rooms.downloads(self.desk, now, given.get("site", ""), given.get("section", ""))
 
     def get_tonight(self, given, now):
         minutes = int(given["minutes"]) if re.fullmatch(r"[0-9]{2,3}", given.get("minutes", "")) else 130
         return rooms.tonight(self.desk, now, minutes, given.get("mood", "any") if given.get("mood") in insights.MOODS else "any", given.get("family") == "1", given.get("unseen") != "0")
 
     def get_space(self, given, now):
-        return rooms.space(self.desk, now)
+        return rooms.space(self.desk, now, given.get("section", ""))
+
+    @staticmethod
+    def _start(given) -> int:
+        return int(given["start"]) if re.fullmatch(r"[0-9]{1,6}", given.get("start", "")) else 0
+
+    def get_titles(self, given, now):
+        self.desk.shelf.refresh(now)
+        return rooms.titles(self.desk, now, given.get("section", ""), given.get("words", "")[:200], given.get("sort", "title"), given.get("quality", ""), self._start(given))
+
+    def get_videos(self, given, now):
+        return {**self.desk.apps.videos(given.get("library", ""), given.get("words", ""), given.get("sort", "title"), self._start(given)), "hidden": sections.hidden(self.desk)}
 
     def get_work(self, given, now):
-        return {"work": self.desk.shelf.jobs()}
+        return {"work": [job for job in self.desk.shelf.jobs() if sections.holds(self.desk, job["server"])]}
 
     def post_clear(self, given, now):
-        self.desk.shelf.clear()
+        """Of one section, or of all that are shown: what was not on the page was not read either."""
+        self.desk.shelf.clear(sections.choice(self.desk, str(given.get("section") or "")))
         return {}
 
     def post_look(self, given, now):
@@ -535,33 +555,47 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return given[key]
 
     def post_candidates(self, given, now):
+        self._shown(str(given.get("server")))
         search, rows = self.desk.shelf.candidates(str(given.get("server")), self._number(given, "of"), str(given.get("file", "")))
         return {"search": search, "rows": rows}
 
     def post_grab(self, given, now):
+        self._shown((self.desk.shelf.found.get(str(given.get("search"))) or {}).get("server"))
         self.desk.shelf.grab(str(given.get("search")), self._number(given, "n"), given.get("confirm") is True)
         return {}
 
     def post_bring(self, given, now):
         """Takes finished downloads for the films they are said to be. A file that is there is replaced, so it is confirmed,
         and each row names the file that was spoken of: one that came meanwhile is left alone."""
+        self._shown("radarr")
         rows = given.get("rows")
         if not isinstance(rows, list) or not 1 <= len(rows) <= rooms.LISTED or not all(isinstance(r, dict) and type(r.get("n")) is int and type(r.get("of") or r.get("tmdb")) is int for r in rows):
             raise Answer(400, "not_json")
+        for r in rows:
+            self._there("radarr", r["n"])
         if given.get("confirm") is not True:
             raise Answer(409, "confirm")
         return {"work": self.desk.shelf.bring([(r["n"], r.get("of"), r.get("tmdb"), r["file"] if type(r.get("file")) is int else 0) for r in rows], now)}
 
     def post_want(self, given, now):
+        self._shown("radarr")
         parts = given.get("parts")
         if not isinstance(parts, list) or not 1 <= len(parts) <= 40 or not all(type(p) is int for p in parts):
             raise Answer(400, "not_json")
         return {"work": self.desk.shelf.want(self._number(given, "saga"), parts, now)}
 
     def post_recognise(self, given, now):
-        return {"rows": self.desk.shelf.recognise(self._number(given, "n"))}
+        self._there("radarr", self._number(given, "n"))
+        return {"rows": self.desk.shelf.recognise(given["n"])}
 
     # ---- what came and is not in the library
+
+    def _there(self, server, n):
+        """A download that no page shows is not there: one of a section that is switched off, or one that somebody left out."""
+        keeper = self.desk.shelf.keeper
+        self._shown(server)
+        if keeper and self.desk.settings["veil"] and next((i["download"].upper() for i in self.desk.shelf.rows if (i["server"], i["n"]) == (server, n)), "") in keeper.veiled(self.desk.clock()):
+            raise Refused("gone")
 
     def _row(self, given):
         """The download a request speaks of. In an address a number comes as text."""
@@ -569,7 +603,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         n, series = (int(x) if isinstance(x, str) and re.fullmatch(r"[0-9]{1,12}", x) else x for x in (n, series))
         if type(n) is not int or series is not None and type(series) is not int:
             raise Answer(400, "not_json")
-        return str(given.get("server")), n, series
+        server = str(given.get("server"))
+        self._there(server, n)
+        return server, n, series
 
     def get_examine(self, given, now):
         server, n, series = self._row(given)
@@ -609,13 +645,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise Refused("setup")
         return self.desk.torrents
 
+    def _queue(self, now):
+        """Whose a torrent is, the servers that wait for it know best. What they said a minute ago is good enough for that."""
+        if any(self.desk.has(s) for s in arr.NAMES):
+            self.desk.shelf.queue(now, 60)
+
     def get_torrents(self, given, now):
         keeper = self.desk.torrents
         if not keeper.ready():
             return {"set": False}
-        start = int(given["start"]) if re.fullmatch(r"[0-9]{1,6}", given.get("start", "")) else 0
+        self._queue(now)
         state, site = given.get("state", ""), given.get("site", "")
-        page = keeper.page(now, state="" if state == "all" else state, site=site, label=given.get("label", ""), words=given.get("words", "")[:200], sort=given.get("sort", "added"), back=given.get("back") != "0", start=start)
+        page = keeper.page(now, state="" if state == "all" else state, site=site, label=given.get("label", ""), words=given.get("words", "")[:200], sort=given.get("sort", "added"), back=given.get("back") != "0", start=self._start(given), section=given.get("section", ""))
         return {**page, "set": True, "folders": keeper.folders()}
 
     def get_pulse(self, given, now):
@@ -627,12 +668,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def get_torrent(self, given, now):
         if not re.fullmatch(r"[0-9]{1,12}", given.get("id", "")):
             raise Answer(404, "no_page")
+        self._queue(now)
         return self._kept().one(int(given["id"]))
 
     def post_torrents(self, given, now):
         ids = given.get("ids")
         if not isinstance(ids, list) or not 1 <= len(ids) <= 500 or not all(type(i) is int or isinstance(i, str) and re.fullmatch("[0-9A-Fa-f]{40}", i) for i in ids):
             raise Answer(400, "not_json")
+        self._queue(now)
         return self._kept().act(str(given.get("what")), ids, given.get("value"), given.get("confirm") is True)
 
     def post_torrent_add(self, given, now):
@@ -666,14 +709,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return given["app"]
 
     def get_board(self, given, now):
-        start = int(given["start"]) if re.fullmatch(r"[0-9]{1,6}", given.get("start", "")) else 0
-        return self.desk.apps.board(self._app(given), now, list=given.get("list", ""), start=start, words=given.get("words", "")[:200])
+        if self._app(given) == "sabnzbd":
+            self._queue(now)
+        return self.desk.apps.board(self._app(given), now, list=given.get("list", ""), start=self._start(given), words=given.get("words", "")[:200])
 
     def post_app(self, given, now):
         return self.desk.apps.act(self._app(given), str(given.get("act")), str(given.get("id", "")), given.get("value"), given.get("confirm") is True, str(given.get("list") or "")[:40])
 
     def post_hide(self, given, now):
-        rooms.hide(self.desk, str(given.get("cause")), now)
+        rooms.hide(self.desk, str(given.get("cause")), now, str(given.get("section") or ""))
         return {}
 
     def post_decide(self, given, now):
@@ -737,7 +781,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def get_findings(self, given, now):
         with self.desk.lock:
-            return views.findings(self.desk, self._language(given), now, given.get("tool", ""), given.get("levels", "high,medium").split(","), given.get("aside") == "1")
+            return views.findings(self.desk, self._language(given), now, given.get("tool", ""), given.get("levels", "high,medium").split(","), given.get("aside") == "1", given.get("section", ""))
 
     def post_aside(self, given, now):
         days = given.get("days")
@@ -792,9 +836,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {}
 
     def get_settings(self, given, now):
-        rights = stuck.rights(self.desk, now)   # it asks the shelf, so not inside the lock
+        rights, holds = stuck.rights(self.desk, now), rooms.holds(self.desk)   # they ask the shelf, so not inside the lock
         with self.desk.lock:
-            return {**views.settings(self.desk), "rights": rights}
+            return {**views.settings(self.desk), "rights": rights, "holds": holds}
 
     def post_settings(self, given, now):
         desk, guard = self.desk, given.get("guard") if isinstance(given.get("guard"), dict) else {}
@@ -804,6 +848,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise Answer(400, "not_json")
         if not all(type(n) is int and 0 <= n <= 10_000 for n in hours.values()):
             raise Answer(400, "out_of_range", "0–10000")
+        shown = given.get("sections", {})
+        if not isinstance(shown, dict) or not all(s in sections.NAMES and type(on) is bool for s, on in shown.items()):
+            raise Answer(400, "not_json")
         with desk.lock:
             chosen = {}
             for key in ("language", "collection_language"):
@@ -845,14 +892,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             for server in SERVERS:   # once nothing of the rest was refused
                 if isinstance(part := given.get(server), dict):
                     try:
-                        desk.set_server(server, str(part.get("url", "")).strip(), str(part.get("key", "")).strip(), str(part.get("page", "")).strip(), part.get("films") if isinstance(part.get("films"), list) else None, str(part.get("user", "")).strip(), part.get("more") if isinstance(part.get("more"), list) else None)
+                        desk.set_server(server, str(part.get("url", "")).strip(), str(part.get("key", "")).strip(), str(part.get("page", "")).strip(), part.get("films") if isinstance(part.get("films"), list) else None, str(part.get("user", "")).strip(), *(part.get(k) if isinstance(part.get(k), list) else None for k in ("more", "videos")))
                     except ValueError:
                         raise Answer(400, "address") from None
+            before, chosen["sections"] = sections.chosen(desk), {**sections.chosen(desk), **shown}
             desk.settings.update(chosen)
+            turned = [s for s in sections.NAMES if before[s] != chosen["sections"][s]]
+            if turned:
+                desk.other_art()   # what was told of the pictures of a section that is hidden now opens none of them any more
+                desk.records.note(on=[s for s in turned if not before[s]], off=[s for s in turned if before[s]])
+                desk.apps.turned()
+            if "music" in turned and not before["music"]:   # its numbers were not read until now
+                desk.shelf.outdated()
             if guard:
                 desk.torrents.seen += 1
             desk.save_settings()
-            return views.settings(desk)
+            return {**views.settings(desk), "art": desk.settings["art"]}
 
     def post_test(self, given, now):
         """The kept key goes only to the address it was kept for."""

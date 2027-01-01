@@ -21,7 +21,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 
-from . import arr, insights, look, store, stuck
+from . import arr, insights, look, sections, store, stuck
 from .records import undone
 
 OLD = 1800           # a library read longer ago is read again when somebody looks at it
@@ -32,10 +32,13 @@ PAUSE = 2            # between two questions about an import
 FAINT = 300          # and one that falls silent in the middle of an import is asked again for so long
 TOO_LONG = 1800      # for one reading of the library
 PATIENCE = 3 * 3600  # a film of eighty gigabytes that has to be copied takes its time
+AGAIN = 600          # the categories of a server that did not tell them are asked for again after so long
+KNOWN = 20_000       # so many downloads are remembered by the section they came for
 LEAVING = 600        # a download that was taken in is still in the queue of the server for a while
 DECIDED = {"fine": {}, "parts": {}, "hidden": {}}
 STEPS = 4            # the plan of a day has so many, and whoever wants more gets as many again
 PLAN = {"day": "", "many": STEPS, "steps": []}
+SORTS = {"words": {}, "whose": {}}   # as `Shelf.whose` and `Shelf.labels` are kept: {server: [its address, its categories]}, and {download: section}
 WRONG_ONE = ("wrong movie", "unknown movie", "movie mismatch", "wrong series", "unknown series", "blocklist", "sample", "wrong season", "wrong episode")
 
 
@@ -45,6 +48,10 @@ def _fits(plan) -> bool:
         return all(isinstance(s["name"] + s["kind"] + s["done"] + s["about"]["title"], str) and all(isinstance(n, int) for n in ([s["part"]["tmdb"]] if s["kind"] == "part" else [s["of"], s["file"], len(s["server"])])) for s in plan["steps"])
     except (KeyError, TypeError):
         return False
+
+
+def _sorted(sorts) -> bool:
+    return all(isinstance(a, list) and len(a) == 2 and isinstance(a[0], str) and isinstance(a[1], list) and all(isinstance(w, str) for w in a[1]) for a in sorts["words"].values()) and all(s in sections.NAMES for s in sorts["whose"].values())
 
 
 def _mark(step) -> tuple:
@@ -66,6 +73,12 @@ class Shelf:
         self.told_at = 0    # when the queue was asked for that is known
         self.found, self.work, self.numbers, self.made, self.roots = {}, {}, itertools.count(1), {}, {}
         self.homes = {}   # {server: (when, where each of its titles lives)}
+        self.sorts = store.kept(desk._path("sorts.json"), SORTS, desk.notes, _sorted)
+        self.whose, self.labels = dict(self.sorts["whose"]), {}   # {hash or number of a download: the section that waits or waited for it}, and {server: (when, the categories of its downloads)}
+        self.met = {}   # {server that has told its categories: the address it did so at}
+        for server, (url, words) in self.sorts["words"].items():   # without them a torrent of a section that is hidden would stand there with its name after each start, until its server answers
+            if url == desk.settings["servers"].get(server, {}).get("url"):
+                self.met[server], self.labels[server] = url, (0, set(words))
         self.unpacked = {}   # {(server, download): the download} of which the desk has a copy lying beside its archives
         self.decided = store.kept(desk._path("decided.json"), DECIDED, desk.notes)
         self.plan = store.kept(desk._path("plan.json"), PLAN, desk.notes, _fits)
@@ -99,7 +112,8 @@ class Shelf:
 
     def refresh(self, now, old=OLD):
         """Reads the library anew when what is there is old. It takes about as long as a check."""
-        uses, env = [s for s in ("radarr", "sonarr") if self.desk.has(s)], self.desk.surroundings(("radarr", "sonarr", "plex"))
+        read = ("radarr", "sonarr", *(("lidarr",) if sections.shown(self.desk, "music") else ()))
+        uses, env = [s for s in read if self.desk.has(s)], self.desk.surroundings((*read, "plex"))
         with self.lock:
             taken = self.books().taken
             if self.process or self.closed or not uses or now - taken < old and taken >= self.checked or now - self.tried < 60 and old:
@@ -131,6 +145,11 @@ class Shelf:
         if era != self.era:   # a server was entered or changed meanwhile, and what was read does not have it
             self.refresh(self.desk.clock(), 0)
 
+    def outdated(self):
+        """What was read last has not all that is asked for now, and the next look at a page has it read again."""
+        with self.lock:
+            self.checked, self.tried, self.asked, self.era = self.desk.clock(), 0, 0, self.era + 1
+
     def close(self):
         with self.lock:
             self.closed = True
@@ -155,6 +174,8 @@ class Shelf:
             self.rows, self.seen = [r for r in self.rows if r["server"] in self.heard], self.seen + 1
             self.asked = self.tried = 0
             self.asking = None   # what is still asked at the old address may take its time there
+            self.met = {s: url for s, url in self.met.items() if url == self.desk.settings["servers"].get(s, {}).get("url")}
+            self.labels = {s: (0, words) for s, (_, words) in self.labels.items() if s in self.met}
             self.rest, self.roots, self.homes, self.era = {}, {}, {}, self.era + 1
 
     def queue(self, now, old=FRESH) -> list:
@@ -181,11 +202,64 @@ class Shelf:
                 self.rows, self.silent, self.seen, self.told_at = rows, silent, self.seen + 1, now
                 if self.asked == now:   # otherwise somebody wants to know it anew already
                     self.asked = self.desk.clock()
+                for r in rows:
+                    if r["download"]:
+                        self.whose[r["download"].upper()] = sections.OF[r["server"]]
+                for old in list(self.whose)[:-KNOWN]:
+                    del self.whose[old]
             stuck.sweep(self.desk, rows, silent)
+            self._categories(era, silent)
+            self._keep_sorts()
         finally:   # whatever happened, the next page asks again
             with self.lock:
                 if self.asking is threading.current_thread():
                     self.asking = None
+
+    def _categories(self, era, silent):
+        """What the servers call their downloads in the programs that load them. That seldom changes. Of the whole answer
+        only these words are kept: the logins stand beside them."""
+        for name in arr.NAMES:
+            at, known = self.labels.get(name, (0, set()))
+            if not self.desk.has(name) or name in silent or self.desk.clock() - at < stuck.ROOTS:
+                continue
+            try:
+                server = self.server(name)
+                found = server.ask("downloadclient", timeout=QUIET / 2)
+                words = {str(f.get("value") or "").strip().casefold() for c in found or () for f in c.get("fields") or () if f.get("name") in sections.CATEGORIES[name]} - {""}
+            except (arr.Silent, self.refused, AttributeError, TypeError):
+                at, words, met = self.desk.clock() - stuck.ROOTS + AGAIN, known, self.met.get(name)
+            else:
+                at, met = self.desk.clock(), server.url
+            with self.lock:
+                if era == self.era:
+                    self.labels[name] = at, words
+                    if met:
+                        self.met[name] = met
+
+    def _keep_sorts(self):
+        """Hashes and categories and no title, and written only when there is something new among them."""
+        with self.lock:
+            sorts = {"format": store.FORMAT, "words": {s: [url, sorted(self.labels[s][1])] for s, url in self.met.items() if s in self.labels}, "whose": dict(self.whose)}
+            if sorts == self.sorts:
+                return
+            self.sorts = sorts
+        try:
+            store.write_json(self.desk._path("sorts.json"), sorts)
+        except OSError as error:   # a full disk: it is known until the desk is started again
+            self.trouble(f"sorts: {store.fault(error)}")
+
+
+    def sorter(self):
+        """Tells of a torrent whose section it is. It takes no lock: who asks holds that of the torrents. A word that two
+        servers use for their downloads tells nothing. While a server of a section that is switched off has never told what it
+        calls its own, whatever nobody can assign may be of that section and counts as that."""
+        known, off = {}, sections.off(self.desk)
+        rest = next((of for server, of in sections.OF.items() if of in off and server not in self.met and self.desk.has(server)), "")
+        for server, (_, words) in list(self.labels.items()):
+            for word in words:
+                known[word] = sections.OF[server] if known.get(word, sections.OF[server]) == sections.OF[server] else ""
+        whose, known = self.whose, {w: s for w, s in known.items() if s}
+        return lambda row: sections.of_torrent(row, whose, known) or rest
 
     def _answers(self, era) -> tuple:
         rows, silent = [], {}
@@ -272,7 +346,7 @@ class Shelf:
             for row in rows:
                 self.decided["hidden"][row["key"]] = {"title": (row["title"] or row["release"])[:200], "at": now}
             self._keep()
-        self.desk.records.note(count=len(rows), title=self.told(rows[0].get("server"), rows[0].get("n"), rows[0]["title"] or rows[0]["release"]) if len(rows) == 1 else "")
+        self.desk.records.note(count=len(rows), title=self.told(rows[0].get("server"), rows[0].get("n"), rows[0]["title"] or rows[0]["release"]) if len(rows) == 1 else "", section=sections.OF.get(rows[0].get("server"), "") if len({r.get("server") for r in rows}) == 1 else "")
 
     def _keep(self):
         store.write_json(self.desk._path("decided.json"), self.decided)
@@ -344,14 +418,16 @@ class Shelf:
         return "" if item and item["protocol"] == "torrent" and self.desk.settings["veil"] else title   # Transmission has not told of it yet, so nobody knows
 
     def jobs(self) -> list:
+        """For the pages, with the title as it may be told."""
         with self.lock:
-            return [{k: v for k, v in job.items() if k != "told"} for job in self.work.values() if not self._old(job, self.desk.clock())]
+            return [{**{k: v for k, v in job.items() if k != "told"}, "title": job["title"] and job["told"]} for job in self.work.values() if not self._old(job, self.desk.clock())]
 
-    def clear(self):
-        """What somebody has read about works that ended badly is not shown again."""
+    def clear(self, of):
+        """What somebody has read about works that ended badly is not shown again. Of a section in `of`: that of another one
+        was not on the page."""
         with self.lock:
             for job in self.work.values():
-                job["read"] = job["read"] or job["state"] != "runs"
+                job["read"] = job["read"] or job["state"] != "runs" and sections.OF.get(job["server"], "") in of
 
     def under_way(self) -> dict:
         """{(server, number of a download): (what is being done with it, how much of that in percent)}, and "gone" for one
@@ -386,7 +462,7 @@ class Shelf:
                 except Exception as error:   # a line that would run for ever helps nobody
                     fault, end = error, {"state": "failed", "code": "inside", "detail": type(error).__name__}
                 job.update(end, at=self.desk.clock())
-                self.desk.records.worked(job["id"], job["told"], *(told or (job["state"], job["code"], job["detail"])))
+                self.desk.records.worked(job["id"], job["told"], *(told or (job["state"], job["code"], job["detail"])), sections.OF.get(job["server"], ""))
                 self.asked = 0
                 if fault:
                     self.trouble(f"{job['what']}: {store.fault(fault)}")

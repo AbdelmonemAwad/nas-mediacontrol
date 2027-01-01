@@ -52,6 +52,7 @@ jobs:
       - name: The page and the shell scripts
         run: |
           for script in mediacontrol/static/*.js; do node --check "$script"; done
+          (cd mediacontrol/static && cat $(sed -n 's/^<script src="\([a-z]*\.js\)".*/\1/p' index.html)) > /tmp/page.js && node --check /tmp/page.js   # they share one scope
           for script in mediacontrol/runner.sh packaging/synology/scripts/*; do dash -n "$script" && bash -n "$script"; done
           bash -n packaging/synology/build.sh
           shellcheck --severity=warning mediacontrol/runner.sh packaging/synology/build.sh packaging/synology/scripts/*

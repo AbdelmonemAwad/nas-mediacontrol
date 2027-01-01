@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 
 from library_check.__main__ import GROUPS
 
-from . import __version__, addons, engine, judge, notify, store
+from . import __version__, addons, engine, judge, notify, sections, store
 from .apps import Apps
 from .records import ENDS, Records
 from .shelf import Shelf
@@ -42,7 +42,7 @@ KEEP = 30             # runs kept for each tool
 OUTPUT = 4_000_000    # an output file is cut to half of this when it grows past it
 GOOD = ("finished", "warnings")
 SETTINGS = {"language": "en", "collection_language": "", "servers": {}, "tools": {}, "addons": {}, "names": [], "out": "", "art": "", "limit": 90,
-            "message": {"on": False, "url": "", "time": "08:00"}, "address": "", "guard": {"more": [], "free": []}, "share_hours": {}, "veil": [], "folders": []}
+            "message": {"on": False, "url": "", "time": "08:00"}, "address": "", "guard": {"more": [], "free": []}, "share_hours": {}, "veil": [], "folders": [], "sections": dict(sections.DEFAULT)}
 # What the desk can speak to, and how each lets it in: by a key, or by a name with a password, which may both be empty.
 SERVERS = {"radarr": "key", "sonarr": "key", "lidarr": "key", "transmission": "login", "plex": "key", "prowlarr": "key", "bazarr": "key", "jackett": "key", "sabnzbd": "key", "slskd": "key"}
 STATE = {"running": {}, "queue": [], "planned": {}, "runs": {}, "message_day": "", "logs": {}}
@@ -257,7 +257,8 @@ class Desk:
             env[server.upper() + "_URL"] = self.settings["servers"][server]["url"]
             env[server.upper() + "_KEY_FILE"] = self._path("keys", server)
         if "PLEX_URL" in env:
-            env["PLEX_FILMS"] = ",".join(self.settings["servers"]["plex"].get("films", ()))
+            plex = self.settings["servers"]["plex"]
+            env["PLEX_FILMS"] = ",".join(f for f in plex.get("films", ()) if f not in plex.get("videos", ()))
         return env
 
     def other_art(self):
@@ -265,7 +266,7 @@ class Desk:
         self.settings["art"] = secrets.token_urlsafe(18)
         self.save_settings()
 
-    def set_server(self, server, url, key, page="", films=None, user="", more=None):
+    def set_server(self, server, url, key, page="", films=None, user="", more=None, videos=None):
         """A changed address needs its key again: the one that is kept could otherwise be sent to a stranger."""
         old, login = self.settings["servers"].get(server, {}), SERVERS[server] == "login"
         before = old.get("url"), old.get("user"), self.key(server)
@@ -286,7 +287,7 @@ class Desk:
                 raise Refused("key_needed")
             self.settings["servers"][server] = {"url": url, "page": page, **({"user": user[:100]} if login else {})}
             if server == "plex":   # the film libraries are read for the evening and for the tools, and of the others only what the page of Plex shows
-                for part, given in (("films", films), ("more", more)):
+                for part, given in (("films", films), ("more", more), ("videos", videos)):
                     self.settings["servers"][server][part] = [str(f) for f in (old.get(part, ()) if given is None else given) if re.fullmatch(r"[0-9]{1,6}", str(f))][:40]
         self.save_settings()
         for part in (self.shelf, self.apps, *([self.torrents] if server == "transmission" else [])):
@@ -989,9 +990,10 @@ class Desk:
         return set(self._seen(name)["fresh"])
 
     def new(self, name, now) -> int:
-        """How many of the open findings nobody has seen yet."""
-        fresh = self.fresh(name)
-        return sum(self.mark(r) in fresh for r in self.findings(name, now)) if fresh else 0
+        """How many of the open findings nobody has seen yet, of the sections that are shown: of another one the pages could not
+        tell what is new."""
+        fresh, off = self.fresh(name), sections.off(self)
+        return sum(self.mark(r) in fresh and sections.of_row(r, self.tools[name].get("ignore")) not in off for r in self.findings(name, now)) if fresh else 0
 
     def all_seen(self):
         for name in self.tools:
@@ -1030,10 +1032,10 @@ class Desk:
             raise Refused("no_row")
         table = self.aside(name, now)
         old = table.setdefault(group, {}).get(number, {"codes": {}})["codes"]
-        limit = now + days * 86400 if days else None
-        table[group][number] = {"codes": {**old, **{c: None if old.get(c, 0) is None else limit for c in self.codes(row)}}, "title": row["title"], "where": row["where"], "at": now}
+        limit, section = now + days * 86400 if days else None, sections.of_row(row, self.tools[name].get("ignore"))
+        table[group][number] = {"codes": {**old, **{c: None if old.get(c, 0) is None else limit for c in self.codes(row)}}, "title": row["title"], "where": row["where"], "at": now, **({"section": section} if section else {})}
         store.write_json(self.folder(name, "aside.json"), table)
-        self.records.note(title=judge.in_language(row["title"], self.settings["language"]))
+        self.records.note(title=judge.in_language(row["title"], self.settings["language"]), section=section)
         return old
 
     def put_back(self, name, group, number, now, before=None):
@@ -1046,7 +1048,11 @@ class Desk:
         if not entry["codes"]:
             del table[group][number]
         store.write_json(self.folder(name, "aside.json"), table)
-        self.records.note(title=judge.in_language(entry["title"], self.settings["language"]))
+        self.records.note(title=judge.in_language(entry["title"], self.settings["language"]), section=self.section_of(name, group, entry))
+
+    def section_of(self, name, group, entry) -> str:
+        """The section of something that was left out. Before 0.8 it was not written down, and the group tells it."""
+        return entry.get("section") or (sections.GROUPS.get(group, "") if self.tools[name].get("ignore") else "")
 
     def import_aside(self, name, given, now) -> int:
         """The ignore file of the command line, added to what is there."""

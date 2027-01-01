@@ -23,6 +23,7 @@ from collections import Counter, deque
 
 from . import store
 from .rhythm import Rhythm
+from .sections import PROGRAMS
 from .wire import clean
 
 BOOKS = {"deeds": "deeds.log", "faults": "faults.log"}
@@ -36,6 +37,7 @@ FLOOD = 300          # new faults in one hour: a visitor can bring some of them 
 SURE = ("done", "odd", "stopped", "part", "refused", "failed", "broken")   # how a deed can end; until then it "runs". One that is "odd" was done, and there is something to know about it
 BAD = ("part", "refused", "failed", "broken")
 AWAY = ("server_silent", "server_slow", "key_refused", "not_let_in")   # the server itself is out of reach, whatever it was asked
+PLAIN = ("server_set", "server_removed", "settings", "test")   # what was done to the desk itself is told whichever sections are shown
 OLDER = {"signed_in": "login", "torrent_added": "torrent_add", "tool_added": "add", "tool_removed": "remove", "tool_back": "give_back", "imported": "import", "put_back": "back", "decided": "decide"}   # as versions before this one called them
 
 
@@ -253,7 +255,7 @@ class Records:
 
     def _row(self, n, row):
         """One of the things a deed was done with, and what came of it."""
-        self._write("deeds", {"n": n, "row": {"title": _short(row.get("title"), 200), "state": row.get("state") or "done", "code": str(row.get("code") or ""), "detail": _short(row.get("detail"))}})
+        self._write("deeds", {"n": n, "row": {"title": _short(row.get("title"), 200), "state": row.get("state") or "done", "code": str(row.get("code") or ""), "detail": _short(row.get("detail")), **({"section": row["section"]} if row.get("section") else {})}})
 
     # ---- works that go on after the answer
 
@@ -275,18 +277,18 @@ class Records:
             if not works:
                 self._close(n)
 
-    def worked(self, work, title, state, code="", detail=""):
+    def worked(self, work, title, state, code="", detail="", section=""):
         """One of them is over. That can be before its deed was told of it, and another deed may ask for the same work."""
         state = "stopped" if code == "stopped" else state   # somebody wanted that
         with self.lock:
-            self.early[work] = title, state, code, detail
+            self.early[work] = title, state, code, detail, section
             for old in list(self.early)[:-200]:
                 del self.early[old]
             for n in self.jobs.pop(work, ()):
                 entry = self.books["deeds"].get(n)
                 if not entry or entry["state"] in SURE or work not in entry.get("left", ()):
                     continue
-                self._row(n, {"title": title, "state": state, "code": code, "detail": detail})
+                self._row(n, {"title": title, "state": state, "code": code, "detail": detail, "section": section})
                 entry["left"].discard(work)
                 if not entry["left"]:
                     self._close(n)
@@ -391,11 +393,25 @@ class Records:
             if self.unread():
                 self.seen = self.deed("log_read")
 
-    def unread(self) -> int:
+    @staticmethod
+    def _told(entry, off):
+        """A deed without what belongs to the sections in `off`, or None when nothing is left of it. The title of a film must
+        not stand in the book while the films are hidden; that something was done to a program as a whole may."""
+        if not off or "what" not in entry or entry["what"] in PLAIN:
+            return entry
+        rows, own = [r for r in entry["rows"] if r.get("section") not in off], entry.get("section") or PROGRAMS.get(entry["server"], "") or ("films" if entry["what"] in ("decide_fine", "decide_parts") else "")
+        less = len(entry["rows"]) - len(rows)
+        if own in off and (entry["title"] or entry["rows"]) or less and not rows:
+            return None
+        if own in off:   # the program is named, and not what it said: that can be the path of a film
+            return {**entry, "detail": ""}
+        return {**entry, "rows": rows, "count": max(entry["count"] - less, 0), "title": "", "detail": ""} if less else entry   # both can be of one that is left out
+
+    def unread(self, off=()) -> int:
         """Faults, and deeds that ended badly after the page had its answer, since somebody looked last."""
         with self.lock:
             looked = self.books["deeds"].get(self.seen, {}).get("at", 0)   # what was still going on then can have ended since
-            late = [e for e in self.books["deeds"].values() if e["state"] in ("part", "failed", "broken") and (e["rows"] or "run" in e or e.get("stays"))]
+            late = [e for e in self.books["deeds"].values() if e["state"] in ("part", "failed", "broken") and (e["rows"] or "run" in e or e.get("stays")) and self._told(e, off)]
             return sum(n > self.seen for n in self.books["faults"]) + sum(e["n"] > self.seen or (e["end"] or 0) > looked > 0 for e in late)
 
     def refuses(self, server) -> bool:
@@ -412,14 +428,16 @@ class Records:
         with self.lock:
             return next((e["n"] for e in reversed(self.books["deeds"].values()) if e.get("run") == run), 0)
 
-    def page(self, book, state="", program="", words="", start=0, one=0, most=MANY, since=0) -> dict:
+    def page(self, book, state="", program="", words="", start=0, one=0, most=MANY, since=0, off=()) -> dict:
         """The newest first. Among the faults stand also the deeds that were not done, or not wholly. `one` is the number of
-        the entry that should be on the page that is given, and `since` leaves out what was over before that time."""
+        the entry that should be on the page that is given, and `since` leaves out what was over before that time. Of the
+        sections in `off` nothing is told but how many entries were left out."""
         with self.lock:
             wiped = next((e for e in reversed(self.books["deeds"].values()) if e["what"] == "log_cleared" and e["title"] == "faults"), {"n": 0, "at": 0})   # what was cleared there stays among the operations
             deeds = [e for e in self.books["deeds"].values() if e["what"] != "log_read" and (book == "deeds" or e["state"] in BAD and (e["n"] > wiped["n"] or (e["end"] or e["at"]) > wiped["at"]))]
             rows = sorted([*deeds, *(self.books["faults"].values() if book == "faults" else ())], key=lambda e: (max(e["at"], e.get("last") or 0), e["n"]), reverse=True)
-            rows = [{k: v for k, v in e.items() if k not in ("left", "noted", "stays")} | {"rows": list(e["rows"])} for e in rows]
+            told = [t for t in (self._told(e, off) for e in rows) if t]
+            left, rows = len(rows) - len(told), [{k: v for k, v in e.items() if k not in ("left", "noted", "stays")} | {"rows": list(e["rows"])} for e in told]
         wanted, rows = words.casefold().split(), [r for r in rows if self._kind(book, r) in ("runs", "now") or max(r["at"], r["end"] or 0, r.get("last") or 0, r.get("over") or 0) >= since]
         fits = [r for r in rows if (not program or program in (r["server"], r["tool"])) and all(w == f"#{r['n']}" or w in " ".join([r["title"], r["detail"], r.get("place", ""), r["server"], *(x["title"] for x in r["rows"])]).casefold() for w in wanted)]
         states = Counter(self._kind(book, r) for r in fits)
@@ -427,7 +445,7 @@ class Records:
         if one:
             start = next((at for at, r in enumerate(fits) if r["n"] == one), 0) // most * most
         start = start if 0 <= start < len(fits) else 0
-        return {"rows": fits[start:start + most], "start": start, "count": len(fits), "states": {"all": sum(states.values()), **states}, "programs": sorted({x for r in rows for x in (r["server"], r["tool"])} - {""})}
+        return {"rows": fits[start:start + most], "start": start, "count": len(fits), "states": {"all": sum(states.values()), **states}, "programs": sorted({x for r in rows for x in (r["server"], r["tool"])} - {""}), "left_out": left}
 
     @staticmethod
     def _kind(book, entry) -> str:

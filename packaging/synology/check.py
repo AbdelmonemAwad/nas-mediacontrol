@@ -9,7 +9,7 @@
 #
 """Looks through a finished package as DSM would, and starts what is in it. On Linux:
 
-    packaging/synology/check.py dist/NAS-MediaControl-0.7.1-0007-x86_64.spk
+    packaging/synology/check.py dist/NAS-MediaControl-0.8.0-0008-x86_64.spk
 
 It does what DSM does with the scripts, in a folder of its own and as whoever calls it: not as root. What only DSM
 can show - the notice about an unknown publisher, the icon on its desktop, the firewall - is not seen here."""
@@ -62,8 +62,10 @@ def layout(path):
     with tarfile.open(fileobj=io.BytesIO(files["package.tgz"]), mode="r:gz") as target:
         inside = {m.name.removeprefix("./"): m for m in target}
         read = {n: target.extractfile(inside[n]).read() for n in inside if inside[n].isfile() and n.startswith(("ui/", "conf/"))}
+        scripts = re.findall(r'<script src="([\w.]+)"', target.extractfile(inside["app/mediacontrol/static/index.html"]).read().decode("utf-8"))
         called = {found[1]: json.loads(target.extractfile(inside[name]).read())["name"] for name in inside if (found := re.fullmatch(r"app/mediacontrol/i18n/(\w+)\.json", name))}
-    for needed in ("app/mediacontrol/__main__.py", *(f"app/mediacontrol/static/{n}" for n in ("app.js", "base.js", "library.js", "tools.js", "font-400.woff2")), "app/mediacontrol/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
+    assert len(scripts) > 5, "the scripts of the page"
+    for needed in ("app/mediacontrol/__main__.py", *(f"app/mediacontrol/static/{n}" for n in (*scripts, "font-400.woff2")), "app/mediacontrol/addons/kometa/addon.ar.json", "app/library_check/i18n/ar.json", "python/bin/python3",
                    "doc/LICENSE", "doc/THIRD-PARTY.txt", *(f"doc/licences/{n}.txt" for n in LICENCES), json.loads(files["conf/resource"])["port-config"]["protocol-file"]):
         assert needed in inside, needed
     for name, member in inside.items():

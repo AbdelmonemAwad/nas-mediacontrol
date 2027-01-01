@@ -19,7 +19,7 @@ import time
 import unittest
 from unittest import mock
 
-from mediacontrol import torrents
+from mediacontrol import sections, torrents
 from mediacontrol.desk import Desk, Refused
 from mediacontrol.torrents import Keeper, Transmission, site_of
 from mediacontrol.wire import Silent
@@ -346,6 +346,8 @@ class Reading(Place):
         self.assertEqual(self.keeper.guarded_sites(NOW), [["example.org", 2]])
 
     def test_what_moves(self):
+        self.assertEqual(self.keeper.pulse([3, 1])["rows"], [])   # music is switched off, and nobody knows yet what these are
+        self.desk.settings["sections"] = dict.fromkeys(sections.NAMES, True)
         now = self.keeper.pulse([3, 1])
         self.assertEqual((sorted(r["id"] for r in now["rows"]), now["down"], now["up"], now["free"], now["slow"]), ([1, 3], 5_000_000, 0, 900 * GB, False))
         self.assertLess(len(now["rows"][0]), 19)

@@ -8,7 +8,7 @@
 #
 """Reads the whole library once and writes what the pages need of it into one small file:
 
-    python -m mediacontrol.look OUT.json      with RADARR_URL, RADARR_KEY_FILE and the same for SONARR and PLEX
+    python -m mediacontrol.look OUT.json      with RADARR_URL, RADARR_KEY_FILE and the same for SONARR, LIDARR and PLEX
 
 It is a program of its own because the answers of a large library take some hundred megabytes while they are read, and
 the desk that runs day and night should not keep them. It asks only; nothing is changed anywhere."""
@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from library_check.rules import seconds
 from library_check.sources import get, read, settled
 
-from . import store
+from . import sections, store
 from .wire import Stay
 
 SHORTEST = 45   # minutes; what is shorter is an extra of a series of films and no part of it
@@ -84,8 +84,10 @@ def plex(env) -> dict:
         request = urllib.request.Request(env["PLEX_URL"].rstrip("/") + path, headers={"X-Plex-Token": key, "Accept": "application/json"})
         with urllib.request.build_opener(Stay).open(request, timeout=300) as answer:
             return read(answer.read())["MediaContainer"]
-    films = {}
-    for section in filter(None, env.get("PLEX_FILMS", "").split(",")):
+    films, videos = {}, set()
+    with contextlib.suppress(OSError, ValueError, KeyError, AttributeError):   # one of other videos may have been picked as one of films before its kind was known, and it can hold ten thousand of them
+        videos = {str(d.get("key")) for d in ask("/library/sections").get("Directory", ()) if sections.kind_of(d) == "video"}
+    for section in (s for s in env.get("PLEX_FILMS", "").split(",") if s and s not in videos):
         for one in ask(f"/library/sections/{int(section)}/all?type=1&includeGuids=1").get("Metadata", ()):
             number = next((g["id"][7:] for g in one.get("Guid", ()) if g.get("id", "").startswith("tmdb://")), "")
             if number:
@@ -93,11 +95,21 @@ def plex(env) -> dict:
     return {"machine": ask("/identity").get("machineIdentifier", ""), "films": films}
 
 
+def music(artists) -> dict:
+    """How much there is, without a name. The songs that are wished for are those of the followed albums that have no file."""
+    every = [a.get("statistics") or {} for a in artists]
+    return {"artists": len(every), "followed": sum(bool(a.get("monitored")) for a in artists), "albums": sum(s.get("albumCount") or 0 for s in every), "songs": sum(s.get("trackFileCount") or 0 for s in every),
+            "wished": sum(max(0, (s.get("trackCount") or 0) - (s.get("trackFileCount") or 0)) for s in every), "size": sum(s.get("sizeOnDisk") or 0 for s in every)}
+
+
 def look(env, say=print) -> dict:
     env = settled(env)
     if env.get("PLEX_URL"):
         with contextlib.suppress(OSError), open(env["PLEX_KEY_FILE"], encoding="utf-8") as f:
             env["PLEX_KEY"] = f.read().strip()   # now, for the same reason
+    if env.get("LIDARR_URL") and env.get("LIDARR_KEY_FILE"):
+        with contextlib.suppress(OSError), open(env.pop("LIDARR_KEY_FILE"), encoding="utf-8") as f:
+            env["LIDARR_KEY"] = f.read().strip()
     out = {"format": FORMAT, "films": [], "sagas": [], "series": [], "disks": [], "plex": {}}
     if env.get("RADARR_URL"):
         say("at films")
@@ -117,6 +129,14 @@ def look(env, say=print) -> dict:
                     say(f"at series {len(out['series'])} {len(shows)}")
         out["disks"] = _disks([*out["disks"], *get(env, "SONARR", "diskspace")])
         say(f"series: {len(shows)}")
+    if env.get("LIDARR_URL"):
+        try:
+            say("at music")
+            out["music"] = music(get(env, "LIDARR", "artist", "/api/v1/"))
+            say(f"artists: {out['music']['artists']}")
+            out["disks"] = out["disks"] or _disks(get(env, "LIDARR", "diskspace", "/api/v1/"))
+        except (SystemExit, KeyError, TypeError, ValueError, AttributeError) as error:   # the films and the series are there without it
+            say(f"Lidarr gave no usable answer: {error if isinstance(error, SystemExit) else type(error).__name__}")
     if env.get("PLEX_URL"):
         try:
             say("at plex")
@@ -140,7 +160,7 @@ def _disks(rows) -> list:
 
 def main(argv) -> int:
     found = look(os.environ, lambda line: print(line, flush=True))
-    if not found["films"] and not found["series"]:
+    if not found["films"] and not found["series"] and not found.get("music"):
         print("nothing was read")
         return 1
     store.write(argv[0], json.dumps(found, ensure_ascii=False, separators=(",", ":")))

@@ -12,7 +12,7 @@
 // Transmission from here: all its torrents, one of them with its files, sources and limits, adding one, and its settings.
 
 /** How the list was left. It stays so while one torrent is looked at. */
-const flow = { state: 'all', site: '', label: '', words: '', sort: 'added', back: 1, start: 0, last: null };   // last: the speeds as they were a moment ago
+const flow = { section: '', state: 'all', site: '', label: '', words: '', sort: 'added', back: 1, start: 0, last: null };   // last: the speeds as they were a moment ago
 const STATES = ['all', 'loading', 'waits', 'sharing', 'stopped', 'checking', 'trouble', 'active'], SORTS = ['added', 'name', 'size', 'part', 'down', 'up', 'ratio', 'active', 'queue', 'site'];
 /** What stands under one another in the list. Each of these puts it in its order; those that are names or places begin with the first. */
 const TORRENT_COLUMNS = [['name', 'site', 'added', 'active'], ['part', 'queue'], ['down', 'up'], ['size', 'ratio']], FIRST_UP = ['name', 'site', 'queue'];
@@ -202,14 +202,14 @@ async function torrentsPage(mine, id, tab) {
   if (id === 'settings') return torrentSettings(mine);
   if (id) return torrentPage(mine, id, tab);
   let data = null, live = flow.last && Date.now() - flow.last.at < 60000 ? flow.last.live : {}, quiet = '', needy = [], asks = 0, stood = false, due = false, shown = new Map();   // quiet: why Transmission said nothing at the last beat
-  const chosen = new Map(), top = h('div'), said = h('div'), readings = h('dl', { class: 'tor-read' }), tabs = h('div', { class: 'tabs in', role: 'group', 'aria-label': t('torrent_state') }), picks = h('div', { class: 'tor-picks' }), need = h('div'), heads = h('div', { class: 'tor-heads', role: 'group', 'aria-label': t('torrent_sort') }),
+  const chosen = new Map(), top = h('div'), said = h('div'), readings = h('dl', { class: 'tor-read' }), tabs = h('div', { class: 'tabs in', role: 'group', 'aria-label': t('torrent_state') }), which = h('div', { class: 'which', role: 'group', 'aria-label': t('which_section') }), picks = h('div', { class: 'tor-picks' }), need = h('div'), heads = h('div', { class: 'tor-heads', role: 'group', 'aria-label': t('torrent_sort') }),
     list = h('ul', { class: 'tor', 'aria-label': t('torrents') }), none = h('div'), foot = h('div', { class: 'tor-foot' }), bar = h('div');
   const reading = () => !data || !data.taken && !data.silent, gone = () => !!data?.silent && !data.taken, narrow = () => !!(flow.words || flow.site || flow.label);
   const line = r => ({ ...r, ...live.rows?.get(r.hash) });
   const change = what => async value => { Object.assign(flow, { [what]: value, start: 0 }); await read(); };
   const order = async by => { Object.assign(flow, { back: flow.sort === by ? 1 - flow.back : FIRST_UP.includes(by) ? 0 : 1, sort: by, start: 0 }); await read(); };
   const words = h('input', { type: 'search', class: 'inp small', placeholder: t('torrents_search'), 'aria-label': t('torrents_search'), value: flow.words, oninput: () => { clearTimeout(words.wait); words.wait = setTimeout(async () => { if (mine !== turn) return; try { await change('words')(words.value); } catch (error) { if (!(error instanceof Wrong)) throw error; tell(error.message); } }, 350); } });
-  const showAll = () => button(t('torrents_all'), async () => { Object.assign(flow, { state: 'all', site: '', label: '', words: '', start: 0 }); words.value = ''; await read(); });
+  const showAll = () => button(t('torrents_all'), async () => { Object.assign(flow, { section: '', state: 'all', site: '', label: '', words: '', start: 0 }); words.value = ''; await read(); });
   const adding = async given => { if (await torrentAdd(data?.folders || [], given)) await read(); };
 
   const drawTop = () => {
@@ -228,6 +228,9 @@ async function torrentsPage(mine, id, tab) {
   };
   const drawSieve = () => {
     tabs.hidden = picks.parentNode.hidden = gone() || !!data?.taken && !data.states.all;
+    const kinds = Object.entries(data?.sections || {}).filter(([s, n]) => n > 0 || (s || '-') === flow.section).map(([s, n]) => [s || '-', n]), names = { '-': t('unsorted') };
+    which.hidden = gone() || reading() || kinds.length < 2 && !flow.section;
+    drawnAnew(which, [kinds, flow.section], () => [['', kinds.reduce((n, k) => n + k[1], 0)], ...Object.keys(SECTIONS).concat('-').flatMap(s => kinds.filter(k => k[0] === s))].map(([s, n]) => h('button', { type: 'button', 'aria-pressed': String(flow.section === s), title: s === '-' && t('unsorted_help'), onclick: doing(() => change('section')(s)) }, !s ? t('tab_all') : names[s] || of('sections', s), h('span', { class: 'n' }, number(n)))));
     drawnAnew(tabs, [reading(), data?.states, flow.state], () => STATES.filter(s => reading() || data.states[s] || s === 'all' || s === flow.state).map(s => h('button', { type: 'button', 'aria-pressed': String(flow.state === s), onclick: doing(() => change('state')(s)) }, of('torrent_filters', s), !reading() && h('span', { class: s === 'trouble' && data.states[s] ? 'n bad' : 'n' }, number(data.states[s] || 0)))));
     const site = ([s, n]) => h('option', { value: s || '-', selected: flow.site === (s || '-') }, `${s || t('source_unknown')} (${number(n)})`), sites = data?.sites || [], held = sites.filter(s => s[2]), open = sites.filter(s => !s[2]);
     const from = () => h('select', { class: 'inp small', name: 'site', 'aria-label': t('torrent_site'), onchange: e => change('site')(e.target.value) }, h('option', { value: '' }, t('all_sources')), held.length && open.length ? [h('optgroup', { label: t('guard') }, held.map(site)), h('optgroup', { label: t('torrents_open') }, open.map(site))] : sites.map(site));
@@ -282,28 +285,29 @@ async function torrentsPage(mine, id, tab) {
     const block = (title, text, ...more) => h('div', { class: 'tor-none' }, h('h2', {}, title), h('p', {}, text), h('div', { class: 'row' }, more));
     if (reading()) { drawnAnew(none, 'reading', () => [h('ul', { class: 'tor tor-bones', 'aria-hidden': 'true' }, [58, 71, 46, 64, 52, 69, 43].map(v => h('li', {}, h('span'), h('div', {}, h('span', { class: 'bone', css: { '--v': v } }), h('span', { class: 'bone', css: { '--v': v / 2 } })), h('div', {}, h('span', { class: 'bone', css: { '--v': 70 } }), h('span', { class: 'bone' })), h('div', {}, h('span', { class: 'bone' })), h('div', {}, h('span', { class: 'bone' })), h('span')))), h('p', { class: 'dim', role: 'status' }, t('torrents_reading'))]); return; }
     const all = data.states.all, named = flow.words && flow.state === 'all' && !flow.site && !flow.label;
-    drawnAnew(none, [gone() && data.silent, !data.rows.length, all, flow.state, flow.words, narrow()], () => gone() ? torrentGone(data.silent, t('torrents_asked_again'), torrentKnock)
-      : data.rows.length ? '' : !all && !narrow() ? block(t('torrents_empty'), t('torrents_empty_text'), button([icon('plus'), t('torrent_add')], () => adding(), { class: 'btn' })) : flow.state === 'trouble' && !narrow() ? calm(t('torrents_fine'), t('torrents_fine_text'), showAll())
-        : block(t(narrow() ? 'torrents_none' : 'torrents_none_state'), named ? sentence('torrents_none_words', { words: flow.words }) : t(narrow() ? 'torrents_none_text' : 'torrents_none_state_text'), showAll()));
+    drawnAnew(none, [gone() && data.silent, !data.rows.length, all, flow.state, flow.words, narrow(), flow.section], () => gone() ? torrentGone(data.silent, t('torrents_asked_again'), torrentKnock)
+      : data.rows.length ? '' : !all && !narrow() && !flow.section ? block(t('torrents_empty'), t('torrents_empty_text'), button([icon('plus'), t('torrent_add')], () => adding(), { class: 'btn' })) : flow.state === 'trouble' && !narrow() ? calm(t('torrents_fine'), t('torrents_fine_text'), showAll())
+        : block(t(narrow() || !all ? 'torrents_none' : 'torrents_none_state'), named ? sentence('torrents_none_words', { words: flow.words }) : t(narrow() || !all ? 'torrents_none_text' : 'torrents_none_state_text'), showAll()));
   };
   const draw = () => {
     drawNeed(); drawHeads(); drawNone();
     drawRows(reading() ? [] : listed());
     list.hidden = !shown.size;
     const from = data ? data.start + 1 : 0, to = data ? data.start + data.rows.length : 0, turned = by => async () => { flow.start = Math.max(0, flow.start + by); await read(); window.scrollTo(0, 0); };
-    drawnAnew(foot, [reading(), gone(), data?.count, data?.size, data?.veiled, from, to, shown.size], () => !reading() && !gone() && [data.count > 0 && h('span', { class: 'n' }, data.count > data.rows.length ? t('from_to', { from: number(from), to: number(to), all: number(data.count) }) : many('torrents', data.count), t('comma'), size(data.size)), data.veiled > 0 && h('span', { class: 'faint' }, many('veiled', data.veiled)), h('span', { class: 'row' }, shown.size > 0 && button(t('choose_page'), async () => { for (const r of listed()) chosen.set(r.hash, r); draw(); }, { class: 'btn small quiet tor-mid' }),
+    drawnAnew(foot, [reading(), gone(), data?.count, data?.size, data?.veiled, counts.hidden, from, to, shown.size], () => !reading() && !gone() && [data.count > 0 && h('span', { class: 'n' }, data.count > data.rows.length ? t('from_to', { from: number(from), to: number(to), all: number(data.count) }) : many('torrents', data.count), t('comma'), size(data.size)), data.veiled > 0 && [h('span', { class: 'faint' }, many('veiled', data.veiled)), offLine(counts.hidden, true)], h('span', { class: 'row' }, shown.size > 0 && button(t('choose_page'), async () => { for (const r of listed()) chosen.set(r.hash, r); draw(); }, { class: 'btn small quiet tor-mid' }),
       data.start > 0 && button(t('before_these'), turned(-100), { class: 'btn small' }), to < data.count && button(t('after_these'), turned(100), { class: 'btn small' }))]);
     drawBar();
   };
   const drawAll = () => { drawTop(); drawReadings(); drawSieve(); draw(); };
-  const stand = () => put(mine, h('div', { class: 'wrap tors' }, top, said, readings, tabs, h('div', { class: 'tor-sieve' }, seek(words), picks), need, heads, list, none, foot), bar);
+  const stand = () => put(mine, h('div', { class: 'wrap tors' }, top, said, readings, which, tabs, h('div', { class: 'tor-sieve' }, seek(words), picks), need, heads, list, none, foot), bar);
 
   /** The list anew. What is known of the rows from the last beat is younger than it, but for those that were just `changed`. */
   const read = async (changed = []) => {
     const n = ++asks;
     due = true;
     if (live.rows) live = { ...live, rows: new Map([...live.rows].filter(([hash]) => !changed.some(r => r.hash === hash))) };
-    const now = await get('torrents', { state: flow.state, site: flow.site, label: flow.label, words: flow.words, sort: flow.sort, back: flow.back, start: flow.start });
+    if (flow.section in SECTIONS && !shownSections().includes(flow.section)) flow.section = '';   // it was switched off since
+    const now = await get('torrents', { section: flow.section, state: flow.state, site: flow.site, label: flow.label, words: flow.words, sort: flow.sort, back: flow.back, start: flow.start });
     if (mine !== turn || n !== asks) return;   // somebody has asked for something else meanwhile
     if (!now.set) { data = now; put(mine, notSet('transmission')); return; }
     if (now.taken && !now.silent) {   // what the list is narrowed to can be gone by now, and nobody could choose it away
@@ -315,7 +319,7 @@ async function torrentsPage(mine, id, tab) {
     let bad = [];
     if (now.states.trouble && flow.state === 'all' && !narrow() && !now.start) {
       bad = now.rows.filter(r => r.error);
-      if (bad.length < Math.min(NEEDY, now.states.trouble)) bad = (await get('torrents', { state: 'trouble', sort: flow.sort, back: flow.back })).rows || [];
+      if (bad.length < Math.min(NEEDY, now.states.trouble)) bad = (await get('torrents', { section: flow.section, state: 'trouble', sort: flow.sort, back: flow.back })).rows || [];
       if (mine !== turn || n !== asks) return;
     }
     data = now; needy = bad.slice(0, NEEDY); due = false;
