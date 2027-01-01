@@ -9,6 +9,7 @@
 """A made-up Transmission with a few torrents, which it keeps in memory and does with what it is told. It is as careless as
 the real one: a call without `ids` is about all torrents, and an empty list of files is all files. Nothing in it is anybody's."""
 import base64
+import gzip
 import http.server
 import json
 import re
@@ -60,6 +61,7 @@ class House:
 
     def __init__(self, rows=None):
         self.torrents, self.settings, self.asked, self.lock = {t["id"]: t for t in (torrents() if rows is None else rows)}, dict(SETTINGS), [], threading.RLock()
+        self.packed = 0   # answers that went out packed
         self.word, self.mute, self.hold = WORD, 0, None   # the word of the session; answers with nothing but this error; an event that an answer waits for
         self.free, self.port, self.brings, self.says = 900 * GB, True, {}, None
         self.there = {self.settings["download-dir"]}   # the only paths at which there is something, as far as it is asked
@@ -185,6 +187,9 @@ def start(house, port=0):
             self.send(200, LOOSE.sub(lambda m: bytes.fromhex(m[1].decode()), json.dumps({"result": answer.pop("result", "success"), "arguments": answer}).encode()))
 
         def send(self, status, body, **more):
+            if status == 200 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                body, more = gzip.compress(body, 1), {**more, "Content-Encoding": "gzip"}
+                house.packed += 1
             self.send_response(status)
             for name, value in {"Content-Type": "application/json", "Content-Length": str(len(body)), **more}.items():
                 self.send_header(name, value)

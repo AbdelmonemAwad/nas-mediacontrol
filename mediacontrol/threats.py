@@ -22,7 +22,7 @@ import time
 from collections import Counter, defaultdict
 
 from . import arr, crates, insights, sections, store
-from .torrents import LONG, SHORT, kept, owner, place
+from .torrents import LONG, SHORT, kept, mostly, owner, place
 from .wire import Silent
 
 LEVELS = ("danger", "suspect", "odd")
@@ -906,13 +906,16 @@ class Watch:
             counts[self._state(f)][f["level"]] += 1
             for name, table in whence.items() if not f["hidden"] and not f["trusted"] else ():
                 if f[name]:
-                    one = table.setdefault(f[name], {name: f[name], "count": 0, "odd": 0, "private": False})
+                    one = table.setdefault(f[name], {name: f[name], "count": 0, "odd": 0, "private": 0})
                     one["odd" if f["level"] == "odd" else "count"] += 1
-                    one["private"] = one["private"] or f["private"]
+                    one["private"] += bool(f["private"])
         rows = [f for f in rows if self._state(f) == ("open" if state == "odd" else state) and (state not in ("open", "odd") or (f["level"] == "odd") == (state == "odd")) and (not level or f["level"] == level) and (not site or not f["hidden"] and f["site"] == ("" if site == "-" else site))]
         parts = Counter(f["section"] for f in rows)
         rows = self._ordered(f for f in rows if of is None or f["section"] in of)
         number = number if 0 <= number * PAGE < len(rows) else 0
+        known = self.desk.origins.book().private
+        for site, one in whence["site"].items():
+            one["private"] = site in known or mostly(one["private"], one["count"] + one["odd"])
         top = {name: sorted(table.values(), key=lambda one: (-one["count"], -one["odd"], one[name]))[:TOP] for name, table in whence.items()}
         return {"rows": [self._told(f) for f in rows[number * PAGE:(number + 1) * PAGE]], "count": len(rows), "page": number, "pages": max(1, -(-len(rows) // PAGE)), "counts": counts, "sections": dict(parts), "sites": top["site"], "groups": [{k: v for k, v in one.items() if k != "private"} for one in top["group"]],
                 "looked": self.looked(), "hidden": sections.hidden(self.desk)}

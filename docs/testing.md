@@ -31,7 +31,7 @@ This page says what was run and with what. What is not named here was not tried.
 
 On DSM 7.2.1, with a library of several thousand films:
 
-- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0, 0.7.1, 0.8.0, 0.9.0, 0.9.1 and 0.9.2 were installed through **Manual Install**, each over the one before. The
+- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0, 0.7.1, 0.8.0, 0.9.0, 0.9.1, 0.9.2 and 0.10.0 were installed through **Manual Install**, each over the one before. The
   sign-in, the servers, the schedule, what was found and what was left out all stayed.
 - The nightly check ran by its schedule and took about 30 seconds.
 - Films were taken into the library from the page, and Radarr had them in it afterwards. A search for a better copy listed what
@@ -41,6 +41,22 @@ On DSM 7.2.1, with a library of several thousand films:
   numbers, and the torrents of what is switched off are only counted. An answer took less than 0.2 seconds, and that of the apps 1.4.
 - With the right to the download folder, the length and sound of real downloads were read, an archive in 86 parts was recognised as
   whole and stored, and films in two parts and on two discs were named as such.
+- Version 0.9.2 had looked through the names of the files of a few thousand torrents about four hours after it was installed.
+- With 0.10.0 the history of Radarr, which goes back more than two years, was read in under two minutes and that of Sonarr after it. The page of the sources,
+  the copies of films and of episodes, and the pages of a film and of a series were opened with what they really hold. More than a hundred
+  films and episodes with several files were gone through one by one: no file was called superfluous, and several films that Plex had
+  taken for another one were named as such. What was wrong there is put right in 0.10.1.
+
+## New in 0.10.1
+
+- Each of the corrections has a test that fails without it: an answer that comes packed, is cut off, is no such answer or opens to one without an end;
+  two files that are called alike, with a server that calls the folders like Plex and with one that does not; addresses before a name, and
+  titles that only look like one; and a public site with a torrent that carries the mark of a private one.
+- How a busy Transmission hands out its list was measured on the NAS: packed it was half a megabyte instead of more than four, and nearly all of the
+  time went into sending it. It took a minute once and six seconds another time.
+
+**Not done yet:** the files of all torrents were not read on the NAS so far, so no copy was called superfluous there, and that verdict is
+checked with made-up libraries only.
 
 ## New in 0.10.0
 
@@ -75,8 +91,7 @@ Everything here ran against the stand-ins, on Python 3.11, one part of the tests
 - A torrent whose files or comment Transmission could not tell did not keep the others from being read. While it gave no answer for a whole day, it was asked
   about thirty times, with pauses that doubled up to an hour.
 
-**Not done yet:** the pages were not used with the keyboard alone or a screen reader. Nothing of it was run against a
-real Plex, Radarr, Sonarr or Transmission, so how long the first reading takes on a NAS is not known.
+**Not done yet:** the pages were not used with the keyboard alone or a screen reader. What of it was seen on a NAS stands [above](#on-a-synology-nas).
 
 ## New in 0.9.0
 
@@ -112,8 +127,8 @@ Everything here ran against the stand-ins, except for the last point.
   dangerous, a program with the name of an episode, and a handful suspicious: none of them was a film, an episode or a song.
   Before that the menus of Blu-ray discs filled the list of what is unusual, and they are no longer named.
 
-**Not done yet:** it was not used with the keyboard alone or a screen reader, and apart from the rules nothing of it was checked beside a real Transmission,
-Radarr, Sonarr or Lidarr.
+**Not done yet:** it was not used with the keyboard alone or a screen reader. On a NAS it looked through the torrents and showed what it found, and none of
+what can be done about a finding was done there.
 
 ## New in 0.8.0
 
@@ -141,8 +156,8 @@ figures of a real Lidarr.
 
 ## Not tried on real servers yet
 
-- Everything that is [new in 0.10.0](#new-in-0100) and, apart from its rules, [in 0.9.0](#new-in-090), and of what is [new in 0.8.0](#new-in-080) the other
-  videos and the figures of music.
+- A copy that is called superfluous, what can be done about a suspicious file, and of what is [new in 0.8.0](#new-in-080) the other videos and the
+  figures of music.
 - Taking in episodes and albums from the page.
 - Unpacking and deleting a download.
 - Most changes in Transmission besides starting a torrent, and any change in Lidarr, Prowlarr, Bazarr, Jackett or Plex from the page.

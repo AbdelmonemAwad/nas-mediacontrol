@@ -23,6 +23,7 @@ import os
 import re
 import threading
 import time
+from bisect import bisect_right
 from collections import Counter, defaultdict
 
 from library_check.rules import LANGUAGE_OF, LANGUAGES, track_language
@@ -67,7 +68,7 @@ MEANT = {"extended", "directors", "director", "s", "cut", "edition", "theatrical
 # In a name without a year a title ends at the latest where one of these stands, or the name of a language.
 ENDS = re.compile(r"internal|dubbed|subbed|dl|complete|retail|hybrid|10bit|ddp?\d*|nf|amzn|dsnp|hmax|itunes|season|sample|ts|cam|hdcam|\w*rip|ws|fs|pal|ntsc|vostfr|truefrench|ita|eng|ger|fre|spa|rus|\w*subs?")
 NOTHING = {"film", "movie", "video", "feature", "main", "title", "disc", "disk", "stream"}   # names that say nothing
-EPISODE = re.compile(r"(?<![^\W_])s(\d{1,4})[ ._-]*e(\d{1,4})((?:[ ._]?-?[ ._]?e\d{1,4}|-\d{1,3}(?![\dpi]))*)|(?<![^\W_])(\d{1,2})x(\d{2,3})(?![^\W_])", re.I)
+EPISODE = re.compile(r"(?<![^\W_])s(\d{1,4})[ ._-]*e(\d{1,4})((?:[ ._]?-?[ ._]?e\d{1,4}|-\d{1,3}(?![\dpi]))*)|(?<![^\W_])(\d{1,2})x(\d{2,3})(?![^\W_])|(?<![^\W_])cap[. _]*(\d{1,2})(\d{2})(?:_\6(\d{2}))?(?![^\W])", re.I)   # the last one is how some in Spain count: 314 is the fourteenth of the third
 SEASON = re.compile(r"(?:season|series|staffel|saison|temporada|s)[ ._-]*\d+|specials?", re.I)
 # Somebody who talks about the film, or who tells what is to be seen, is not its sound, and neither is the music alone.
 DESCRIBED = re.compile(r"descri|deskri|beschreib|h\u00f6rfilm|impaired|\u043e\u043f\u0438\u0441\u0430\u043d|\u0442\u0438\u0444\u043b\u043e|\u89e3\u8bf4|\u89e3\u8aaa|\u0648\u0635\u0641", re.I)
@@ -207,6 +208,7 @@ class Index:
 
     def __init__(self):
         self.files, self.films, self.by_number, self.series = defaultdict(list), {}, {}, {}
+        self.paths = {}   # {its server and its number: where that says it is}
 
     def film(self, m):
         file = m.get("movieFile") if m.get("hasFile") else None
@@ -214,13 +216,14 @@ class Index:
         self._file("radarr", m["id"], file or {})
 
     def show(self, s, files):
-        self.series[s["id"]] = {"of": s["id"], "title": s["title"], "titles": [s["title"]], "year": s.get("year") or 0, "language": (s.get("originalLanguage") or {}).get("name") or "", "min": s.get("runtime") or 0}
+        self.series[s["id"]] = {"of": s["id"], "title": s["title"], "titles": [s["title"], *(words(t.get("title")) for t in s.get("alternateTitles") or ())], "year": s.get("year") or 0, "language": (s.get("originalLanguage") or {}).get("name") or "", "min": s.get("runtime") or 0}
         for f in files:
             self._file("sonarr", s["id"], f)
 
     def _file(self, server, of, f):
         if f.get("path") and f.get("size") and f.get("id"):
             self.files[server, tail(f["path"]), f["size"]].append((of, f["id"]))
+            self.paths[server, f["id"]] = f["path"]
 
     def of(self, server, version):
         """(its film or series, its number) of a version that the server has, or None. One that could be two files is none."""
@@ -247,13 +250,19 @@ def group(entry, library, rows) -> dict:
 def assign(groups, index, served):
     """Tells for each version whether its server has this file, and for each group what the server knows of the film or the
     series. `served` are the servers that there are. What cannot be told is None."""
-    met = {}
+    met, alike = {}, Counter()
     for g in groups:
-        films, rows, doubles = g["section"] == "films", g["versions"], defaultdict(int)
+        server = "radarr" if g["section"] == "films" else "sonarr"
+        g["doubles"] = Counter((tail(v["path"]), v["size"]) for v in g["versions"])
+        for v in g["versions"]:
+            if g["doubles"][tail(v["path"]), v["size"]] == 1 and (f := index.of(server, v)):
+                alike[server] += 1 if index.paths[server, f[1]] == v["path"] else -1
+    for g in groups:
+        films, rows, doubles = g["section"] == "films", g["versions"], g.pop("doubles")
         server = "radarr" if films else "sonarr"
-        for v in rows:
-            doubles[tail(v["path"]), v["size"]] += 1
-        found = [index.of(server, v) if doubles[tail(v["path"]), v["size"]] == 1 else None for v in rows]
+        # Two that are called alike are told apart by their whole path, where most of the other files show that the server and
+        # Plex call the places by the same names.
+        found = [f if (f := index.of(server, v)) and (doubles[tail(v["path"]), v["size"]] == 1 or alike[server] > 0 and index.paths[server, f[1]] == v["path"]) else None for v in rows]
         first = next((f for f in found if f), None)
         about = index.films.get(g["tmdb"]) if films and g["tmdb"] else (index.by_number if films else index.series).get(first[0]) if first else None
         if first:   # it has one file for each film, and the others are not that one
@@ -277,7 +286,7 @@ def _bare(path) -> tuple:
     """(the name of a file without its ending, the folder whose name says what is in it)"""
     *above, name = re.split(r"[/\\]+", str(path))
     folder = next((f for f in reversed(above) if f and not SEASON.fullmatch(f)), "")
-    return re.sub(r"\.\w{2,4}$", "", name), folder
+    return insights.unsigned(re.sub(r"\.\w{2,4}$", "", name)), insights.unsigned(folder)
 
 
 def _plain(title) -> str:
@@ -296,6 +305,8 @@ def episodes_in(name):
         return None
     if found[4]:
         return int(found[4]), frozenset([int(found[5])])
+    if found[6]:
+        return int(found[6]), frozenset(range(int(found[7]), int(found[8] or found[7]) + 1)) or frozenset([int(found[7])])
     first, more = int(found[2]), [(mark, int(n)) for mark, n in re.findall(r"(e|-)(\d{1,4})", re.sub(r"-[ ._]?e", "-", found[3].lower()))]
     out = {first}
     for mark, n in more:
@@ -331,7 +342,9 @@ def _named(version, about, known) -> tuple:
             title = known[0]
         return _plain(title), year, None
     found, mark = episodes_in(name), EPISODE.search(name)
-    text = name[:mark.start()] if mark and re.search(r"[^\W_]", name[:mark.start()]) else folder
+    before = name[:mark.start()] if mark else ""
+    before = before.partition("[")[0] if mark and mark[6] else before   # there the quality stands in brackets before the number
+    text = before if re.search(r"[^\W_]", before) else folder
     year = next((int(y[0]) for y in reversed(list(insights.YEAR.finditer(text))) if y.start() > 1), 0)
     return _plain(re.sub(rf"(?<!\d){year}(?!\d)", " ", text) if year else text), year, found
 
@@ -889,7 +902,12 @@ class Copies:
         if self.closed or now - self.began < CALM or not keeper.ready() or now < max(self.next, keeper.rest) and self.next - now <= HOUR or not self.groups():
             return
         rows, era = keeper.rows, keeper.era
-        new = sorted((n for n in rows if n not in self.sizes and not 0 < self.later.get(n, 0) - now <= 2 * DAY), key=lambda n: self.mute[n])
+        wanted = sorted({v["size"] for g in self.groups() for v in g["versions"]})
+
+        def far(size):   # one that is hardly larger than a copy is most likely the torrent of it, and whoever looks wants to know that first
+            near = bisect_right(wanted, size)
+            return not near or size - wanted[near - 1] > size / 50
+        new = sorted((n for n in rows if n not in self.sizes and not 0 < self.later.get(n, 0) - now <= 2 * DAY), key=lambda n: (self.mute[n], far(rows[n]["size"])))
         new = [n for n in new if self.mute[n] == self.mute[new[0]]][:max(1, FILLED >> self.mute[new[0]])] if new else []
         if not new:
             return self._save(rows)

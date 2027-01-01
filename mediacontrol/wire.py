@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 from library_check.sources import read
 
@@ -29,13 +30,21 @@ TRIAL = 45               # a test of an address waits so long: a busy program an
 
 def whole(answer, seconds, limit=LARGEST) -> bytes:
     """An answer to its end. The time that is given to a connection counts for each piece of it, and a server that sends a
-    little at a time would never be done."""
+    little at a time would never be done. One that comes packed is opened on the way, and is no longer than `limit` then."""
     end, parts = time.monotonic() + seconds, []
+    packed = zlib.decompressobj(31) if (answer.headers.get("Content-Encoding") or "").lower() == "gzip" else None
     while limit > 0 and (part := answer.read1(min(limit, 2**20))):
         if time.monotonic() > end:
             raise TimeoutError
+        if packed:
+            try:
+                part = packed.decompress(part, limit)
+            except zlib.error as error:
+                raise http.client.HTTPException("damaged") from error
         parts.append(part)
         limit -= len(part)
+    if packed and limit > 0 and not packed.eof:
+        raise http.client.HTTPException("cut off")
     return b"".join(parts)
 
 
