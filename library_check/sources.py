@@ -123,7 +123,12 @@ def number(word):
 
 
 def read(data):
-    return json.loads(data, parse_float=number, parse_constant=lambda word: None)
+    """An answer as data. A name on a disk can hold bytes that are no letter in any writing, and a server may hand them on
+    as they are. One such name does not make the other thousand unreadable."""
+    try:
+        return json.loads(data, parse_float=number, parse_constant=lambda word: None)
+    except UnicodeDecodeError:
+        return json.loads(data.decode("utf-8", "replace"), parse_float=number, parse_constant=lambda word: None)
 
 
 def _answer(request):

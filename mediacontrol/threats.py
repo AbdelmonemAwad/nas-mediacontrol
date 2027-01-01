@@ -526,7 +526,10 @@ class Watch:
         asked again later."""
         rows = self.desk.torrents.rows
         found = self._ask(server, {"ids": [h.lower() for h in hashes], "fields": [*FILES, *(WHOSE if any(h not in rows for h in hashes) else ())]}, patience)
-        if found is None:
+        if found is None:   # it may be one of these that it cannot answer for, so they come back one after the other, and the next are others
+            with self.lock:
+                for n, h in enumerate(hashes):
+                    self._wait(h, now + n * PAUSE, WAITS)
             return False
         with self.lock:
             self.first = [h for h in self.first if h not in hashes]

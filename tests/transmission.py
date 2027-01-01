@@ -20,6 +20,7 @@ USER, PASSWORD, WORD = "desk", "stand-in", "session-word"
 GB = 2**30
 KEY = "HIDDENKEYOFSOMEBODY0123456789abc"   # what stands in the addresses of private trackers, and may never leave the desk
 PRIVATE, OPEN = "private.example.org", "tracker.example.com"
+LOOSE = re.compile(rb"(?<!\\ud[89ab][0-9a-f]{2})\\udc([89a-f][0-9a-f])")   # half a letter in a name here is a byte that is no letter in the answer, as the real one sends it
 ANSWERS = {"torrent-start": 4, "torrent-start-now": 4, "torrent-stop": 0, "torrent-verify": 2}   # the status a torrent has afterwards
 
 
@@ -181,7 +182,7 @@ def start(house, port=0):
                 return self.send(409, b"<h1>409: Conflict</h1>", **{"X-Transmission-Session-Id": house.word})
             call = json.loads(body)
             answer = house.answer(call["method"], call.get("arguments") or {})
-            self.send(200, json.dumps({"result": answer.pop("result", "success"), "arguments": answer}).encode())
+            self.send(200, LOOSE.sub(lambda m: bytes.fromhex(m[1].decode()), json.dumps({"result": answer.pop("result", "success"), "arguments": answer}).encode()))
 
         def send(self, status, body, **more):
             self.send_response(status)
