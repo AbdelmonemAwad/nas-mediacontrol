@@ -297,6 +297,16 @@ class Hidden(House):
         self.show(films=False)
         self.assertEqual(named(), [])
 
+    def test_a_torrent_that_just_came(self):
+        """Nobody has read the list since, and the book names it all the same."""
+        self.client.torrents[20] = torrent(20, "Night.Fear.2015.New", labels=["cinema"])
+        self.post("torrents", {"what": "stop", "ids": [20]})
+        told = self.get("log?book=deeds")["rows"][0]
+        self.assertEqual((told["what"], told["title"], told["section"]), ("torrents_stop", "Night.Fear.2015.New", "films"))
+        self.desk.settings["veil"], self.client.torrents[21] = ["secret"], torrent(21, "Nobody.Should.Know", labels=["secret"])
+        self.post("torrents", {"what": "stop", "ids": [21]})
+        self.assertNotIn("Nobody.Should.Know", said(self.get("log?book=deeds")))
+
     def test_what_the_desk_did_itself(self):
         """A link whose files turn out to be those of a guarded torrent is stopped by the desk."""
         link, guarded = "magnet:?xt=urn:btih:" + "2a" * 20, "Night.Fear.2015.Kept"

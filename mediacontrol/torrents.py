@@ -656,6 +656,8 @@ class Keeper:
         shown = {r["hash"] for r in self._shown(about.values())}
         away = {i for i, r in about.items() if r["hash"] not in shown}   # one that the pages do not show is for them not there
         meant = {i: found[i] for i in ids if i in found and i not in away and (i not in names or names[i][0] == found[i]["hash"])}
+        if len(ids) == 1 and ids[0] in meant:   # one that came after the last reading has a name only now
+            self.desk.records.note(title=about[ids[0]]["name"], section=self.desk.shelf.sorter()(about[ids[0]]))
         left = kept(what, value, list(dict.fromkeys(t["id"] for t in meant.values())), now, lambda path: self._lies(server, path), lambda places: stuck.living(self.desk, places))
         why = {i: left[meant[i]["id"]] if i in meant else "gone" for i in ids if i not in meant or meant[i]["id"] in left}
         if "gone" in why.values():
