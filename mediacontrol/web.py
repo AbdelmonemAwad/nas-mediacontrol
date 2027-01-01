@@ -33,7 +33,7 @@ from .desk import SERVERS, Refused
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS = os.path.join(HERE, "i18n")
-FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "sections", "down", "torrents", "threats", "copies", "title", "origins", "apps", "tools", "log", "app")},
+FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "sections", "down", "torrents", "threats", "bin", "copies", "title", "origins", "apps", "tools", "log", "app")},
          **{f"/font-{n}.woff2": (f"font-{n}.woff2", "font/woff2") for n in ("400", "500", "600", "700")},
          "/icon.svg": ("icon.svg", "image/svg+xml"), "/icon-small.svg": ("icon-small.svg", "image/svg+xml"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
          "/icon-512.png": ("icon-512.png", "image/png")}
@@ -114,7 +114,7 @@ def test_plex(url, key) -> dict:
 # What somebody asks for is written into the book of the desk, with what came of it. The number in a request that names a
 # tool, for those that are about one; what is only a question, or has a book entry of its own (a run), is not among them.
 TOOLS = {"give_back": "id", "uninstall": "id", "stop": "id", "configure": "id", "token": "id", "remove": "id", "add": "id", "aside": "tool", "back": "tool", "import": "tool", "held": "tool", "run": "id", "install": "id"}
-PLAIN = {"password", "grab", "bring", "want", "unpack", "take", "drop", "hide", "torrent_add", "test_message"}
+PLAIN = {"password", "grab", "bring", "want", "unpack", "take", "drop", "hide", "torrent_add", "test_message", "bin_move", "bin_back", "bin_delete"}
 LATER = {"run", "install"}   # written down where they are begun, since most of them are begun by the clock
 
 
@@ -306,8 +306,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._tool(*found.groups(), query)
         if found := re.fullmatch(r"/api/threats/([0-9a-f]{12})", path):
             path, query = "/api/threat", {"key": found.group(1)}
-        elif found := re.fullmatch(r"/api/threats/(trust|again)", path):
-            path = f"/api/threats-{found.group(1)}"
+        elif found := re.fullmatch(r"/api/(threats|bin)/(trust|again|move|back|delete)", path):
+            path = f"/api/{found.group(1)}-{found.group(2)}"
         elif found := re.fullmatch(r"/api/copies/([0-9a-f]{12}|decided)", path):
             path, query = ("/api/copies-decided", query) if found.group(1) == "decided" else ("/api/copy", {"key": found.group(1)})
         found = re.fullmatch(r"/api/([a-z-]+)", path)
@@ -550,7 +550,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return rooms.origins(self.desk, now, given.get("section", ""))
 
     def get_copies(self, given, now):
-        """What there is more than one copy of. It is only told of: nothing here deletes or changes a file."""
+        """What there is more than one copy of. It is only told of: what takes one away is `post_bin_move`."""
         self.desk.shelf.refresh(now)
         return rooms.copies(self.desk, now, given.get("section", ""), given.get("verdict", ""), self._leaf(given))
 
@@ -561,6 +561,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if given.get("what") not in ("both", "later", "") or not isinstance(given.get("key"), str):
             raise Answer(400, "not_json")
         return rooms.decide_copy(self.desk, given["key"], given["what"], now)
+
+    def get_bin(self, given, now):
+        return rooms.bin_page(self.desk, given.get("section", ""))
+
+    def post_bin_move(self, given, now):
+        """Takes one copy out of the library, by what it is a copy of and by its file. It can be put back, so nobody is asked
+        once more."""
+        if not all(isinstance(given.get(k), str) for k in ("key", "path")):
+            raise Answer(400, "not_json")
+        return rooms.bin_move(self.desk, given["key"], given["path"], now)
+
+    def post_bin_back(self, given, now):
+        return rooms.bin_act(self.desk, "back", self._one(given))
+
+    def post_bin_delete(self, given, now):
+        """For good, so it is confirmed, and the size is the one that was spoken of."""
+        n = self._one(given)
+        if type(given.get("size")) is not int:
+            raise Answer(400, "not_json")
+        if given.get("confirm") is not True:
+            raise Answer(409, "confirm")
+        return rooms.bin_act(self.desk, "delete", n, given["size"])
+
+    @staticmethod
+    def _one(given) -> str:
+        """One of those in the bin, by its number there."""
+        if not isinstance(given.get("id"), str) or not re.fullmatch(r"[0-9]{1,9}", given["id"]):
+            raise Answer(400, "not_json")
+        return given["id"]
 
     def get_title(self, given, now):
         """All about one film or one series. Its server is asked now, and what it does not answer is named."""
@@ -903,9 +932,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {}
 
     def get_settings(self, given, now):
-        rights, holds = stuck.rights(self.desk, now), rooms.holds(self.desk)   # they ask the shelf, so not inside the lock
+        rights, shelves, holds = stuck.rights(self.desk, now), rooms.shelves(self.desk), rooms.holds(self.desk)   # they ask the shelf, so not inside the lock
         with self.desk.lock:
-            return {**views.settings(self.desk), "rights": rights, "holds": holds}
+            return {**views.settings(self.desk), "rights": rights, "shelves": shelves, "holds": holds}
 
     def post_settings(self, given, now):
         desk, guard = self.desk, given.get("guard") if isinstance(given.get("guard"), dict) else {}

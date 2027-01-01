@@ -28,6 +28,7 @@ from library_check.__main__ import GROUPS
 
 from . import __version__, addons, engine, judge, notify, origins, sections, store
 from .apps import Apps
+from .bins import Bins
 from .copies import Copies
 from .origins import Origins
 from .records import ENDS, Records
@@ -95,7 +96,7 @@ class Desk:
         self.children, self.readers, self.results = {}, {}, {}
         self.dirty = False
         self.records = Records(self.data, clock, self.shut, self.notes, self.has)
-        self.shelf, self.torrents, self.apps, self.threats, self.origins, self.copies = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused), Watch(self, Refused), Origins(self, Refused), Copies(self, Refused)
+        self.shelf, self.torrents, self.apps, self.threats, self.origins, self.copies, self.bins = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused), Watch(self, Refused), Origins(self, Refused), Copies(self, Refused), Bins(self, Refused)
         now = clock()
         for name in self.tools:
             self._fit(name)

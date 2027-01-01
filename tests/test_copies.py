@@ -1072,7 +1072,8 @@ class Pages(Plexed, test_control.Control):
             self.get("copies")
         self.assertEqual(judged.call_count, 2)
 
-    def test_there_is_no_way_to_remove_anything(self):
+    def test_these_addresses_remove_nothing(self):
+        """What takes a copy away has an address of its own, and is looked at in test_bins."""
         key = self.groups()[0]["key"]
         for path in (f"copies/{key}", "copies", "copies/remove", "copies/delete", f"copies/{key}/remove", "copy", "title"):
             self.assertEqual(self.ask("POST", "/api/" + path, {"key": key, "what": "remove", "confirm": True})[0], 404, path)

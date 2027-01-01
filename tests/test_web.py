@@ -525,11 +525,13 @@ class Scripts(unittest.TestCase):
         """An element stands only in one place, so that one made for both would be missing from the first."""
         self.assertEqual(self.said(self.piece("base", "woven"), "const made = []", "[woven('{name} and {name}, {else}', { name: () => { made.push(made.length); return made.length; } }), woven('a {b}', { b: 'c' })]"), [["", 1, " and ", 2, ", ", "{else}", ""], ["a ", "c", ""]])
 
-    def test_nothing_is_taken_away_from_the_pages_about_copies(self):
-        """They show and they remember. What takes a copy away comes in another version, with its own rules."""
-        asked = {name: set(re.findall(r"\b(?:post|api)\('([^']+)'", self.texts[name])) for name in ("copies", "title", "origins")}
-        self.assertEqual(asked, {"copies": {"copies/decided", "look"}, "title": set(), "origins": set()})
-        for name in asked:
+    def test_nothing_is_deleted_from_the_pages_about_copies(self):
+        """They show and they remember. What is put into the bin can be put back, and only there something is deleted for good,
+        after a question."""
+        asked = {name: set(re.findall(r"\b(?:post|api)\('([^']+)'", self.texts[name])) for name in ("bin", "copies", "title", "origins")}
+        self.assertEqual(asked, {"bin": {"bin/move", "bin/back", "bin/delete"}, "copies": {"copies/decided", "look"}, "title": set(), "origins": set()})
+        self.assertRegex(self.texts["bin"], r"if \(!await ask\([^;]*\) return;\s*const [^;]*post\('bin/delete', \{[^}]*confirm: true")
+        for name in ("copies", "title", "origins"):
             self.assertEqual(re.findall(r"btn[^']*\b(?:bad|away)\b", self.texts[name]), [], name)
 
     def test_what_was_not_done_is_read_in_its_own_section(self):
@@ -606,7 +608,7 @@ class Language(unittest.TestCase):
 
     def setUp(self):
         self.tables = {n: Words(n, web.WORDS).table for n in available(web.WORDS)}
-        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "sections", "down", "torrents", "threats", "copies", "title", "origins", "apps", "tools", "log", "app"))
+        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "sections", "down", "torrents", "threats", "bin", "copies", "title", "origins", "apps", "tools", "log", "app"))
 
     def test_the_languages_say_the_same_things(self):
         def shape(value):
@@ -645,7 +647,7 @@ class Language(unittest.TestCase):
         self.assertEqual(sorted(k for k in set(re.findall(r"\bmany\('(\w+)'", self.page)) if not any(name == k or k.endswith("_") and name.startswith(k) for name in table["counted"])), [])
 
     def test_every_error_and_state_has_its_sentence(self):
-        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "sections.py", "torrents.py", "apps.py", "threats.py", "origins.py", "title.py"))
+        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "sections.py", "torrents.py", "apps.py", "threats.py", "origins.py", "title.py", "bins.py"))
         codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\(|Packed\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
         codes |= set(re.findall(r'(?:_need|Wrong)\([^\n]*, "([a-z_]+)"\)(?: from None)?$', text_of(HERE, "addons.py"), re.M))
         self.assertIn("not_github", codes)

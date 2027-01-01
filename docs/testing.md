@@ -47,6 +47,18 @@ On DSM 7.2.1, with a library of several thousand films:
   films and episodes with several files were gone through one by one: no file was called superfluous, and several films that Plex had
   taken for another one were named as such. What was wrong there is put right in 0.10.1.
 
+## New in 0.11.0
+
+- The bin was tried with real files in a folder of its own: a film with its subtitles and an episode went there and came back, byte for byte, and what was deleted for good was
+  asked for twice. Each reason to leave a copy where it is was there once, and after each refusal every file was looked at again: a torrent with its data at this place or
+  the same data at another one, a server that is silent, another file in Radarr or Sonarr, a new copy in Plex, somebody who watches, a copy that stays but is
+  hollow, too short or no film, a second name, a file that was replaced, and a disk that is full or forbids it.
+- Twelve states that an end of the app in the middle of the three acts can leave were put together by hand, files and book. After the next start each file was at one of
+  its two places, and the book said at which. The process itself was not killed for it.
+- The page and the button were looked at in Chrome with an invented library, at the width of a desktop and of a phone, light and dark, in English and Arabic.
+
+**Not done yet:** no copy was moved on a NAS so far. What the permissions of DSM, Plex and Sonarr make of the folder is known from their documentation only.
+
 ## New in 0.10.1
 
 - Each of the corrections has a test that fails without it: an answer that comes packed, is cut off, is no such answer or opens to one without an end;
@@ -156,7 +168,7 @@ figures of a real Lidarr.
 
 ## Not tried on real servers yet
 
-- A copy that is called superfluous, what can be done about a suspicious file, and of what is [new in 0.8.0](#new-in-080) the other videos and the
+- A copy that is called superfluous, the bin for it, what can be done about a suspicious file, and of what is [new in 0.8.0](#new-in-080) the other videos and the
   figures of music.
 - Taking in episodes and albums from the page.
 - Unpacking and deleting a download.

@@ -10,7 +10,7 @@
 'use strict';
 
 // What there is more than one copy of: the versions side by side, what each of them has that the others have not, and where each
-// came from. The page only shows it and remembers what somebody thinks of it. Nothing of it takes a file away.
+// came from. The page shows it and remembers what somebody thinks of it. A superfluous one can be put into the bin from here.
 
 const TWICE = ['open', 'one', 'doubt', 'both', 'same', 'decided'], TWICE_ORDER = ['best', 'stays', 'same', 'doubt', 'extra'], TWICE_SIGN = { best: 'ok', stays: 'ok', same: 'same', doubt: 'ask', extra: 'off' };
 const TWICE_PLAIN = ['server_knows', 'held', 'linked', 'both_names', 'same'];
@@ -66,7 +66,7 @@ function copyBeside(c) {
 const copyPiece = c => c.section === 'series' ? `S${String(c.season ?? 0).padStart(2, '0')}E${String(c.episode ?? 0).padStart(2, '0')}` : '';
 const copyPictures = c => c.versions.map(v => v.picture).join(' + ');
 /** One of them: what it is, what comes of comparing it in one sentence, the versions, and what somebody thinks of it. */
-function oneCopy(c, back, decide) {
+function oneCopy(c, back, decide, moved) {
   const more = c.versions.length > 2, act = (what, text, given) => button(text, () => decide(c, what), given), leads = c.verdict === 'doubt' && c.advice && c.advice !== 'wait';
   const free = c.verdict === 'one' && (c.frees > 0 ? phrase('copy_frees', { size: h('b', {}, size(c.frees)) }) : c.unknown > 0 && t('copy_frees_unknown'));
   return [wide(c.art), h('div', { class: 'in tw-in' }, h('a', { class: 'btn quiet small up', href: back }, icon('back'), t('back_list')),
@@ -74,7 +74,7 @@ function oneCopy(c, back, decide) {
     h('div', { class: 'tw-say ' + c.verdict }, c.verdict === 'same' ? icon('same') : sign(c.verdict === 'doubt' ? 'ask' : 'ok', 'large'), h('div', {}, h('p', {}, of('copy_verdict', c.verdict)), free && h('p', { class: 'dim' }, free),
       c.why.length > 0 && h('ul', {}, c.why.map(w => h('li', {}, copyWords(of('copy_doubt', w.code), c.server, w)))), c.advice && h('p', { class: 'dim' }, of('copy_advice', c.advice)))),
     c.decided && h('div', { class: 'tw-decided' }, sign('ok', 'small'), h('span', {}, of('copy_decided', c.decided === 'both' && more ? 'all' : c.decided), c.at > 0 && h('span', { class: 'faint' }, ' ', daySaid(c.at))), act('', of('copy_decide', 'back'), { class: 'btn small' })),
-    copyBeside(c),
+    copyBeside(c), copyGoes(c, moved),
     h('div', { class: 'row' }, c.plex && h('a', { class: 'btn' + (leads ? ' go' : ''), href: c.plex, target: '_blank', rel: 'noopener noreferrer' }, icon('play'), t('play_in_plex')), !c.decided && c.verdict !== 'same' && [act('both', of('copy_decide', more ? 'all' : 'both')), act('later', of('copy_decide', 'later'), { class: 'btn quiet' })]),
     h('p', { class: 'xs faint tw-only' }, t('twice_only')),
     (c.link || titleOf(c.art)) && h('footer', { class: 'whence' }, titleOf(c.art) && h('a', { class: 'link sm', href: titleOf(c.art) }, t('title_all')), c.link && h('a', { class: 'link sm', href: c.link, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, t('open_in', { name: titled(c.server) }))))];
@@ -129,7 +129,7 @@ async function copiesPage(mine, section, list = 'open', key = '') {
     const c = chosen(), now = [key, JSON.stringify(c) || ''];
     split.classList.toggle('open', !!location.hash.split('/')[4] && !!c);
     if (now[0] === drawn[0] && now[1] === drawn[1]) return;
-    swap(detail, c ? oneCopy(c, at(list), decide) : '');
+    swap(detail, c ? oneCopy(c, at(list), decide, moved) : '');
     if (now[0] !== drawn[0]) detail.scrollTop = 0;
     drawn = now;
   };
@@ -161,6 +161,12 @@ async function copiesPage(mine, section, list = 'open', key = '') {
     const there = key && !chosen() && leave(from);
     draw();
     if (there) there();
+  };
+  /** After one went into the bin or came back: what is left is another group, or none any more. */
+  const moved = async () => {
+    if (mine !== turn) return;
+    led = null; before = '';
+    await read();
   };
   const decide = async (c, what) => {
     const from = all().findIndex(x => x.key === c.key), was = c.decided;

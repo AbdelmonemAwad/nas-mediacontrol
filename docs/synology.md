@@ -61,11 +61,25 @@ write. Settings then shows what it can reach.
   put there, once the file is in the library. The archive itself stays as it is, so sharing goes on.
 - Without the right the app cannot tell a film from something that is only called like one. So it asks a second time before it deletes anything with
   the name of a film of which the library has no file.
-- Whether two names are one and the same file is seen only where the account may look into the folder of the library; *read only* is enough for that. Without
-  it, two files of the same size are *not certain* on the page **Copies**.
 - Only archives that are stored are unpacked, RAR 4, RAR 5 and ZIP, in one part or many: films are packed that way. One that
   is really compressed, or has a password, is named as such.
 - A program in a container may call the folder by another name. Settings has a place for such names.
+
+## The folder of the library
+
+The app works without any right to it. Two things need one:
+
+- **Read only**: whether two names are one and the same file. Without it, two files of the same size are *not certain* on the page **Copies**, and what would be free without a
+  copy is not known.
+- **Read and write**: to move a superfluous copy to the bin and to put it back. The bin is the folder `.mediacontrol-bin` at the top of the same shared folder, since a file
+  can only be renamed inside one. Plex and Radarr leave out folders that begin with a dot, and a file `.plexignore` in it says the same to Plex.
+
+The right is given in the same place: Control Panel, Shared Folder, the folder of the library, Edit, Permissions, **System internal user**, `librarydesk`. Settings shows
+under **Rights to the library** what the app may do there. Tools that were set up inside the app run under the same account and have the same right.
+
+- Sonarr may show `.mediacontrol-bin` among the folders it does not know, when the library is the top of a shared folder. Do not import it.
+- The recycle bin of DSM has nothing to do with this one: what is deleted for good in the app does not go there.
+- To get a file back without the app, move it with File Station. Each one lies in a folder with the date and a number, under the path it had.
 
 ## The collection inside Plex
 
@@ -115,6 +129,7 @@ Shared Folder, Edit, Permissions, **System internal user**, `librarydesk`, read 
 | Tools set up inside the app, each with what it keeps | `/var/packages/LibraryDesk/var/data/addons/<tool>/inside` |
 | What the page **Security** found, and what you trust | `/var/packages/LibraryDesk/var/data/threats.json` |
 | What has more than one copy, and the sizes of the files in the torrents | `/var/packages/LibraryDesk/var/data/copies.json` and `torrent-files.json` |
+| What is in the bin, where it was and which copy stayed | `/var/packages/LibraryDesk/var/data/bin.json` |
 | Where the files came from, for **Sources** and the page of a title | `/var/packages/LibraryDesk/var/data/origins.json` |
 | Log of the package | `/var/packages/LibraryDesk/var/desk.log` |
 | What was asked for and what went wrong, as shown under **Log** | `/var/packages/LibraryDesk/var/data/deeds.log` and `faults.log` |

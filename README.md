@@ -54,7 +54,7 @@ package for Synology, and runs anywhere else with Python.
   or limited one by one.
 - **Names suspicious files**, such as a program that looks like a film, with where they came from and [what you can do](#suspicious-files).
 - **Puts copies side by side.** Where Plex has more than one file of a film or an episode, it says what each has that the other one lacks, and
-  [which one nobody would miss](#copies-and-sources). Nothing is removed from there.
+  [which one nobody would miss](#copies-and-sources). That one can go into a bin and come back from it.
 - **Has a page for each title**, with its files and what they are made of, its torrents and downloads, what was found, and what happened with it.
 - **Remembers where the files came from**, and what became of what each site brought.
 - **Completes film series**, with the ones that lack a single part first.
@@ -221,8 +221,12 @@ libraries of films and series that you ticked for it. Each group has one of four
 - **What nobody wrote down stays a doubt**: a sound or subtitles without a language, and a copy in several parts that are not alike. Cantonese and Mandarin are
   two languages. Variants of one language, such as the Portuguese of Brazil and of Portugal, are taken for one, and a commentary is known only by the name of its track.
 - **What would be free** is told only of files the app can see, since another name on the disk would keep the space. Each file is counted once.
-- **Nothing is removed there.** The page compares. You can say that you keep them, or look at them later; when one of the files changes, they wait for a
-  look again. Two different films Plex took for one are split apart in Plex, and the page says how.
+- **A superfluous copy can go into the bin.** The file stays on its disk, in the folder `.mediacontrol-bin` of the same shared folder, and **Put back** brings it to its
+  old place. Room is gained only by **Delete for good** on the page of the bin, which **Space** leads to. The app needs
+  [read and write](docs/synology.md#the-folder-of-the-library) in the shared folder for that, and the button says so when it has not.
+- **It stays when anything speaks against it**: when Radarr, Sonarr, Plex or Transmission does not answer at that moment, when a torrent has the same data, when somebody is
+  watching, or when the other copy cannot be read from beginning to end. Of a copy in several files the app moves none.
+- **You can also say that you keep them**, or look at them later; when one of the files changes, they wait for a look again. Two different films Plex took for one are split apart in Plex, and the page says how.
 - **It needs time at first.** Transmission is asked for the files of its torrents a few at a time, and until it is known which of them belong to a private
   tracker much is *not certain*. While Transmission is not connected that is so for nearly everything.
 - **A poster leads to the page of its title**, and the word on it to Plex. That page says of each file where it came from: the site, the
@@ -259,7 +263,8 @@ promise that every file is harmless.
 - **The check only reads.** It changes no file, and nothing in Radarr, Sonarr or Plex.
 - **Nothing changes in another program without a button you pressed**, and what replaces or deletes a file asks first. For a film the
   question names the new file, and what is worse in it or not known.
-- **Copies are compared and not removed.** The app says which one nobody would miss. It deletes none, and has no button for it.
+- **No copy goes by itself.** A superfluous one goes into the bin when you say so, and can be put back. It is deleted for good only from there, one at a
+  time and after a question, and never while the copy that stayed is missing or cannot be read.
 - **An import copies, it never moves**, so sharing goes on. What Radarr, Sonarr or Lidarr replaces goes to its recycle bin. Without one
   it is gone for good, and the question says so.
 - **What may be the only copy of a title is not deleted in passing.** When the library knows the title and has no file for it, or not for all of it, the
@@ -293,10 +298,11 @@ More, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 At every change more than 500 tests run the program against stand-ins of all ten programs, on Python 3.10 and 3.14, and the
 Synology package is built, taken apart and started. On DSM 7.2.1 it looks after a library of several thousand films, and every version from
-0.2.0 to 0.10.0 that was installed there went over the one before with its settings kept.
+0.2.0 to 0.10.1 that was installed there went over the one before with its settings kept.
 
 **New and so far checked against the stand-ins only:** the list of other videos and the figures of music in 0.8.0, what the page for suspicious files
-of 0.9.0 can do about them, with the second question for an only copy, and in 0.10.0 the verdict that a copy is superfluous.
+of 0.9.0 can do about them, with the second question for an only copy, and in 0.10.0 the verdict that a copy is superfluous, and
+the bin of 0.11.0.
 
 **Not tried on real servers yet:** taking in episodes and albums, unpacking and deleting a download, most changes in Transmission and
 in the other programs, SABnzbd and slskd, setting up a tool inside the app on DSM, and a whole run of Kometa. The texts in the ten languages besides English

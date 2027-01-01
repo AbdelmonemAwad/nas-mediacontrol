@@ -139,7 +139,7 @@ ROUTES = {"health": [""], "session": [""], "home": [""], "frame": [""], "today":
           "space": [""], "titles": ["", "section=films", "section=series", "section=music"], "videos": ["", "library=5&words=lake", "library=1"], "work": [""], "examine": ["server=radarr&n=1", "server=sonarr&n=2", "server=lidarr&n=3"],
           "torrents": ["", "state=all&words=old", "section=-"], "torrent": [f"id={n}" for n in range(1, 10)], "pulse": ["ids=1,2,3,4,5,6,7,8,9"], "torrent-settings": [""], "apps": [""], "board": [f"app={name}" for name in ("transmission", "radarr", "sonarr", "lidarr", "bazarr", "sabnzbd", "slskd", "plex")],
           "tool": ["id=library-check"], "output": ["id=library-check"], "findings": ["levels=high,medium,info", "aside=1", "tool=library-check"], "settings": [""], "plex-libraries": [""], "log": ["book=deeds", "book=faults", "book=deeds&all=1"], "origins": ["", "section=films", "section=series"], "threats": ["", "state=odd", "state=trusted", "state=gone", "section=-"], "threat": ["key=" + "0" * 12],
-          "copies": ["", "verdict=decided", "section=films", "section=series"], "copy": ["key=" + "0" * 12], "title": ["server=radarr&n=1", "server=sonarr&n=3", "server=lidarr&n=9"]}
+          "bin": ["", "section=films"], "copies": ["", "verdict=decided", "section=films", "section=series"], "copy": ["key=" + "0" * 12], "title": ["server=radarr&n=1", "server=sonarr&n=3", "server=lidarr&n=9"]}
 
 
 class Hidden(House):

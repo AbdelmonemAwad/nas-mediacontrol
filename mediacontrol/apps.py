@@ -1047,6 +1047,10 @@ class Plex(App):
         self.ask(f"library/sections/{self.library(number)}/refresh")
         return "begun"
 
+    def look_into(self, number, folder):
+        """One folder of a library alone: all of it can take hours."""
+        self.ask(f"library/sections/{self.library(number)}/refresh", path=folder)
+
     def do_tidy(self, number, value):
         self.ask(f"library/sections/{self.library(number)}/emptyTrash", method="PUT")
         return "begun"
