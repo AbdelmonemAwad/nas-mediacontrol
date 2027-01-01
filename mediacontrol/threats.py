@@ -302,7 +302,7 @@ def grave(files) -> bool:
 # ---- what the watch goes by
 
 MANY, LEAST = 40, 5     # torrents that are asked for their files at once: so many at most, and fewer while Transmission is slow
-SLOW, BRISK = 5, 1      # an answer that took so many seconds halves that number, and one that came so fast doubles it again
+SLOW, BRISK = 30, 10    # an answer that took so many seconds halves that number, and one that came so fast doubles it again. A busy one needs some seconds for every answer, however small, and is asked ten times as often when it is asked for little
 PAUSE, TIMES = 20, 10   # seconds between two questions, and so many times as long as the last answer took
 CALM = 180              # seconds after a start in which nothing is asked: everything starts then, Transmission as well
 WAITS, HOUR, DAY = 300, 3600, 86400   # after a question without an answer nothing is asked for the first of these, then for twice as long, up to an hour
@@ -493,7 +493,7 @@ class Watch:
         if server.at:
             return
         rows = keeper.rows
-        queue = [r["download"].upper() for r in self.desk.shelf.rows if r["protocol"] != "usenet"]
+        queue = [r["download"].upper() for r in sorted(self.desk.shelf.rows, key=lambda r: r["state"] != "stuck") if r["protocol"] != "usenet"]   # what was refused is the likeliest to be a fake
         there = frozenset((*rows, *self.list[1], *filter(HASH.fullmatch, queue)))
         with self.lock:
             looked, self.met = self.book["looked"], there
@@ -526,7 +526,10 @@ class Watch:
         asked again later."""
         rows = self.desk.torrents.rows
         found = self._ask(server, {"ids": [h.lower() for h in hashes], "fields": [*FILES, *(WHOSE if any(h not in rows for h in hashes) else ())]}, patience)
-        if found is None:
+        if found is None:   # it may be one of these that it cannot answer for, so they come back one after the other, and the next are others
+            with self.lock:
+                for n, h in enumerate(hashes):
+                    self._wait(h, now + n * PAUSE, WAITS)
             return False
         with self.lock:
             self.first = [h for h in self.first if h not in hashes]

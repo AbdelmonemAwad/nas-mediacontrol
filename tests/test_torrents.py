@@ -193,6 +193,15 @@ class Speaking(Place):
 
 
 class Reading(Place):
+    def test_a_name_with_bytes_that_are_no_letters(self):
+        """A file that somebody named in an old writing. Transmission hands its bytes on as they are, and the answer that has it is that of many others as well."""
+        self.house.torrents[1]["name"] = "Caf\udce9 \U0001f480 2010"
+        self.house.torrents[1]["files"][0]["name"] = "Caf\udce9/na\u00efve.mkv"
+        self.assertEqual(self.rows()[1]["name"], "Caf\ufffd \U0001f480 2010")
+        self.assertEqual(len(self.rows()), len(self.house.torrents))
+        told = self.keeper._server().call("torrent-get", {"fields": ["id", "files"]})["torrents"]
+        self.assertEqual(next(t["files"][0]["name"] for t in told if t["id"] == 1), "Caf\ufffd/na\u00efve.mkv")
+
     def test_a_row(self):
         rows = self.rows()
         self.assertEqual(len(rows), 10)

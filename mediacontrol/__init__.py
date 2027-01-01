@@ -10,4 +10,4 @@
 the library check, shows what it found, starts the tools you hand over to it and keeps the times of them all."""
 # DSM installs a package only when the number after the dash is higher than the one it has.
 __version__ = "0.10.0"
-BUILD = 10
+BUILD = 12

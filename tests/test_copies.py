@@ -21,6 +21,7 @@ from unittest import mock
 
 from mediacontrol import copies, look, store
 from mediacontrol.desk import Desk, Refused
+from mediacontrol.wire import Silent
 from tests import apps, library, test_control
 from tests.apps import copied, titled
 from tests.transmission import PRIVATE, torrent
@@ -768,6 +769,27 @@ class Pages(Plexed, test_control.Control):
         for bad in ("{]", '{"format":2,"sizes":{"a":[1e999]}}', '{"format":2,"sizes":{"a":[Infinity,NaN]}}', '{"format":2,"sizes":[1]}', '{"format":2,"sizes":{"a":7}}'):
             store.write(self.desk._path("torrent-files.json"), bad)
             self.assertEqual(copies.Copies(self.desk, Refused).sizes, {}, bad)
+
+    def test_one_that_cannot_be_told_does_not_keep_the_others(self):
+        """Whatever it is about one torrent that Transmission gives no answer for: the next question is about others."""
+        for n in range(1, 91):
+            self.client.torrents[n] = torrent(n, f"T{n}", size=GB)
+        self.fresh()
+        keeper, now, tried = self.desk.torrents, [time.time()], []
+        bad, sizes = next(iter(keeper.rows)), keeper.sizes
+
+        def ask(hashes, least):
+            tried.append(hashes)
+            if bad in hashes:
+                raise Silent("server_silent", "Transmission")
+            return sizes(hashes, least)
+        with mock.patch.object(keeper, "sizes", side_effect=ask), mock.patch.object(self.desk, "clock", side_effect=lambda: now[0]), mock.patch.object(keeper, "rest", 0):
+            for _ in range(200):
+                self.desk.copies.round()
+                now[0] += copies.PAUSE
+        self.assertEqual((self.desk.copies.unread(), set(keeper.rows) - set(self.desk.copies.sizes)), (1, {bad}))
+        self.assertEqual(tried[-1], [bad])   # in the end it stands alone
+        self.assertLess(len(tried), 50)   # one for each of those that came back, and few for the others
 
     def test_what_the_torrents_told_outlives_a_start(self):
         """With hundreds of them it takes hours until all were asked, and a start in between does not begin anew."""

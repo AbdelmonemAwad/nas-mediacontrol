@@ -831,8 +831,9 @@ class Copies:
         began = time.monotonic()
         try:
             found = keeper.sizes(new, LEAST)
-        except Silent:
+        except Silent:   # it may be one of these that it cannot answer for, so they come back one after the other, and the next are others
             self.next = now + LATER / 10
+            self.later.update({h: now + LATER / 2 + n * PAUSE for n, h in enumerate(new)})
             return
         self.next = now + min(LATER, max(PAUSE, TIMES * (time.monotonic() - began)))
         if era == keeper.era:

@@ -554,7 +554,7 @@ class Origins:
         self.known, self.stamp = Sources(), None
         self.process, self.server, self.ended, self.closed, self.began = None, "", False, False, None
         self.far, self.said, self.rest = {}, {}, {}   # how far the reading is; {server: why the last one failed}; {server: when the next one may be}
-        self.pages, self.told = {}, set()   # {torrent: the page its comment names}, and those whose comment was asked for
+        self.pages, self.told, self.mute = {}, set(), Counter()   # {torrent: the page its comment names}, those whose comment was asked for, and how often no answer came for one
         self.trouble = lambda words: None   # the log of the package, once the pages are served
 
     @property
@@ -705,14 +705,18 @@ class Origins:
             return {}
         keeper.all(self.desk.clock(), HOUR)
         rows, known = keeper.rows, self.book().loads.get(server, {})
-        lacks = [h for h, x in known.items() if h in rows and h not in self.told and not x[LOAD.index("page")]]
-        for at in range(0, min(len(lacks), ASKED * TURNS), ASKED):
-            some = lacks[at:at + ASKED]
+        lacks = sorted((h for h, x in known.items() if h in rows and h not in self.told and not x[LOAD.index("page")]), key=lambda h: self.mute[h])
+        for _ in range(TURNS):
+            some = lacks[:max(1, ASKED >> self.mute[lacks[0]])] if lacks else []
+            if not some:
+                break
             try:
                 self.pages.update({h: page_of(page) for h, page in keeper.pages_of(some).items()})
-            except Silent:
+            except Silent:   # it may be one of these that it cannot answer for: the next time others come first, and these in smaller parts
+                self.mute.update(some)
                 break
             self.told.update(some)
+            lacks = lacks[len(some):]
         return {h: [r["site"], bool(r["private"]), self.pages.get(h, ""), list(r["labels"]), f"{r['folder']}/{r['name']}"] for h, r in rows.items()}
 
     def _end(self):

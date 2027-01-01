@@ -22,6 +22,7 @@ from library_check import sources
 from mediacontrol import look, origins, rooms, store, threats, web
 from mediacontrol.desk import Desk, Refused
 from mediacontrol.origins import HOUR, OPEN, Memory, Sources, fact, page_of
+from mediacontrol.wire import Silent
 from tests import library, transmission
 from tests.histories import START, History, hashed, stamp
 from tests.library import GB, line, waits
@@ -778,6 +779,24 @@ class Rounds(Place):
         self.assertEqual(self.turn(HOUR), ["radarr", "radarr"])
         self.over()
         self.assertRaises(SystemExit, self.read, "sonarr")
+
+    def test_a_comment_that_cannot_be_told_does_not_keep_the_others(self):
+        """Whatever it is about one torrent that no answer comes for: the next time others are asked for first."""
+        ours = {hashed(n): {"site": "example.org", "private": False, "labels": [], "folder": "/d", "name": f"T{n}"} for n in range(1, 251)}
+        bad, tried = hashed(1), []
+
+        def pages(hashes):
+            tried.append(list(hashes))
+            if bad in hashes:
+                raise Silent("server_silent", "Transmission")
+            return {h: "https://example.org/t/1" for h in hashes}
+        keeper = mock.Mock(rows=ours, pages_of=pages)
+        loads = {h: [None] * len(origins.LOAD) for h in ours}
+        with mock.patch.object(self.desk, "torrents", keeper), mock.patch.object(self.mine, "book", return_value=mock.Mock(loads={"radarr": loads})):
+            for _ in range(10):
+                self.mine._torrents("radarr")
+        self.assertEqual(set(loads) - self.mine.told, {bad})
+        self.assertEqual(tried[-1], [bad])   # in the end it stands alone, and is asked for once each time
 
     def test_the_program_itself(self):
         """Once as the desk does it, with what the torrents say. The pause after an answer is as long as it really is."""

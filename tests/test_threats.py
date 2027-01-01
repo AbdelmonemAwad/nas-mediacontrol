@@ -411,10 +411,10 @@ class Portions(Place):
     def test_what_a_server_waits_for_comes_first(self):
         self.put(60)
         self.read()
-        self.desk.shelf.rows = [waiting(download=self.house.torrents[3]["hashString"].upper(), protocol="torrent", state="active")]
+        self.desk.shelf.rows = [waiting(download=self.house.torrents[n]["hashString"].upper(), protocol="torrent", state=state) for n, state in ((3, "active"), (7, "stuck"))]
         self.calm()
         self.turn()
-        self.assertEqual(self.asked()[0][:2], [3, 60])
+        self.assertEqual(self.asked()[0][:3], [7, 3, 60])   # and of these one that hangs
 
     def test_a_link_that_does_not_know_its_files(self):
         self.house.torrents[1] = torrent(1, "Magnet", files=[], fileStats=[])
@@ -431,7 +431,7 @@ class Portions(Place):
         self.assertEqual((len(self.asked()), self.named()), (3, [("Film.mkv.scr", "disguised", "danger")]))
 
     def test_one_that_is_slow_is_asked_for_less_and_less_often(self):
-        self.put(100)
+        self.put(200)
         self.read()
         self.calm()
         self.took = 12
@@ -439,11 +439,16 @@ class Portions(Place):
         self.turn(5, 23)
         self.assertEqual([len(ids) for ids in self.asked()], [40])   # ten times as long as it took
         self.turn(5, 2)
-        self.assertEqual([len(ids) for ids in self.asked()], [40, 20])
-        self.took = .1
+        self.assertEqual([len(ids) for ids in self.asked()], [40, 40])   # a smaller question would not have been answered sooner
+        self.took = 40
         self.turn(125)
-        self.turn(20)
-        self.assertEqual([len(ids) for ids in self.asked()], [40, 20, 10, 20])
+        self.turn(5, 78)
+        self.assertEqual([len(ids) for ids in self.asked()], [40, 40, 40])
+        self.took = .1
+        self.turn(5, 4)
+        self.assertEqual([len(ids) for ids in self.asked()], [40, 40, 40, 20])
+        self.turn(PAUSE)
+        self.assertEqual([len(ids) for ids in self.asked()], [40, 40, 40, 20, 40])
 
     def test_one_that_is_silent_is_left_alone(self):
         self.put(10)
@@ -461,6 +466,23 @@ class Portions(Place):
         self.turn(HOUR)
         self.assertEqual(len(self.asked()), 1)
         self.assertEqual(self.watch.looked()["not"], ["content"])
+
+    def test_one_that_cannot_be_told_does_not_keep_the_others(self):
+        """Whatever it is about one torrent that Transmission gives no answer for: the next question is about others."""
+        self.put(100)
+        self.read()
+        self.calm()
+        bad, tried = torrent(97, "")["hashString"], []
+
+        def ask(body):
+            tried.append(body["arguments"].get("ids") or [])
+            if bad in tried[-1]:
+                raise Silent("server_silent", "Transmission")
+            return transmission.House.ask(self.house, body)
+        with mock.patch.object(self.house, "ask", side_effect=ask):
+            self.turn(5, 3 * 3600 // 5)
+        self.assertEqual(self.watch.looked()["torrents"], {"known": 100, "looked": 99, "waiting": 1})
+        self.assertEqual([ids for ids in tried if ids][-1], [bad])   # in the end it stands alone
 
     def test_a_wrong_login_is_not_tried_again_and_again(self):
         """Whoever comes with one too often is shut out by Transmission, with all the other programs of this house."""
