@@ -736,6 +736,7 @@ class Origins:
         keeper.all(self.desk.clock(), HOUR)
         rows, known = keeper.rows, self.book().loads.get(server, {})
         lacks = sorted((h for h, x in known.items() if h in rows and h not in self.told and not x[LOAD.index("page")]), key=lambda h: self.mute[h])
+        took = 0
         for turn in range(TURNS):
             some = [h for h in lacks[:max(1, ASKED >> self.mute[lacks[0]])] if self.mute[h] == self.mute[lacks[0]]] if lacks else []
             if turn and some:   # it answers one after the other, and others shall have their turn
