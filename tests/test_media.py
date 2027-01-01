@@ -322,6 +322,17 @@ class Malice(Case):
                 self.assertLess(time.monotonic() - began, 5)
                 self.assertLessEqual(sum(read), media.MOST)
 
+    def test_what_is_known_to_be_something_else(self):
+        """Only what begins like something known is no film. Of the rest nobody can tell, and a film can begin with zeros."""
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "film.mkv")
+            for data, what in ((b"MZ" + bytes(900), "program"), (b"\x7fELF" + bytes(900), "program"), (b"PK\3\4" + bytes(900), "archive"), (b"Rar!\x1a\7" + bytes(900), "archive"), (b"\xff\xd8\xff" + bytes(900), "picture"), (b"%PDF-1.7", "paper"), (b"<html>Get it here</html>" * 900, "paper"), ("\u0641\u064a\u0644\u0645".encode(), "paper"),
+                               ("text".encode("utf-16"), "paper"), (bytes(90_000), "empty"), (b"", "empty"), (bytes(45_000) + b"\1" * 9000 + bytes(36_000), ""), (bytes(90_000) + b"\1", ""), (b"\0\0\0\x18stypmsdh" + bytes(900), ""), (b"ID3\3\0" + bytes(900), ""), (b"\x1f\7\0" + bytes(900), ""), (b"nut/multimedia" + bytes(900), "")):
+                with open(path, "wb") as file:
+                    file.write(data)
+                self.assertEqual(media.other(path), what, data[:12])
+            self.assertEqual(media.other(os.path.join(folder, "gone.mkv")), "")
+
     def test_damage_is_no_error(self):
         chance = random.Random(7)
         films = [mkv(film(b"V_MPEGH/ISO/HEVC", el(0x63A2, light(16, 2, True))), track(2, b"A_AC3", channels=6), track(17, b"S_VOBSUB")), Mp4.START + mp4(trak(b"vide", seen(b"hvc1", inside=box(b"hvcC", light(16)))), trak(b"soun", heard(b"mp4a", inside=aac(0x40, b"\x11\xb0")))).replace(b"\0" * 9000, b"")]

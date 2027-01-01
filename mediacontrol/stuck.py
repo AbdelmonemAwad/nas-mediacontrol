@@ -9,9 +9,10 @@
 """A download that came and did not enter the library: what is in it, and what can be done with it. Two things hold for all
 of this. A private tracker punishes whoever stops sharing, so a download is deleted only when its torrent is known, is
 nobody's to guard and shares its files with none that is. And a file of the library makes room only when somebody agreed to
-that very file, by its number."""
+that very file, by its number. What the library waits for and has no file of goes only when somebody agreed to that, too."""
 from __future__ import annotations
 
+import functools
 import os
 import posixpath
 import re
@@ -19,28 +20,34 @@ import shutil
 import stat
 import threading
 import time
+from collections import defaultdict
 
 from library_check.rules import seconds
 
-from . import arr, crates, insights, look, media, sections, store
-from .torrents import Ground, place
+from . import arr, crates, insights, look, media, sections, store, threats
+from .torrents import Ground, _path, place
 
 PATIENCE = 25        # seconds for all that is asked about one download, side by side
 LISTENS = 80         # and for one of Lidarr, which listens to each song: an album of 31 took it 19 seconds
 HOMES = 120          # and for so long it is known where each title lives, while downloads are being deleted
+COUNTS = 20          # what a server said of many titles counts for so long while these downloads are deleted one after the other. Then the next one is asked about by itself
+FEW = 5              # films that are asked about one by one; of more of them the list of all is one question
 ROOTS = 3600         # the folders of a library seldom change, and a server looks through them whenever it is asked for them
 MOST, SHOWN = 5000, 40   # files of a download that are looked at, and that are told
 BLIND = {"files": None, "unpacked": [], "crates": [], "worth": False, "why": "not_packed", "rights": {"read": False, "write": False, "room": None}, "media": None, "spoken": [], "size": 0, "frees": None, "since": None}   # when nothing was heard of the disk
 MANY = 200           # downloads that are deleted at once
 ROOM = 2**30         # stays free when something is unpacked
 WHOLE, HALF, GONE = .85, .6, 6   # a film shorter than this part of its length is not whole, nor an episode that is shorter than this one and lacks so many minutes
-SOUND = re.compile(r"\.(flac|mp3|m4a|ogg|oga|opus|wav|aiff?|ape|wv|dsf|dff|aac|alac|wma|mka|ac3|eac3|dts|thd)$", re.I)
+SOUND = re.compile(rf"\.({'|'.join(sorted(threats.SOUNDS))})$", re.I)
 TEXT = re.compile(r"\.(srt|sub|idx|ass|ssa|sup|vtt|smi)$", re.I)
 PACKED = re.compile(r"\.(rar|[r-z]\d\d|zip|7z|tar|t?gz|bz2|xz|0\d\d)$", re.I)
 FOREIGN = re.compile(r"\.(7z|tar|t?gz|bz2|xz|0\d\d)$", re.I)   # archives the desk itself cannot read
 DISC = re.compile(r"(^|/)((BDMV|VIDEO_TS)/|VTS_\d\d_\d+\.VOB$)", re.I)
+TITLE = re.compile(r"(^|/)(VTS|ATS)_\d\d_\d+\.(VOB|AOB)$", re.I)   # a piece of a disc with a film or with music that lies there without its folder
+IMAGE = re.compile(r"\.(iso|img|bin|mdf|nrg)$", re.I)   # a whole disc in one file
+SONG = 2**20         # a file of which nobody knows the ending can be a song when it is as large as this, and a film when it is as large as threats.IMAGE
+NOTHING = threats.PROGRAMS | threats.SOURCES | threats.MACROS | threats.LINKS | threats.PICTURES | threats.PAPERS | threats.SUBTITLES | set("sfv md5 sha1 sha256 par2 rev srr srs nzb cue log m3u m3u8 xml json css ini db ico psd ttf otf".split())   # and with these endings never
 LOSSLESS = re.compile(r"FLAC|ALAC|APE|WAV", re.I)
-PROGRAM = re.compile(r"\.(exe|scr|com|bat|cmd|msi|lnk|vbs|jar|apk|pif|ps1)$", re.I)
 NUMBERED = re.compile(r"\b(?:s\d{1,2}(?:\s?e\d+)*|\d{1,2}x\d{2,3}|season|series \d+|episode|complete|(?:19|20)\d\d|(?:480|576|720|1080|2160)[pi])\b.*")
 RANK = {"4K": 4, "1080p": 3, "720p": 2}
 TITLES = {"radarr": "movie", "sonarr": "series", "lidarr": "artist"}   # what lives in the folders of a library
@@ -83,26 +90,59 @@ def _begin(desk, what, item, now) -> dict:
 
 # ---- deleting it
 
-def _ties(desk, items) -> dict:
+def _ties(desk, items, sole=None, mine=None) -> dict:
     """{(server, number): why a download has to stay, or ""} for some that are to go together. Transmission is asked at this
     moment, and what it does not know, or cannot be asked about, stays: nobody can say then whether it is guarded. Only
-    what came by Usenet has nobody who waits for it. That goes with its whole folder, though, whoever shares from there."""
-    keeper, said, ground, news = desk.shelf.keeper, {}, Ground(()), [i for i in items if i["protocol"] == "usenet" and i["path"]]
-    try:
-        said = keeper.may_go([i["download"] for i in items if i["download"]]) if keeper and items else {}
-        ground = keeper.ground() if keeper and news else ground
-    except (arr.Silent, desk.shelf.refused):
-        ground = None
+    what came by Usenet has nobody who waits for it. That goes with its whole folder, though, whoever shares from there.
+    `sole` tells last which of them is the only copy of something; with `mine`, the one whose turn it is, it is asked about
+    that one only, and about those that lose files with it. What it asks takes its time, and a torrent of a private tracker
+    can be added meanwhile. So it asks about `mine` before Transmission is looked at, and where that shows something else
+    than what was asked about, it is looked at once more."""
+    keeper, news = desk.shelf.keeper, [i for i in items if i["protocol"] == "usenet" and i["path"]]
 
-    def why(item):
-        found = said.get(item["download"].upper(), "gone")
-        if found == "gone" and item in news:
-            if ground is None:
-                return "source_unknown"
-            near = ground.beside([place(desk.here(item["path"]))], None)
-            return "shared_guarded" if any(t["guarded"] for t in near) else "shared" if near else ""
-        return "" if found == "gone" and item["protocol"] == "usenet" else "source_unknown" if found == "gone" or not item["path"] and item["protocol"] != "usenet" else found
-    return {(i["server"], i["n"]): why(i) for i in items}
+    def copies(going, near):
+        if not mine:
+            sole.last = going, near
+        there = {t["id"]: t for t in going}
+        if mine:
+            near = {n: [o["id"] for o in others if o["id"] in there] for n, others in near.items()}
+            there, new = {}, {n: t for n, t in there.items() if t["hash"] == mine["download"].upper()}
+            while new:
+                there.update(new)
+                new = {t["id"]: t for t in going if t["id"] not in there and any(t["id"] in near[n] for n in new)}
+        why = sole.why({t["hash"]: sole.torrent(t, items) for t in there.values()})
+        return {n: why[t["hash"]] for n, t in there.items() if t["hash"] in why}
+
+    def look():
+        said, ground = {}, Ground(())
+        try:
+            said = keeper.may_go([i["download"] for i in items if i["download"]], copies if sole else lambda going, near: {}) if keeper and items else {}
+            ground = keeper.ground() if keeper and news else ground
+        except (arr.Silent, desk.shelf.refused):
+            ground = None
+
+        def why(item):
+            found = said.get(item["download"].upper(), "gone")
+            if found == "gone" and item in news:
+                if ground is None:
+                    return "source_unknown"
+                near = ground.beside([place(desk.here(item["path"]))], None)
+                return "shared_guarded" if any(t["guarded"] for t in near) else "shared" if near else ""
+            return "" if found == "gone" and item["protocol"] == "usenet" else "source_unknown" if found == "gone" or not item["path"] and item["protocol"] != "usenet" else found
+        out = {(i["server"], i["n"]): why(i) for i in items}
+        if sole:   # what Transmission has was looked at with its torrents
+            out.update(sole.why(sole.news([i for i in items if not out[i["server"], i["n"]] and said.get(i["download"].upper(), "gone") == "gone" and (not mine or i is mine)])))
+        return out
+    if not (sole and mine):
+        return look()
+    sole.judged.clear()
+    copies(*sole.last)
+    sole.why(sole.news([mine] if mine["protocol"] == "usenet" else []))
+    for _ in range(3):
+        asked, out = sole.asked, look()
+        if sole.asked == asked:
+            return out
+    return {**out, (mine["server"], mine["n"]): "busy"}   # somebody else is at it
 
 
 def _roots(desk, name) -> list:
@@ -160,21 +200,251 @@ def spare(desk, item, paths):
         raise desk.shelf.refused("shared_guarded")
 
 
-def _homes(desk, name) -> set:
-    """Where each film, series or artist of a server lives. It is a long list, so it is asked for only when something is
-    about to be deleted, and once for all that go together."""
+def _every(desk, name, old=HOMES) -> tuple:
+    """(when a server was asked for all it has, where each film, series or artist lives, {film: what `_film` tells}). It is a
+    long list, so it is asked for only when something is about to be deleted, and once for all that go together."""
     key = name, desk.shelf.era   # another server may have been entered while this one was thinking
     kept = desk.shelf.homes.get(key)
-    if not kept or not 0 <= desk.clock() - kept[0] <= HOMES:
-        kept = desk.shelf.homes[key] = desk.clock(), {_spot(desk, x["path"]) for x in desk.shelf.server(name).ask(TITLES[name], timeout=120) if x.get("path")}
-    return kept[1]
+    if not kept or not 0 <= desk.clock() - kept[0] <= old:
+        rows = desk.shelf.server(name).ask(TITLES[name], timeout=120)
+        if not isinstance(rows, list):   # an answer without anything in it is not a library without anything in it
+            raise arr.Silent("server_said", arr.NAMES[name])
+        kept = desk.shelf.homes[key] = desk.clock(), {_spot(desk, x["path"]) for x in rows if x.get("path")}, {x["id"]: _film(x) for x in rows} if name == "radarr" else {}
+    return kept
 
 
-def drop(desk, rows, block, again, now) -> dict:
+def _homes(desk, name) -> set:
+    return _every(desk, name)[1]
+
+
+# ---- the only copy of something
+
+def _titles(desk, library, rows, name) -> set:
+    """What a download is for, {(server, number of a film, an episode or an album)}, by what the servers say that wait for it.
+    Of a film its name counts as well: a server can have taken it for another one. Empty when nobody can tell."""
+    found = {(r["server"], n) for r in rows for n in ([r["of"]] if r["server"] == "radarr" else r["parts"]) if n}
+    if not found or any(r["server"] == "radarr" for r in rows):
+        found |= {("radarr", film["id"]) for film in (insights.known(library, one) for one in {name, *(r["release"] for r in rows)}) if film}
+    return {(server, n) for server, n in found if desk.has(server)}
+
+
+def knows(desk):
+    """Tells of a torrent whether anybody knows for which title it is. Of one that nobody knows the page says so before it is
+    deleted, since nobody can say then whether the library has it."""
+    library, rows = desk.shelf.books(), defaultdict(list)
+    for r in desk.shelf.rows:
+        rows[r["download"].upper()].append(r)
+    return lambda t: bool(_titles(desk, library, rows.get(t["hash"], ()), t["name"]))
+
+
+def _film(about) -> tuple:
+    """(whether it has no file, what of it is missing, its minutes, its titles)"""
+    return not about.get("hasFile"), "", about.get("runtime") or 0, f"{about.get('title') or ''} {about.get('originalTitle') or ''}"
+
+
+def _held(desk, name, numbers) -> dict:
+    """The same of films, episodes or albums by their numbers, as the server says at this moment. One that it does not know
+    any more is left out; an episode or an album of which it says nothing counts as one without a file."""
+    server = desk.shelf.server(name)
+    if name == "radarr":
+        every = _every(desk, name, COUNTS)[2] if len(numbers) > FEW else {}
+        out = {n: every[n] for n in numbers if n in every}
+        for n in (n for n in numbers if n not in out):
+            try:
+                out[n] = _film(server.ask(f"movie/{n}", timeout=PATIENCE))
+            except arr.Silent as error:   # it can be gone from the server, and only the list of all says that for sure
+                if error.code != "server_said" or n in _every(desk, name, COUNTS)[2]:
+                    raise
+        return out
+    if name == "sonarr":
+        there = {p["id"]: p for p in server.several("episode", "episodeIds", numbers)}
+        return {n: (not p.get("episodeFileId"), _number(name, [p]) if p else "", p.get("runtime") or 0, p.get("title") or "") for n, p in ((n, there.get(n, {})) for n in numbers)}
+    out = {}
+    for n in numbers:
+        songs = server.ask("track", albumId=n, timeout=PATIENCE)
+        lacks = [s for s in songs if not s.get("trackFileId")]
+        out[n] = not songs or bool(lacks), f"{len(lacks)} / {len(songs)}", 0, ""
+    return out
+
+
+def _may_be(name, size, wanted, title) -> bool:
+    """Whether a file can be what a download is for, by its name. A concert and the image of a disc are music as well. Where
+    nobody knows the size it is 0."""
+    kind = _kind(name, title)
+    if kind != "sample" and IMAGE.search(name):
+        return wanted == "sound" or not 0 < size < threats.IMAGE   # no film fits in a disc that small
+    if kind == "other":
+        return posixpath.splitext(name)[1][1:].lower() not in NOTHING and size >= (SONG if wanted == "sound" else threats.IMAGE)
+    return kind in (wanted, "film")
+
+
+def _plays(desk, item, title, long, others) -> bool:
+    """Whether something in a download can be watched or heard, as far as the desk can see. Only what is known to be nothing
+    counts as nothing: a file that begins like something else, a sample, half of a film, an archive of which a piece is
+    missing. What nobody can look into is a copy. `long`: how many minutes it should have; `others` tells the files where the
+    desk does not see the folder, as (name, size) or None."""
+    there, wanted, missed = desk.here(item["path"]) if item["path"] else "", _wanted(item), []
+    seen, folder = bool(there) and os.access(there, os.R_OK), os.path.isdir(there)
+    files = others() if not seen else _walk(there, missed=missed) if folder else [(os.path.basename(there), os.path.getsize(there))]
+    if files is None:
+        return item["cause"] != "sample"
+    if len(files) >= MOST or any("@eaDir" not in str(error.filename) for error in missed) or any(name.count("/") > 1 and _kind(name) == "archive" for name, _ in files):   # not all of it was looked at: crates.look goes one folder deep. "@eaDir" is where the indexer of a Synology keeps its own
+        return True
+    if any((size or not seen) and (threats.disc(name) is not None or TITLE.search(name)) for name, size in files):   # what nobody takes in, and everybody can play
+        return True
+    good = [(name, size) for name, size in files if (size or not seen) and _may_be(name, size, wanted, title)]
+    if good and (not seen or len(good) > SHOWN or any(_kind(name, title) == "sound" for name, _ in good)):
+        return True
+    for name, _ in sorted(good, key=lambda f: -f[1]):
+        path = os.path.join(there if folder else os.path.dirname(there), *name.split("/"))
+        about = media.facts(path)
+        if about and about["kind"] == "other":   # a film of a rare kind begins in a way that nobody knows, and a fake in one that is known
+            other = media.other(path)
+            fake = bool(other) and not IMAGE.search(name) and (other != "archive" or _kind(name, title) == "film")
+        else:
+            fake = bool(about) and not about["real"]
+        if not fake:
+            minutes = about and about["minutes"]
+            return len(good) > 1 or not minutes or long < 40 or minutes >= long * HALF   # how long something short should be, the servers often do not know
+    if not seen:
+        return any(_kind(name, title) == "archive" for name, _ in files)
+    boxes = [b for b in _boxes(desk, item, title)[0] if not os.access(b["first"], os.R_OK) or b["whole"] and not b["locked"]]
+    return any(not b["files"] or any(_may_be(f["name"], f["size"], wanted, title) or _kind(f["name"]) == "archive" for f in b["files"]) for b in boxes) or any(FOREIGN.search(name) for name, _ in files)   # what lies in an archive in an archive nobody has seen
+
+
+class Sole:
+    """Which of some downloads that are about to be deleted are the only copy of something: the library knows the title and has
+    no file for it, and what came is whole and can be watched or heard. `one`: it is a single download, about which the server
+    is asked each time. Of many its answers count for a moment, and one question is about as many as it can be."""
+
+    def __init__(self, desk, one):
+        self.desk, self.one, self.said, self.detail = desk, one, {}, {}   # {title: (when, and what `_held` tells of it)}, and {download: what belongs to the reason}
+        self.last, self.judged, self.asked = ((), {}), {}, 0   # the torrents that were to go when they were looked at first; {download: (as it was asked about, what came of that)}; and how often somebody was asked
+
+    def torrent(self, t, items=()) -> dict:
+        """A torrent as the keeper has it at this moment. While it is looked through, what it lacks says nothing."""
+        rows = {id(r): r for r in (*items, *self.desk.shelf.rows) if r["download"].upper() == t["hash"]}
+        return {"rows": [*rows.values()], "name": t["name"], "path": _path(t), "hash": t["hash"], "whole": t.get("status") in (1, 2) or not t.get("leftUntilDone") and t.get("metadataPercentComplete", 1) >= 1}
+
+    def news(self, items) -> dict:
+        """{(server, number): one} for what came by Usenet. That goes with its folder, and with every other download in it."""
+        rows = [(r, _spot(self.desk, r["path"])) for r in {id(r): r for r in (*items, *self.desk.shelf.rows)}.values() if not r["left"]] if items else []
+        out = {}
+        for item in items:
+            mine = _spot(self.desk, item["path"])
+            near = [r for r, spot in rows if r is item or r["download"] and r["download"] == item["download"] or mine and spot and _inside(spot, mine)]
+            out[item["server"], item["n"]] = {"rows": near, "name": item["release"], "path": item["path"], "hash": "", "whole": bool(near)}
+        return out
+
+    def why(self, lots) -> dict:
+        """{key: reason} for those of these that have to stay. One that is as it was when it was asked about last is not asked
+        about again."""
+        new = {key: lot for key, lot in lots.items() if key not in self.judged or self.judged[key][0] != lot}
+        why = self._why(new)
+        self.judged.update({key: (lot, why.get(key, "")) for key, lot in new.items()})
+        return {key: self.judged[key][1] for key in lots if self.judged[key][1]}
+
+    def _why(self, lots) -> dict:
+        """The servers are asked first: most of what hangs is in the library already, and only the rest is looked into, as far
+        as there is time for it."""
+        library, out, left = self.desk.shelf.books(), {}, {}
+        lots = {key: {**lot, "titles": sorted(_titles(self.desk, library, lot["rows"], lot["name"]))} for key, lot in lots.items() if lot["whole"]}
+        self.asked += any(lot["titles"] for lot in lots.values())
+        silent, end = self._ask({title for lot in lots.values() for title in lot["titles"]}), time.monotonic() + PATIENCE
+        for key, lot in lots.items():
+            fault = next((silent[server] for server, _ in lot["titles"] if server in silent), None)
+            if fault:
+                out[key], self.detail[key] = fault.code, fault.detail
+            elif lacks := [title for title in lot["titles"] if self.said[title][1]]:
+                left[key] = lacks
+        blind = [lots[key]["hash"] for key in left if lots[key]["hash"] and not all(self._seen(lots[key], r["path"]) for r in lots[key]["rows"] or [lots[key]])]
+        told = functools.cache(lambda: self.desk.shelf.keeper.contents(blind))   # once for all of them, and only when it is needed
+        for key, lacks in left.items():
+            try:
+                if time.monotonic() > end or any(self._plays(lots[key], server, told, library) for server in {server for server, _ in lacks}):
+                    out[key], self.detail[key] = "only_copy", " · ".join([self.said[t][2] for t in lacks if self.said[t][2] and sections.holds(self.desk, t[0])][:5])
+            except (arr.Silent, self.desk.shelf.refused) as error:
+                out[key], self.detail[key] = error.code, error.detail
+        return out
+
+    def tell(self, lot) -> str:
+        """The same of a single one in a word, for the question that comes before: "only", "has" when the library has a file,
+        "none" when it is no copy of anything, "unknown" when nobody can tell which title it is, and "" when nobody answers."""
+        titles = _titles(self.desk, self.desk.shelf.books(), lot["rows"], lot["name"])
+        if not titles or not lot["whole"]:
+            return "none" if titles else "unknown"
+        why = self.why({"": lot}).get("")
+        if why:
+            return "only" if why == "only_copy" else ""
+        known = [self.said[title][1] for title in titles]
+        return "none" if any(known) else "has" if False in known else "unknown"
+
+    def about(self, item) -> str:
+        return self.detail.get((item["server"], item["n"])) or self.detail.get(item["download"].upper()) or ""
+
+    def _ask(self, titles) -> dict:
+        """Has the servers tell of these. Of those that do not, what was wrong: {server: error}."""
+        now, silent = time.monotonic(), {}
+        old = [title for title in titles if self.one or title not in self.said or now - self.said[title][0] > COUNTS]
+        for name in {server for server, _ in old}:
+            numbers = sorted(n for server, n in old if server == name)
+            try:
+                found = _held(self.desk, name, numbers)
+            except (arr.Silent, self.desk.shelf.refused) as error:
+                silent[name] = error
+            else:
+                self.said.update({(name, n): (now, *found.get(n, (None, "", 0, ""))) for n in numbers})
+        return silent
+
+    def _seen(self, lot, path) -> str:
+        """A path the desk sees it at. A server and Transmission can have names of their own for the same folder."""
+        return next((p for p in (path, lot["path"]) if p and os.path.exists(self.desk.here(p))), "")
+
+    def _plays(self, lot, server, told, library) -> bool:
+        """Whether there is a film, an episode or a song in it for this server. In a folder that goes as a whole there can be
+        several downloads, and one that is a copy is enough."""
+        mine, rows = [self.said[title] for title in lot["titles"] if title[0] == server], {r["path"]: r for r in lot["rows"] if r["server"] == server} or {lot["path"]: {}}
+        names, long = [name for *_, name in mine] + [insights.face(library, r)[1]["title"] for r in rows.values() if r], min((minutes for _, lacks, _, minutes, _ in mine if lacks and minutes), default=0)
+
+        def plays(path, r):
+            item = {"n": 0, "download": lot["hash"], "protocol": "", "cause": "", "size": 0, **r, "server": server, "path": self._seen(lot, path) or path}
+            return _plays(self.desk, item, " ".join(names), long, lambda: told().get(lot["hash"]) if lot["hash"] else _listed(self.desk, self.desk.shelf.server(server), item) or None)
+        return any(plays(path, r) for path, r in rows.items())
+
+
+def only_copies(desk, going, one) -> dict:
+    """{number: "only_copy"} for those of these torrents that have to stay. Whose they are, the queues of the servers say, as
+    they are at this moment: an album that was just asked for is in no older one. While one of them does not tell its own
+    nothing goes."""
+    shelf = desk.shelf
+    if not any(map(desk.has, arr.NAMES)):
+        return {}
+    now = desk.clock()
+    shelf.queue(now, 0, PATIENCE)
+    if shelf.newest < now:   # they were being asked already, and told of a moment that is gone
+        shelf.queue(desk.clock(), 0, PATIENCE)
+    for name in filter(desk.has, arr.NAMES):
+        if shelf.newest < now or shelf.spoke.get(name) != shelf.newest:
+            raise arr.Silent(shelf.silent.get(name, "server_slow"), arr.NAMES[name])
+    sole = Sole(desk, one)
+    why = sole.why({t["id"]: sole.torrent(t) for t in going})
+    for number, code in why.items():
+        if code != "only_copy":
+            raise arr.Silent(code, sole.detail[number])
+    return why
+
+
+# ---- and the deed itself
+
+def drop(desk, rows, block, again, now, only=False) -> dict:
     """Deletes downloads with their files, through the server they came for. What must not go is left alone and told with
-    its reason. The library keeps what it has. `block`: this release is not taken again. `again`: another one is looked for."""
+    its reason. The library keeps what it has. `block`: this release is not taken again. `again`: another one is looked for.
+    `only`: somebody was told that this one is the only copy of what is in it, and wants it gone all the same. Of many nobody
+    can have been asked that for each, so for these it says nothing."""
     shelf, items, kept, works, details = desk.shelf, {}, {}, [], {}
-    desk.records.note(count=len(rows), block=bool(block), again=bool(again), server=rows[0]["server"] if len({r["server"] for r in rows}) == 1 else "")
+    one = len({(r["server"], r["n"]) for r in rows}) == 1
+    sole = None if only is True and one else Sole(desk, one)
+    desk.records.note(count=len(rows), block=bool(block), again=bool(again), server=rows[0]["server"] if len({r["server"] for r in rows}) == 1 else "", **({} if sole else {"only": True}))
     if not 1 <= len(rows) <= MANY:
         raise shelf.refused("out_of_range", f"1–{MANY}")
     if again and not block:   # the same one would be the first to be found
@@ -188,7 +458,10 @@ def drop(desk, rows, block, again, now) -> dict:
             kept[key], details[key] = ("busy", "") if shelf.busy(*key) else (fault.code, fault.detail) if fault else ("in_library" if _whole(desk, items[key], libraries) else "", "")
         except shelf.refused as error:
             kept[key], details[key] = error.code, error.detail
-    kept.update(_ties(desk, [item for key, item in items.items() if not kept[key]]))
+    kept.update(_ties(desk, [item for key, item in items.items() if not kept[key]], sole))
+    if held := {key: item for key, item in items.items() if kept[key] == "only_copy"}:   # one that the library lives from is told as that, since no yes makes it go. It stays either way, so nobody waits long for this
+        kept.update(_beside(desk, {"home": (lambda: {key: "in_library" for key, item in held.items() if _at_home(desk, item, libraries)}, "server_slow", "")})[0].get("home", {}))
+    details.update({key: sole.about(item) for key, item in items.items() if kept[key] not in ("", "in_library") and not details[key]} if sole else {})
     for key, item in items.items():
         try:
             works += [] if kept[key] else [(_begin(desk, "drop", item, now), item)]
@@ -196,11 +469,11 @@ def drop(desk, rows, block, again, now) -> dict:
             kept[key] = error.code
     if works:
         going = [item for _, item in works]
-        shelf.go([(job, lambda item=item: _drop(desk, item, going, block, again)) for job, item in works])
+        shelf.go([(job, lambda item=item: _drop(desk, item, going, block, again, sole)) for job, item in works])
     return {"work": [job["id"] for job, _ in works], "kept": [{"server": key[0], "n": key[1], "title": _title(desk, items[key]) if key in items else "", "why": why, "detail": details.get(key, "")} for key, why in kept.items() if why]}
 
 
-def _drop(desk, item, going, block, again):
+def _drop(desk, item, going, block, again, sole=None):
     """All of it is looked at once more right before it is done: some time may have passed, and somebody may have added a
     torrent of a private tracker to these files meanwhile. `going` are those that somebody chose together: two that have
     their files in common can only go both."""
@@ -210,11 +483,12 @@ def _drop(desk, item, going, block, again):
     libraries, fault = _libraries(desk)
     if fault:
         raise fault
-    why = "in_library" if _at_home(desk, item, libraries) else _ties(desk, going)[item["server"], item["n"]]
+    why = "in_library" if _at_home(desk, item, libraries) else _ties(desk, going, sole, item)[item["server"], item["n"]]
     if why:
-        raise shelf.refused(why)
+        raise shelf.refused(why, sole.about(item) if sole else "")
     _away(desk, item)   # Transmission deletes what is its own, and would leave this behind
     server.ask(f"queue/{item['n']}", method="DELETE", timeout=120, removeFromClient="true", blocklist="true" if block else "false", skipRedownload="true")
+    desk.threats.acted("blocked" if block else "dropped", desk.threats.owner(item))
     if not again:
         return None
     (name, word), numbers = SEARCH[item["server"]], [item["of"]] if item["server"] == "radarr" and item["of"] else item["parts"]
@@ -241,11 +515,11 @@ def _sent(name) -> str:
     return name.encode("utf-8", "replace").decode("utf-8")
 
 
-def _walk(folder, leave="") -> list:
+def _walk(folder, leave="", missed=None) -> list:
     """The files below a folder as (name from there, size). Links are not followed: they lead to what is not of this
-    download. Without `leave`, a folder in it, what is still being unpacked is left out."""
+    download. Without `leave`, a folder in it, what is still being unpacked is left out. `missed` gets what could not be opened."""
     out = []
-    for base, folders, names in os.walk(folder):
+    for base, folders, names in os.walk(folder, onerror=missed.append if missed is not None else None):
         folders[:] = sorted(f for f in folders if base != folder or (f != leave if leave else not f.endswith(".part")))
         for name in names:
             path = os.path.join(base, name)
@@ -468,7 +742,7 @@ def examine(desk, server, n, now, series=None) -> dict:
     library = shelf.books()   # one and the same to the end: it can be read again meanwhile
     (one, about), there, keeper, row = insights.face(library, item), shelf.server(server), shelf.keeper, _torrent_of(desk, item, now)
     parts = {"rows": (lambda: _rows(there, item, series), "server_slow", there.label), "libraries": (lambda: _libraries(desk)[0], "server_slow", there.label), "listed": (lambda: _listed(desk, there, item), "server_slow", there.label),
-             "ties": (lambda: _ties(desk, [item])[server, n], "server_slow", "Transmission"), "disk": (lambda: _disk(desk, item, about["title"]), "disk_slow", "")}
+             "ties": (lambda: _ties(desk, [item])[server, n], "server_slow", "Transmission"), "disk": (lambda: _disk(desk, item, about["title"]), "disk_slow", ""), "copy": (lambda: _copy(desk, item, row), "server_slow", there.label)}
     if server == "radarr" and one:
         parts["film"] = lambda: there.ask(f"movie/{one['id']}"), "server_slow", there.label
     if server != "radarr":
@@ -486,7 +760,7 @@ def examine(desk, server, n, now, series=None) -> dict:
     files, whence = (disk["files"], "disk") if disk["files"] is not None else _told(torrent, found.get("listed"))
     names = [name for name, _ in [*files, *disk["unpacked"]]]
     films = [name for name, _ in sorted([*files, *disk["unpacked"]], key=lambda f: -f[1]) if _kind(name, about["title"]) == "film"]
-    known = {"waits": _waits(torrent or row), "language": (one or {}).get("language", ""), "other": server == "radarr" and bool(one) and _another(library, item, one), "disc": item["cause"] == "disc" or any(DISC.search(name) for name in names) or bool(films) and all(name.lower().endswith(".iso") for name in films), "names": names if whence else None, "title": about["title"]}
+    known = {"waits": _waits(torrent or row), "language": (one or {}).get("language", ""), "other": server == "radarr" and bool(one) and _another(library, item, one), "disc": item["cause"] == "disc" or any(DISC.search(name) for name in names) or bool(films) and all(name.lower().endswith(".iso") for name in films), "names": names if whence else None, "title": about["title"], "grave": threats.grave((name, size or None) for name, size in files)}
     known["halves"] = server == "radarr" and arr.halves(films, [name for name in films if one and insights.known(library, name.split("/")[-1]) is one])
     several = len(films) > 1   # which of them it is, nobody can say here
     new = None if server == "lidarr" or several and server == "sonarr" else _new(item, BLIND if several else disk, (film or one or {}).get("language", ""))
@@ -494,12 +768,13 @@ def examine(desk, server, n, now, series=None) -> dict:
         rows = [{**r, "fits": r["fits"] and (not r["has"] or _heard(new, r, known["language"]))} for r in rows]
     own = server == "radarr" and "film" in found and _inside(_spot(desk, (found["film"].get("movieFile") or {}).get("path")), _spot(desk, item["path"]))
     busy, tied = shelf.busy(server, n), found.get("ties", "source_unknown")
+    desk.threats.meet(item, files if whence else None, disk["crates"], now)
     return {"server": server, "n": n, "series": series, "key": insights.key_of(item), "release": item["release"], "title": about["title"], "sub": about["sub"] or (f"S{item['season']:02}" if item["season"] is not None else str(about["year"] or "")), "art": about["art"],
             "film": {"of": film["id"], "language": film["language"], "min": film["min"]} if film else None,
             "source": {**insights.source(item, {item["download"].upper(): row} if row else {}), "page": (torrent or {}).get("comment_page") or ""},
             "torrent": _torrent(torrent or row, torrent) if row else None, "said": item["said"], "path": item["path"],
             "files": {"rows": [{"name": _sent(name), "size": size, "kind": _kind(name, about["title"])} for name, size in sorted(files, key=lambda f: -f[1])[:SHOWN]], "count": len(files), "from": whence},
-            "crates": [{k: v for k, v in c.items() if k != "first"} for c in disk["crates"]], "unpacked": bool(disk["unpacked"]), "unpacked_at": disk["since"], "unpacked_size": sum(size for _, size in disk["unpacked"]), "frees": disk["frees"], "at": now, "bin": found.get("bin", False), "rights": disk["rights"], "media": disk["media"], "has": has, "new": new, "rows": rows or [],
+            "threats": desk.threats.inside(item), "copy": found.get("copy", ""), "crates": [{k: v for k, v in c.items() if k != "first"} for c in disk["crates"]], "unpacked": bool(disk["unpacked"]), "unpacked_at": disk["since"], "unpacked_size": sum(size for _, size in disk["unpacked"]), "frees": disk["frees"], "at": now, "bin": found.get("bin", False), "rights": disk["rights"], "media": disk["media"], "has": has, "new": new, "rows": rows or [],
             "advice": _advice(item, known, disk, film, has, new, rows), "silent": silent + ([{"code": keeper.silent, "detail": "Transmission"}] if keeper and keeper.silent and not row else []),
             "can": {name: busy and "busy" or why for name, why in {
                 "take": "own_file" if own else _takes(item, known, disk, rows), "who": "only_there" if server == "lidarr" else "", "unpack": "not_whole" if known["waits"] and disk["crates"] else disk["why"],
@@ -509,6 +784,14 @@ def examine(desk, server, n, now, series=None) -> dict:
 def _torrent_of(desk, item, now):
     """The torrent of a download, as Transmission told it last, or None."""
     return desk.shelf.torrents(now).get(item["download"].upper())
+
+
+def _copy(desk, item, row) -> str:
+    """Whether the library has what this download is for, as `Sole.tell` says it: whoever deletes it is asked accordingly."""
+    sole = Sole(desk, True)
+    if not row:
+        return sole.tell(next(iter(sole.news([item]).values())))
+    return sole.tell(sole.torrent({"hash": row["hash"], "name": row["name"], "downloadDir": row["folder"], "leftUntilDone": row["left"], "status": 2 if row["state"] == "checking" else 4}, [item]))
 
 
 def _known(desk, item, row):
@@ -607,7 +890,7 @@ def _advice(item, known, disk, film, has, new, rows) -> str:
     if _wanted(item) not in kinds:
         if disk["worth"] or "archive" in kinds and (disk["files"] is None or any(FOREIGN.search(name) for name in known["names"])):
             return "broken" if disk["why"] in ("packed_locked", "packed_gap", "packed_damaged") else "unpack"
-        return "sample" if "sample" in kinds else "fake" if any(PROGRAM.search(name) for name in known["names"]) else "broken"
+        return "sample" if "sample" in kinds else "fake" if known["grave"] else "broken"
     if known["halves"]:
         return "halves"
     if item["server"] == "radarr":

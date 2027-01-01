@@ -49,7 +49,7 @@ async function follow(numbers) {
 const ended = job => t(`${job.what}_${job.state}`, { title: `\u2068${job.title || many('downloads', 1)}\u2069`, why: job.code ? because(job.code, job.detail) : '' });
 
 /** What has to be known before a file makes room for another one: the name of the new one, and in what it may be less. */
-const beware = (r, language) => [h('span', { class: 'name sm dim', dir: 'ltr' }, r.release), r.doubt ? t('bring_doubt') + gap() : '', r.has && !r.better && r.has !== r.sharp ? t('bring_less', { has: r.has, sharp: r.sharp }) + gap() : '', foreign(r, language), gap()];
+const beware = (r, language) => [h('span', { class: 'name sm dim', dir: 'ltr' }, plainly(r.release)), r.doubt ? t('bring_doubt') + gap() : '', r.has && !r.better && r.has !== r.sharp ? t('bring_less', { has: r.has, sharp: r.sharp }) + gap() : '', foreign(r, language), gap()];
 const foreign = (r, language) => !language || r.languages.includes(language) ? '' : r.languages.length ? t('bring_tongue', { spoken: listed(r.languages.map(tongue)), language: tongue(language) }) : t('bring_unsaid');
 const bin = () => t(bring.bin === false ? 'bring_no_bin' : 'bring_bin', { server: 'Radarr' });
 
@@ -131,7 +131,7 @@ async function homePage(mine) {
     if (!data.taken) { waits = true; put(mine, homeFirst(data, look)); return; }
     const at = boxes.shelf.querySelector('.shelf')?.scrollLeft, step = homeStep.name, acted = boxes.hero.querySelector('.say')?.contains(document.activeElement), today = new Date().toDateString();
     fill('day', boxes.day, [data.night, data.troubles, data.reading, today], () => homeDay(data, look));
-    fill('lines', boxes.lines, [data.silent, data.said, data.notes], () => homeLines(data));
+    fill('lines', boxes.lines, [data.silent, data.said, data.notes, data.dangers], () => homeLines(data));
     swap(boxes.hero, homeHero(data, { draw, paint, choose }));
     fill('lanes', boxes.lanes, [data.lanes, data.unheard, data.fix_of, data.music], () => homeLanes(data));
     fill('rooms', boxes.rooms, [data.night, data.kinds, data.other, data.disk, data.limit], () => h('div', { class: 'two sleeps sec' }, homeNight(data.night), homeSpace(data)));
@@ -170,10 +170,10 @@ const homeRead = (data, look) => data.reading ? [h('span', {}, t('home_reading')
 const HOME_ENDS = { failed: 'home_failed', unfinished: 'home_unfinished', lost: 'home_lost' };
 const HOME_HOW = { live: 'runs', good: 'ok', bad: 'no', warn: 'ask', soft: 'odd' };
 
-/** What else has to be said before anything else: a server that is silent, a file of the desk that cannot be read. */
+/** What else has to be said before anything else: a file that may do harm, a server that is silent, a file of the desk that cannot be read. */
 function homeLines(data) {
   const lines = [...notice({ ...data, reading: false }).map(l => [...l.lastChild.childNodes]), ...data.notes.map(n => sentence('note_' + n.code, { file: n.file, detail: n.detail }))];
-  return lines.length > 0 && h('div', { class: 'wrap said-first' }, lines.map(l => h('p', { class: 'notice' }, sign('ask'), h('span', {}, l))));
+  return lines.length + (data.dangers || 0) > 0 && h('div', { class: 'wrap said-first' }, data.dangers > 0 && h('p', { class: 'notice' }, sign('no'), h('span', {}, h('b', {}, many('threat_home', data.dangers)), gap(), h('a', { class: 'link', href: '#/security' }, t('threat_see')))), lines.map(l => h('p', { class: 'notice' }, sign('ask'), h('span', {}, l))));
 }
 
 /** The plan of the day: one step large, and all of them beside it. */
@@ -187,8 +187,8 @@ function homeHero(data, { draw, paint, choose }) {
   const film = newest && [gap(), sentence('home_last_in', { title: newest.title, when: moment(Date.parse(newest.added) / 1000) })];
   const coming = data.check && [gap(), sentence('home_next_check', { when: next(data.check) })];
   const first = joined(data)[0], tonight = () => first === 'films' ? h('a', { class: 'btn big', href: '#/films/tonight' }, t('pick_tonight')) : h('a', { class: 'btn big', href: sectionPlace(first) }, of('sections', first));
-  const rests = Object.values(data.lanes).some(l => l.count) || data.music?.wished > 0;   // the plan has no step, and below there is still something to decide
-  if (!plan.length) return h('section', { class: 'hero alone' }, homeArt.image, h('div', { class: 'say calm' }, h('h1', { tabindex: -1 }, sign('ok', 'large'), t(rests ? 'home_nothing' : 'all_well')), h('p', { class: 'why' }, t(rests ? 'home_nothing_text' : 'plan_empty'), film, coming),
+  const rests = Object.values(data.lanes).some(l => l.count) || data.music?.wished > 0, alarm = data.dangers > 0;   // the plan has no step, and below there is still something to decide, or above
+  if (!plan.length) return h('section', { class: 'hero alone' }, homeArt.image, h('div', { class: 'say calm' }, h('h1', { tabindex: -1 }, sign(alarm ? 'odd' : 'ok', 'large'), t(alarm ? 'home_nothing_else' : rests ? 'home_nothing' : 'all_well')), h('p', { class: 'why' }, t(rests ? 'home_nothing_text' : 'plan_empty'), film, coming),
     h('div', { class: 'row' }, tonight(), first !== 'music' && button(t('check_now'), async () => { await post('run', { id: 'library-check', action: 'check' }); tell(t('check_begun')); }, { class: 'btn quiet big' }))));
   const more = async () => {
     const had = data.plan.length;
@@ -217,7 +217,7 @@ function homeSay(one, plan, { draw, choose, next: after }) {
   return h('div', { class: 'say' }, h('p', { class: 'kick' }, h('b', {}, t('home_step', { n: plan.indexOf(one) + 1, all: plan.length })), h('span', {}, p.sub)), h('h1', { class: p.title.length > 26 && 'long', tabindex: -1 }, bdi(p.title)),
     h('p', { class: 'of' }, [film.year, film.genres?.length > 0 && listed(film.genres.slice(0, 3).map(g => of('genres', g))), film.min && length(film.min * 60), film.rating && t('rated', { rating: number(film.rating) })].filter(Boolean).join(t('comma'))),
     one.done ? [h('p', { class: 'settled' }, sign('ok', 'large'), h('span', {}, of('home_done', one.done))), h('div', { class: 'row' }, onward, ['fine', 'unwanted', 'aside'].includes(one.done) && button(t('undo'), async () => { await leave.back(); word.replaceChildren(); await draw(); }, { class: 'btn quiet big' }))]
-      : [h('p', { class: 'why' }, p.why), h('dl', { class: 'swap' }, side('have_now', p.have), icon('arrow'), side(come ? 'home_came' : 'wished', p.wish)), come && h('p', { class: 'release' }, size(come.size), h('span', { class: 'name', dir: 'ltr', title: come.release }, come.release)),
+      : [h('p', { class: 'why' }, p.why), h('dl', { class: 'swap' }, side('have_now', p.have), icon('arrow'), side(come ? 'home_came' : 'wished', p.wish)), come && h('p', { class: 'release' }, size(come.size), h('span', { class: 'name', dir: 'ltr', title: plainly(come.release) }, plainly(come.release))),
         h('div', { class: 'row' }, act, !one.busy && [come && h('a', { class: 'btn big', href: p.where }, t('find_better')), button(t(one.kind === 'part' ? 'not_wanted' : 'copy_is_fine'), () => on(leave.take), { class: 'btn big' })], onward),
         h('p', { class: 'after' }, come ? bin() : t(one.kind === 'part' ? 'home_after_part' : 'home_after_find'))]);
 }
@@ -477,8 +477,8 @@ function oneFix(r, gone, back, does) {
     const best = rows.findIndex(x => x.fits);
     if (best >= 0) find.classList.remove('go');   // now the copy leads
     found.replaceChildren(h('h3', {}, t('copies')), h('p', { class: 'sm dim' }, rows.length ? t('copies_text') : t('copies_none')), h('ul', {}, rows.map((x, i) => h('li', {}, h('span', { class: 'rq' }, latin(x.sharp)), h('div', {}, h('span', {}, latin(x.quality), x.languages.length ? [t('comma'), x.languages.map(tongue).join(t('list_comma'))] : ''), i === best && h('span', { class: 'sm has' }, sign('ok', 'small'), t('best_fit')), !x.right && h('span', { class: 'sm has' }, sign('ask', 'small'), t('other_language')),
-      h('div', { class: 'xs faint name', dir: 'ltr', title: x.release }, x.release)), sized(x.size), h('span', { class: 'sm dim n' }, x.peers === null ? '' : many('peers', x.peers)), button(t('grab'), async () => {
-        if (!await ask([h('span', { class: 'name sm dim', dir: 'ltr' }, x.release), foreign(x, r.language), gap(), t('grab_ask', { title: `\u2068${r.title}\u2069`, server: titled(r.server) }), r.server === 'radarr' ? gap() + bin() : ''], t('grab'))) return;
+      h('div', { class: 'xs faint name', dir: 'ltr', title: plainly(x.release) }, plainly(x.release))), sized(x.size), h('span', { class: 'sm dim n' }, x.peers === null ? '' : many('peers', x.peers)), button(t('grab'), async () => {
+        if (!await ask([h('span', { class: 'name sm dim', dir: 'ltr' }, plainly(x.release)), foreign(x, r.language), gap(), t('grab_ask', { title: `\u2068${r.title}\u2069`, server: titled(r.server) }), r.server === 'radarr' ? gap() + bin() : ''], t('grab'))) return;
         await post('grab', { search: word, n: x.n, confirm: true }); tell(t('grab_begun'));
       }, { class: i === best ? 'btn small go' : 'btn small' })))));
   };
@@ -503,7 +503,7 @@ function oneFix(r, gone, back, does) {
   return [wide(r.art), h('div', { class: 'in' }, h('a', { class: 'btn quiet small up', href: back() }, icon('back'), t('back_list')), h('div', { class: 'top' }, poster(r.art, r.title), h('div', {}, h('h2', {}, latin(r.title)), !film && r.where && h('p', { class: 'dim' }, bdi(r.where)),
     film && h('p', { class: 'dim' }, [film.year, genres(film.genres), film.rating && t('rated', { rating: number(film.rating) })].filter(Boolean).flatMap((x, i) => i ? [t('comma'), x] : [x])))),
     h('ul', { class: 'causes' }, poor ? h('li', {}, sign('ask'), h('p', {}, t('why_loved'))) : r.notes.map(n => h('li', {}, sign('ask'), h('p', {}, h('b', {}, n.name), n.text ? [colon(), n.text] : ''))),
-      come && h('li', {}, here ? sign('ok') : icon('down'), h('div', {}, h('p', {}, h('b', {}, t(here ? 'come_here_long' : 'come_on_way_long')), !here && come.part > 0 ? [' ', bdi(percent(come.part))] : ''), !here && filled(come.part), h('p', { class: 'xs faint name', dir: 'ltr', title: come.release }, come.release)))),
+      come && h('li', {}, here ? sign('ok') : icon('down'), h('div', {}, h('p', {}, h('b', {}, t(here ? 'come_here_long' : 'come_on_way_long')), !here && come.part > 0 ? [' ', bdi(percent(come.part))] : ''), !here && filled(come.part), h('p', { class: 'xs faint name', dir: 'ltr', title: plainly(come.release) }, plainly(come.release))))),
     h('div', { class: 'row' }, here && button(t('bring_it'), async () => { await bring([{ n: come.n, of: r.of, file: come.file }], r.title, true, beware(come, r.language)); }, { class: 'btn go' }), find, button(t('copy_is_fine'), () => gone(r, () => undoes()), { title: t('right_help') }), !poor && button(t('later'), () => gone(r, () => undoes(30)), { title: t('later_help'), class: 'btn quiet' })),
     here && h('p', { class: 'xs faint binned' }, bin()), table, found,
     (r.file || r.link || r.plex) && h('footer', { class: 'whence' }, r.file && h('span', { class: 'xs faint', dir: 'ltr' }, r.file), r.link && away(r.link, r.server && titled(r.server)), r.plex && away(r.plex, 'Plex')))];

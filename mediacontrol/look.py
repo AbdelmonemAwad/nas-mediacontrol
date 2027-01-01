@@ -14,9 +14,11 @@ It is a program of its own because the answers of a large library take some hund
 the desk that runs day and night should not keep them. It asks only; nothing is changed anywhere."""
 from __future__ import annotations
 
+import calendar
 import contextlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -26,6 +28,7 @@ from library_check.rules import seconds
 from library_check.sources import get, read, settled
 
 from . import sections, store
+from .threats import judged
 from .wire import Stay
 
 SHORTEST = 45   # minutes; what is shorter is an extra of a series of films and no part of it
@@ -75,6 +78,19 @@ def _days(files) -> dict:
     return out
 
 
+def _since(added) -> int:
+    with contextlib.suppress(ValueError, TypeError, OverflowError):
+        return calendar.timegm(time.strptime(added[:19], "%Y-%m-%dT%H:%M:%S"))
+    return 0
+
+
+def names(server, title, files) -> tuple:
+    """(how many files of a film or a series have a name, what these names give away of some of them). Only the second is
+    kept, since the names of a whole library are a large file."""
+    about = {(str(f.get("relativePath") or re.split(r"[/\\]", str(f["path"]))[-1]), f.get("size") or None): f for f in files if f.get("relativePath") or f.get("path")}
+    return len(about), [{"server": server, "title": title, **s, "group": about[s["file"], s["size"]].get("releaseGroup") or "", "added": _since(about[s["file"], s["size"]].get("dateAdded"))} for s in judged(about)]
+
+
 def plex(env) -> dict:
     """What has been watched, by the number of TMDb, and where each film is in Plex. Only the libraries that were named
     in the settings are read."""
@@ -110,10 +126,17 @@ def look(env, say=print) -> dict:
     if env.get("LIDARR_URL") and env.get("LIDARR_KEY_FILE"):
         with contextlib.suppress(OSError), open(env.pop("LIDARR_KEY_FILE"), encoding="utf-8") as f:
             env["LIDARR_KEY"] = f.read().strip()
-    out = {"format": FORMAT, "films": [], "sagas": [], "series": [], "disks": [], "plex": {}}
+    out = {"format": FORMAT, "films": [], "sagas": [], "series": [], "disks": [], "plex": {}, "names": {"count": 0, "found": []}}
+
+    def named(many, found):
+        out["names"]["count"] += many
+        out["names"]["found"] += found
     if env.get("RADARR_URL"):
         say("at films")
-        out["films"] = [film(m) for m in get(env, "RADARR", "movie")]
+        every = get(env, "RADARR", "movie")
+        out["films"] = [film(m) for m in every]
+        for m in every:
+            named(*names("radarr", m["title"], [m["movieFile"]] if m.get("hasFile") and m.get("movieFile") else []))
         say(f"films: {len(out['films'])}")
         out["sagas"] = [saga(c) for c in get(env, "RADARR", "collection")]
         out["disks"] = _disks(get(env, "RADARR", "diskspace"))
@@ -122,9 +145,14 @@ def look(env, say=print) -> dict:
         every = get(env, "SONARR", "series")
         shows = [s for s in every if (s.get("statistics") or {}).get("episodeFileCount")]
         out["awaited"] = [{"id": s["id"], "title": s["title"], "year": s.get("year") or 0} for s in every if not (s.get("statistics") or {}).get("episodeFileCount")]
+
+        def files_of(s):
+            files = get(env, "SONARR", f"episodefile?seriesId={s['id']}")
+            return show(s, files), names("sonarr", s["title"], files)
         with ThreadPoolExecutor(3) as pool:
-            for one in pool.map(lambda s: show(s, get(env, "SONARR", f"episodefile?seriesId={s['id']}")), shows):
+            for one, said in pool.map(files_of, shows):
                 out["series"].append(one)
+                named(*said)
                 if len(out["series"]) % 10 == 1:
                     say(f"at series {len(out['series'])} {len(shows)}")
         out["disks"] = _disks([*out["disks"], *get(env, "SONARR", "diskspace")])

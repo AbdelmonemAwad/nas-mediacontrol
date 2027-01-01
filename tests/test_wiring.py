@@ -63,7 +63,8 @@ class Start(Place):
     def test_the_small_files_never_stop_the_desk(self):
         wrong = {"rhythm.json": [{"servers": {"radarr": one}} for one in (None, {"hours": {}}, {"first": 1}, {"first": 1, "hours": {"x": [1, 0, 0]}}, {"first": 1, "hours": {"5": [1, 0]}})],
                  "plan.json": [{"day": "2020-01-01", "many": 4, "steps": [one]} for one in (None, 5, {}, {"name": "r9"}, {"name": "r9", "kind": "poor", "of": 9, "about": {"title": "x"}})],
-                 "sorts.json": [{"words": {"radarr": one}} for one in (None, "x", [], ["http://x"], [1, []], ["http://x", "cinema"], ["http://x", [5]])] + [{"words": []}, {"whose": {"A": "nobody"}}, {"whose": {"A": None}}]}
+                 "sorts.json": [{"words": {"radarr": one}} for one in (None, "x", [], ["http://x"], [1, []], ["http://x", "cinema"], ["http://x", [5]])] + [{"words": []}, {"whose": {"A": "nobody"}}, {"whose": {"A": None}}],
+                 "threats.json": [{"looked": {"A": None}}, {"found": {"a": {}}}, {"found": []}, {"gone": [5]}, {"downloads": {"radarr:x": 1}}, {"library": {"at": []}}, {"told": None}]}
         for name, tables in wrong.items():
             for table in [*tables, ...]:
                 with self.subTest(name=name, table=str(table)), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
@@ -239,7 +240,7 @@ class Downloads(Place):
         self.assertEqual([(r["n"], r["speed"], r["still"]) for r in out["active"]], [(3, 7, None), (4, 9, None), (2, 0, 80), (1, 0, 50)])   # what moves is never cut before what does not
 
     def test_those_beyond_the_sixtieth_are_counted(self):
-        found = {"active": [{"n": n} for n in range(100)], "waits": 3, "sites": [], "stuck": []}
+        found = {"active": [{"n": n, "key": f"radarr:D{n}"} for n in range(100)], "waits": 3, "sites": [], "stuck": []}
         with mock.patch("mediacontrol.rooms._seen", return_value=found):
             out = rooms.downloads(self.desk, NOW)
         self.assertEqual((len(out["active"]), out["waits"]), (60, 43))

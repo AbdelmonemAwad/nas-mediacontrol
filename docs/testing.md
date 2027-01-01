@@ -31,14 +31,50 @@ This page says what was run and with what. What is not named here was not tried.
 
 On DSM 7.2.1, with a library of several thousand films:
 
-- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0 and 0.7.1 were installed through **Manual Install**, each over the one before. The
+- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0, 0.7.1 and 0.8.0 were installed through **Manual Install**, each over the one before. The
   sign-in, the servers, the schedule, what was found and what was left out all stayed.
 - The nightly check ran by its schedule and took about 30 seconds.
 - Films were taken into the library from the page, and Radarr had them in it afterwards. A search for a better copy listed what
   Radarr's indexers have.
 - A torrent was started in Transmission from the page.
+- The sections of 0.8.0 were opened with films and series switched on, and music and other videos off: each has its page, its posters and its
+  numbers, and the torrents of what is switched off are only counted. An answer took less than 0.2 seconds, and that of the apps 1.4.
 - With the right to the download folder, the length and sound of real downloads were read, an archive in 86 parts was recognised as
   whole and stored, and films in two parts and on two discs were named as such.
+
+## New in 0.9.0
+
+Everything here ran against the stand-ins, except for the last point.
+
+- **The rules** were run over names of good and of bad files, each exception from both sides: whole downloads of films, seasons, albums, books,
+  comics and discs of which nothing is to be said, games and courses with films in them, names in Arabic, Hebrew,
+  Persian, Chinese and Japanese, and names made to do harm, of any bytes, of 4,000 letters and 5,000 of them at once.
+- **The look at the torrents**: each was asked for once and at most 40 together, those a server waits for first. A Transmission that was slow or silent
+  was asked for less and less often, and not at all while it was at something else. A link that did not know its files yet was asked again. What was
+  known and trusted was still there after a new start, a damaged `threats.json` was put aside, and the history ended at 300.
+- Downloads by Usenet, the names in archives and the names of a library were looked at, and a download whose files nobody could see was told as such.
+- Each section was switched off in turn, and torrents were kept out of the list, and every address that gives something out was asked again, the new
+  ones among them: none named a file or a title of it, and the number stayed the same. Only an entry the log had from before a torrent
+  was kept out of the list still had its name.
+- A suspicious file in a torrent of a private tracker could neither be left out nor deleted, nor could its torrent be removed.
+- **The only copy** of a film, of episodes and of an album was not deleted, alone without the second yes, and among several not at all; from the page
+  of the downloads and from that of the torrents, and not while the server was silent. A disc, a whole archive and a film in halves counted
+  as copies, and so did the image of a disc, an archive in an archive, a film of a kind the app does not know, and for an album a disc, a
+  concert and rare kinds of sound. A sample, a fake, half of a film and a damaged archive did not, and could be deleted as before.
+- A torrent of a private tracker that was added to the same files while the servers were asked kept them, on both pages. A queue that came late
+  was no answer, and nothing was deleted by it.
+- The scripts of the pages ran in Node with a small made-up document and with answers the app had given in its tests; a few answers were
+  written by hand. Every button of the Security page was pressed there except *Delete the download*, which was pressed on the page of the
+  downloads, and the questions before an only copy is deleted were answered. That shows whether the parts fit together, and nothing of how
+  it looks. That document is not in the repository.
+- The pages were looked at in Chrome with an invented library, on a desktop and at the width of a phone, dark and light, in Arabic and English: a
+  file was trusted and that undone, findings were opened, and a film the library has no file of was deleted after both questions. A script went
+  through the page in all twelve languages at three widths and looked for texts that are cut or stand outside the page.
+- **The rules alone** were also run over the names in several thousand torrents of a real Transmission, in more than 100,000 files. One file was called
+  dangerous, a program with the name of an episode, and a handful suspicious: none of them was a film, an episode or a song.
+  Before that the menus of Blu-ray discs filled the list of what is unusual, and they are no longer named.
+
+**Not done yet:** it was not used with the keyboard alone or a screen reader, and it has not run against a real Transmission, Radarr, Sonarr or Lidarr.
 
 ## New in 0.8.0
 
@@ -61,12 +97,12 @@ On DSM 7.2.1, with a library of several thousand films:
   Arabic and French, with two and with all four sections. A script went through eight of them in all twelve languages at three widths and
   looked for texts that are cut or stand outside the page.
 
-**Not done yet:** the new pages were not used with the keyboard alone or a screen reader, and not with a library of several thousand titles, with
-other videos in a real Plex or with the figures of a real Lidarr.
+**Not done yet:** the new pages were not used with the keyboard alone or a screen reader, and not with other videos in a real Plex or with the
+figures of a real Lidarr.
 
 ## Not tried on real servers yet
 
-- Everything that is [new in 0.8.0](#new-in-080).
+- Everything that is [new in 0.9.0](#new-in-090), and of what is [new in 0.8.0](#new-in-080) the other videos and the figures of music.
 - Taking in episodes and albums from the page.
 - Unpacking and deleting a download.
 - Most changes in Transmission besides starting a torrent, and any change in Lidarr, Prowlarr, Bazarr, Jackett or Plex from the page.

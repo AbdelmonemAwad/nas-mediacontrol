@@ -115,6 +115,16 @@ class Reading(Place):
         self.assertTrue(books.table["bin"])
         self.assertNotIn(library.KEY, json.dumps(books.table))
 
+    def test_what_the_names_give_away(self):
+        """The names of all films and episodes are judged while they are read, and only those that are something are kept."""
+        self.house.films[1]["movieFile"].update(path="/films/Night/Night\u202e.mkv", releaseGroup="GRP")
+        self.house.films[3]["movieFile"]["path"] = None
+        table = look.look(self.desk.surroundings(("radarr", "sonarr")), lambda line: None)
+        self.assertEqual(table["names"]["found"], [{"server": "radarr", "title": self.house.films[1]["title"], "file": "Night\u202e.mkv", "size": self.house.films[1]["movieFile"]["size"], "sign": "turned", "levels": {"media": "danger", "open": "danger"}, "group": "GRP", "added": 1767607200}])
+        self.assertEqual(table["names"]["count"], sum(f["hasFile"] for f in self.house.films.values()) - 1)
+        self.assertEqual(look.names("sonarr", "A", [{}, {"relativePath": "Season 1/a.mkv.exe", "size": 9, "dateAdded": "soon"}, {"path": "C:\\x\\b.mkv"}])[0], 2)
+        self.assertEqual([(f["file"], f["added"]) for f in look.names("sonarr", "A", [{"relativePath": "Season 1/a.mkv.exe", "size": 9, "dateAdded": "soon"}])[1]], [("Season 1/a.mkv.exe", 0)])
+
     def test_an_odd_value_costs_no_page(self):
         self.house.films[1]["movieFile"]["size"], self.house.films[1]["ratings"], self.house.films[5]["title"] = float("nan"), {"imdb": {"value": float("inf"), "votes": 9}}, "Night \ud83d"
         store.write_json(self.shelf.path, look.look(self.desk.surroundings(("radarr", "sonarr")), lambda line: None))

@@ -22,7 +22,9 @@ are, so that a newer version finds the settings and the rights of the one before
    when you start it. 03:30 every night is filled in.
 
 **A newer version** is installed the same way, over the one that is there. Settings, findings, history and the tools set up
-inside the app stay. From 0.8.0 on, music is shown only once it is switched on: [Sections](#sections).
+inside the app stay. From 0.8.0 on, music is shown only once it is switched on: [Sections](#sections). From 0.9.0 on, the app goes through the
+names of the files in your torrents, a few torrents at a time, which takes a while when there are thousands of them. The names of films and
+episodes follow when the library is read the next time: [what it looks for](../README.md#suspicious-files).
 
 If the page does not open, the firewall of DSM may be closed for it: Control Panel, Security, Firewall. Allow port 8780
 for your home network only. The page speaks plain HTTP and is made for the network at home; do not forward the port on
@@ -48,12 +50,15 @@ Switching a section off deletes and stops nothing, and it is no lock: [what it d
 ## The download folder
 
 Deleting, verifying and taking in are done by Transmission, Radarr, Sonarr and Lidarr themselves, so they work without any
-right to your files. Two things need one: reading the real length, sound and picture of a download from its file, and
-unpacking an archive. For them let the account into the folder your downloads arrive in: Control Panel, Shared Folder,
-that folder, Edit, Permissions, **System internal user**, `librarydesk`, read and write. Settings then shows what it can reach.
+right to your files. Three things need one: reading the real length, sound and picture of a download from its file,
+unpacking an archive, and seeing the names in an archive for the page **Security**. For them let the account into the folder your
+downloads arrive in: Control Panel, Shared Folder, that folder, Edit, Permissions, **System internal user**, `librarydesk`, read and
+write. Settings then shows what it can reach.
 
 - Unpacked files go into a folder of their own, `mediacontrol-unpacked`, beside the archive. The app removes only what it
   put there, once the file is in the library. The archive itself stays as it is, so sharing goes on.
+- Without the right the app cannot tell a film from something that is only called like one. So it asks a second time before it deletes anything with
+  the name of a film of which the library has no file.
 - Only archives that are stored are unpacked, RAR 4, RAR 5 and ZIP, in one part or many: films are packed that way. One that
   is really compressed, or has a password, is named as such.
 - A program in a container may call the folder by another name. Settings has a place for such names.
@@ -104,6 +109,7 @@ Shared Folder, Edit, Permissions, **System internal user**, `librarydesk`, read 
 | Settings, findings, history | `/var/packages/LibraryDesk/var/data` |
 | Keys and the hash of the password, readable by the account only | `/var/packages/LibraryDesk/var/data/keys` |
 | Tools set up inside the app, each with what it keeps | `/var/packages/LibraryDesk/var/data/addons/<tool>/inside` |
+| What the page **Security** found, and what you trust | `/var/packages/LibraryDesk/var/data/threats.json` |
 | Log of the package | `/var/packages/LibraryDesk/var/desk.log` |
 | What was asked for and what went wrong, as shown under **Log** | `/var/packages/LibraryDesk/var/data/deeds.log` and `faults.log` |
 

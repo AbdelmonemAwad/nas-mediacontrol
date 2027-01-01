@@ -71,6 +71,7 @@ class Shelf:
         self.rows, self.asked, self.silent, self.seen, self.rest, self.era = [], 0, {}, 0, {}, 0
         self.heard = {}   # {server that has told its queue since the desk began: the address it did so at}
         self.told_at = 0    # when the queue was asked for that is known
+        self.newest, self.spoke = 0, {}   # when it was asked for last, and {server: when it was asked for what it told last}
         self.found, self.work, self.numbers, self.made, self.roots = {}, {}, itertools.count(1), {}, {}
         self.homes = {}   # {server: (when, where each of its titles lives)}
         self.sorts = store.kept(desk._path("sorts.json"), SORTS, desk.notes, _sorted)
@@ -178,15 +179,16 @@ class Shelf:
             self.labels = {s: (0, words) for s, (_, words) in self.labels.items() if s in self.met}
             self.rest, self.roots, self.homes, self.era = {}, {}, {}, self.era + 1
 
-    def queue(self, now, old=FRESH) -> list:
+    def queue(self, now, old=FRESH, patience=0) -> list:
         """The queue of the servers as they told it last. They are asked beside the request, so that one that takes a
-        call and then says nothing keeps a page waiting for a moment and not for minutes."""
+        call and then says nothing keeps a page waiting for a moment and not for minutes. `patience`: whoever goes by it to
+        delete something waits for so many seconds, and sees in `spoke` who has answered by then."""
         with self.lock:
             if not self.asking and now - self.asked >= old:
-                self.asked, self.began = now, time.monotonic()
+                self.asked, self.newest, self.began = now, now, time.monotonic()
                 self.asking = threading.Thread(target=self._ask, args=(now, self.era), daemon=True)
                 self.asking.start()
-            asking, left = self.asking, self.began + MOMENT - time.monotonic()
+            asking, left = self.asking, patience or self.began + MOMENT - time.monotonic()
         if asking and left > 0:
             asking.join(left)
         return self.rows
@@ -195,7 +197,7 @@ class Shelf:
         """Of a server that does not answer, what it said last stays. When one was entered or changed meanwhile, all are asked
         again and nothing of this is kept."""
         try:
-            rows, silent = self._answers(era)
+            rows, silent = self._answers(era, now)
             with self.lock:
                 if era != self.era:
                     return
@@ -249,19 +251,19 @@ class Shelf:
             self.trouble(f"sorts: {store.fault(error)}")
 
 
-    def sorter(self):
+    def sorter(self, sure=False):
         """Tells of a torrent whose section it is. It takes no lock: who asks holds that of the torrents. A word that two
         servers use for their downloads tells nothing. While a server of a section that is switched off has never told what it
-        calls its own, whatever nobody can assign may be of that section and counts as that."""
+        calls its own, whatever nobody can assign may be of that section and counts as that, unless only what is `sure` is asked for."""
         known, off = {}, sections.off(self.desk)
         rest = next((of for server, of in sections.OF.items() if of in off and server not in self.met and self.desk.has(server)), "")
         for server, (_, words) in list(self.labels.items()):
             for word in words:
                 known[word] = sections.OF[server] if known.get(word, sections.OF[server]) == sections.OF[server] else ""
         whose, known = self.whose, {w: s for w, s in known.items() if s}
-        return lambda row: sections.of_torrent(row, whose, known) or rest
+        return lambda row: sections.of_torrent(row, whose, known) or ("" if sure else rest)
 
-    def _answers(self, era) -> tuple:
+    def _answers(self, era, now) -> tuple:
         rows, silent = [], {}
         for name in arr.NAMES:
             if not self.desk.has(name):
@@ -278,7 +280,7 @@ class Shelf:
                 rows += fresh
                 with self.lock:
                     if era == self.era:
-                        self.heard[name] = server.url
+                        self.heard[name], self.spoke[name] = server.url, now
             except Exception as error:
                 if not isinstance(error, (arr.Silent, self.refused)):
                     self.trouble(f"queue: {store.fault(error)}")

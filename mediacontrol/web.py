@@ -27,13 +27,13 @@ import urllib.request
 
 from library_check.words import Words, available
 
-from . import __version__, addons, apps, arr, insights, judge, notify, records, rooms, sections, store, stuck, torrents, views, wire
+from . import __version__, addons, apps, arr, insights, judge, notify, records, rooms, sections, store, stuck, threats, torrents, views, wire
 from .access import host_name, known_host
 from .desk import SERVERS, Refused
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDS = os.path.join(HERE, "i18n")
-FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "sections", "down", "torrents", "apps", "tools", "log", "app")},
+FILES = {"/": ("index.html", "text/html; charset=utf-8"), "/style.css": ("style.css", "text/css; charset=utf-8"), **{f"/{n}.js": (f"{n}.js", "text/javascript; charset=utf-8") for n in ("base", "library", "sections", "down", "torrents", "threats", "apps", "tools", "log", "app")},
          **{f"/font-{n}.woff2": (f"font-{n}.woff2", "font/woff2") for n in ("400", "500", "600", "700")},
          "/icon.svg": ("icon.svg", "image/svg+xml"), "/icon-small.svg": ("icon-small.svg", "image/svg+xml"), "/icon-180.png": ("icon-180.png", "image/png"), "/icon-192.png": ("icon-192.png", "image/png"),
          "/icon-512.png": ("icon-512.png", "image/png")}
@@ -143,10 +143,19 @@ def deed_of(name, given):
         return "app", {"server": word("app"), "act": ("switch_on" if given.get("value") else "switch_off") if given.get("act") == "switch" else word("act")}
     if name == "test":
         return "test", {"server": word("server")}
+    if name == "threats_trust":
+        return "threats_trust" if given.get("on") is True else "threats_trust_back", {}
+    if name == "threats_again":
+        return "threats_again" if given.get("all") is not True else "threats_again_all", {}
     if name == "settings":
         servers = [s for s in SERVERS if isinstance(given.get(s), dict)]
         return (("server_set" if given[servers[0]].get("url") else "server_removed"), {"server": servers[0], "title": ", ".join(servers[1:])}) if servers else ("settings", {"parts": sorted(k for k in given if re.fullmatch("[a-z_]{1,30}", k))[:10]})
     return None
+
+
+def asks(name, answer) -> bool:
+    """Whether nothing was done since the page has to ask once more: what it wanted to delete is the only copy of something."""
+    return name in ("drop", "torrents") and not answer.get("work") and not answer.get("done") and [k["why"] for k in answer["kept"]] == ["only_copy"]
 
 
 def outcome(name, answer, called, whose=lambda number: "") -> dict:
@@ -293,6 +302,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.command != "POST":
                 raise Answer(405, "no_page")
             return self._tool(*found.groups(), query)
+        if found := re.fullmatch(r"/api/threats/([0-9a-f]{12})", path):
+            path, query = "/api/threat", {"key": found.group(1)}
+        elif found := re.fullmatch(r"/api/threats/(trust|again)", path):
+            path = f"/api/threats-{found.group(1)}"
         found = re.fullmatch(r"/api/([a-z-]+)", path)
         act = getattr(self, f"{self.command.lower()}_{found.group(1).replace('-', '_')}", None) if found else None
         if not act:
@@ -333,7 +346,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             end("failed", "inside", type(error).__name__)
             raise
         try:
-            if n and "work" in answer:
+            if n and asks(name, answer):
+                book.forget(n)
+            elif n and "work" in answer:
                 works, kept = answer["work"], answer.get("kept") or ()
                 book.follow(n, works if isinstance(works, list) else [works], [{"title": self.desk.shelf.told(k["server"], k["n"], k["title"]), "state": "refused", "code": k["why"], "detail": k["detail"], "section": sections.OF.get(k["server"], "")} for k in kept])
             elif n and not book.stays(n):
@@ -636,7 +651,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         rows = [{"server": server, "n": n} for server, n, *_ in map(self._row, rows)]
         if given.get("confirm") is not True:
             raise Answer(409, "confirm")
-        return stuck.drop(self.desk, rows, given.get("block") is True, given.get("again") is True, now)
+        return stuck.drop(self.desk, rows, given.get("block") is True, given.get("again") is True, now, given.get("only") is True)
 
     # ---- Transmission
 
@@ -676,7 +691,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(ids, list) or not 1 <= len(ids) <= 500 or not all(type(i) is int or isinstance(i, str) and re.fullmatch("[0-9A-Fa-f]{40}", i) for i in ids):
             raise Answer(400, "not_json")
         self._queue(now)
-        return self._kept().act(str(given.get("what")), ids, given.get("value"), given.get("confirm") is True)
+        return self._kept().act(str(given.get("what")), ids, given.get("value"), given.get("confirm") is True, given.get("only") is True)
+
+    def get_threats(self, given, now):
+        """Files that are not what somebody waits for, by their names. Nobody is asked anything for it."""
+        number = int(given["page"]) if re.fullmatch(r"[0-9]{1,6}", given.get("page", "")) else 0
+        return self.desk.threats.page(given.get("state") or "open", given.get("level", ""), given.get("section", ""), given.get("site", ""), number)
+
+    def get_threat(self, given, now):
+        return self.desk.threats.one(str(given.get("key")), now)
+
+    def post_threats_trust(self, given, now):
+        keys = given.get("keys")
+        if not isinstance(keys, list) or not 1 <= len(keys) <= threats.CHOSEN or not all(isinstance(k, str) for k in keys) or type(given.get("on")) is not bool:
+            raise Answer(400, "not_json")
+        return self.desk.threats.trust(keys, given["on"], now)
+
+    def post_threats_again(self, given, now):
+        key = given.get("key")
+        if (given.get("all") is True) == (isinstance(key, str) and bool(key)):   # exactly one of the two
+            raise Answer(400, "not_json")
+        return self.desk.threats.again(key or "", now)
 
     def post_torrent_add(self, given, now):
         return self._kept().add(given, now)
@@ -969,7 +1004,7 @@ class Server(http.server.ThreadingHTTPServer):
     def __init__(self, address, desk, access, say=print):
         self.desk, self.access, self.say = desk, access, say
         self.counting, self.guests, self.hour, self.told = threading.Lock(), {}, 0, set()
-        desk.shelf.trouble = desk.torrents.trouble = self.trouble
+        desk.shelf.trouble = desk.torrents.trouble = desk.threats.trouble = self.trouble
         super().__init__(address, Handler)
 
     def process_request(self, request, client_address):
@@ -1020,7 +1055,8 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 def beat(desk, stop, say):
-    """The clock of the desk, once a second, and in threads of their own the look at the pages of links and at the servers."""
+    """The clock of the desk, once a second, and in threads of their own the look at the pages of links, at the servers and at
+    the names of what is downloaded."""
     def links():
         while not stop.wait(5 if not desk.up else 300):
             desk.look_at_links()
@@ -1032,7 +1068,14 @@ def beat(desk, stop, say):
                     ask()
                 except Exception as error:   # half a minute later may be better
                     say(store.fault(error))
-    for work in (links, rounds):
+
+    def watch():
+        while not stop.wait(5):   # it knows itself when it has something to do
+            try:
+                desk.threats.round()
+            except Exception as error:
+                say(store.fault(error))
+    for work in (links, rounds, watch):
         threading.Thread(target=work, daemon=True).start()
     while not stop.wait(1):
         try:

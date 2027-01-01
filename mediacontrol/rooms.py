@@ -109,7 +109,7 @@ def frame(desk, now) -> dict:
     of, off, series = sections.choice(desk), sections.off(desk), _sagas(desk)
     fix, down = [part for part in (_part(desk, r) for r in _rows(desk, now) if r["level"] == "high") if part in of], [sections.OF[r["server"]] for g in _seen(desk, now, of)["stuck"] for r in g["rows"]]
     return {"fix": len(fix), "fix_of": {s: fix.count(s) for s in ("films", "series") if s in of and (s in fix or desk.has(sections.SERVER[s]))}, "sagas": len(series["one"]) + len(series["more"]) if "films" in of else 0, "down": len(down), "down_of": {s: down.count(s) for s in ("films", "series", "music") if s in of},
-            "disk": disk, "limit": desk.settings["limit"], "log": desk.records.ongoing(), "log_new": desk.records.unread(off), "sections": sections.chosen(desk), "hidden": sections.hidden(desk)}
+            **desk.threats.numbers(), "disk": disk, "limit": desk.settings["limit"], "log": desk.records.ongoing(), "log_new": desk.records.unread(off), "sections": sections.chosen(desk), "hidden": sections.hidden(desk)}
 
 
 def today(desk, language, now, section="") -> dict:
@@ -249,6 +249,11 @@ def downloads(desk, now, site="", section="") -> dict:
     pages = {s: (desk.settings["servers"][s]["page"] or desk.settings["servers"][s]["url"]) + "/activity/queue" for s in arr.NAMES if desk.has(s) and sections.OF[s] in of}
     out = {**about(desk, now), "active": found["active"][:60], "waits": found["waits"] + len(found["active"][60:]), "sites": found["sites"], "transmission": bool(keeper), "speeds": keeper.speeds() if keeper else None, "stuck": [{**g, "rows": g["rows"][:LISTED]} for g in stuck], "pages": pages, "aside": sum(_decided("hidden", key) in of for key in shelf.decided["hidden"]),
            "failed": sorted((j for j in shelf.jobs() if j["state"] in ("failed", "odd") and not j["read"] and sections.OF.get(j["server"], "") in of), key=lambda j: -j["at"])[:40]}
+    marks = desk.threats.marks()
+
+    def marked(rows):   # put on here, since what is found there changes without the library and the queue
+        return [{**r, "threat": marks.get(r["key"].partition(":")[2].upper()) or marks.get(r["key"], "")} for r in rows]
+    out = {**out, "active": marked(out["active"]), "stuck": [{**g, "rows": marked(g["rows"])} for g in out["stuck"]]}
     return {**out, "silent": {**out["silent"], "transmission": keeper.silent}} if keeper and keeper.silent else out
 
 

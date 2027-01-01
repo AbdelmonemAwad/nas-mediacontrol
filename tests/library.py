@@ -108,7 +108,7 @@ class House:
         if found := re.fullmatch(r"series/(\d+)", name):
             return next(s for s in SERIES if s["id"] == int(found[1]))
         if found := re.fullmatch(r"movie/(\d+)", name):
-            return self.films[int(found[1])]
+            return self.films.get(int(found[1]))
         if found := re.fullmatch(r"command/(\d+)", name):
             self.trips -= 1
             if int(found[1]) in self.later and self.hold.is_set():
@@ -133,7 +133,7 @@ class House:
                                                  "releaseWeight": i, "rejections": list(why), **self.offered} for i, (q, r, words, n, why) in enumerate(rows)]
         return {"system/status": {"appName": self.name or ("Lidarr" if path.startswith("/api/v1/") else "Radarr"), "version": "6.0.0"}, "movie": list(self.films.values()), "series": SERIES, "artist": self.artists, "collection": SAGAS, "diskspace": [{"path": "/films", "totalSpace": 1000 * GB, "freeSpace": 150 * GB}],
                 "downloadclient": self.clients, "wanted/missing": {"totalRecords": len(self.lacks), "records": self.lacks}, "history": {"page": 1, "totalRecords": len(self.history), "records": self.history}, "config/mediamanagement": {"recycleBin": "/bin"}, "movie/lookup/tmdb": {"tmdbId": int(query.get("tmdbId", 0)), "title": "Great Voyage II", "year": 2013}, "movie/editor": [],
-                "rootfolder": [{"id": n, "path": path} for n, path in enumerate(self.roots)], "episode": self.pieces["episode"], "track": self.pieces["track"], "episodefile": list(self.files["episodefile"].values())}.get(name)
+                "rootfolder": [{"id": n, "path": path} for n, path in enumerate(self.roots)], "episode": self.pieces["episode"], "track": [t for t in self.pieces["track"] if "albumId" not in t or str(t["albumId"]) == query.get("albumId")], "episodefile": list(self.files["episodefile"].values())}.get(name)
 
     def delete(self, number, query):
         """Deletes a download and, when it is told to, the torrent with its files, whoever else needs them."""

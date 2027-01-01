@@ -22,15 +22,23 @@ const why = (code, detail) => because(code, detail, 'cannot', 'errors');
 /** A length of time that is long: how long something has been shared, or has stood still. */
 const long = seconds => seconds < 5400 ? many('minutes_ahead', Math.max(1, Math.round(seconds / 60))) : seconds < 172800 ? many('hours', Math.round(seconds / 3600)) : many('days', Math.round(seconds / 86400));
 
-/** Deleting is said in full before it is done: how many, how large, and that the library keeps what it has. */
+/** The second question, for what may be all there is of a title. It is only asked about one alone, and the tick makes sure that nobody says yes in passing. */
+const askOnly = detail => ask([t('only_ask'), detail && [gap(), t('only_lacks', { detail: `\u2068${detail}\u2069` })], h('label', { class: 'check' }, h('input', { type: 'checkbox', class: 'box', required: true }), h('span', {}, t('only_yes')))], t('drop_yes'), '', true);
+const onlyCopy = (done, kept) => !done && kept.length === 1 && kept[0].why === 'only_copy';
+/** Deleting is said in full before it is done: how many, how large, and that the library keeps what it has. Of one that nobody recognised the library can say nothing. */
 async function drop(rows, then) {
-  const block = h('input', { type: 'checkbox', class: 'box' }), again = h('input', { type: 'checkbox', class: 'box', onchange: () => { if (again.checked) block.checked = true; } });
+  const size_ = rows.reduce((n, r) => n + r.size, 0), unknown = rows.some(r => r.copy ? r.copy === 'unknown' : !r.of && !r.title), block = h('input', { type: 'checkbox', class: 'box' }), again = h('input', { type: 'checkbox', class: 'box', onchange: () => { if (again.checked) block.checked = true; } });
   block.addEventListener('change', () => { if (!block.checked) again.checked = false; });
-  if (!await ask([t('drop_ask', { count: `${many('downloads', rows.length)} (\u2068${measured(rows.reduce((n, r) => n + r.size, 0)).join(' ')}\u2069)` }), gap(), t('drop_keeps'), rows.length === 1 && h('span', { class: 'name sm dim', dir: 'ltr', css: { display: 'block' } }, rows[0].release),
+  if (!await ask([t('drop_ask', { count: many('downloads', rows.length) + (size_ > 0 ? ` (\u2068${measured(size_).join(' ')}\u2069)` : '') }), gap(), t('drop_keeps'), unknown && [gap(), t(rows.length === 1 ? 'only_unknown' : 'only_unknown_some')], rows.length === 1 && h('span', { class: 'name sm dim', dir: 'ltr', css: { display: 'block' } }, plainly(rows[0].release)),
     h('label', { class: 'check' }, block, h('span', {}, t('drop_block'))), h('label', { class: 'check' }, again, h('span', {}, t('drop_again')))], t('drop_yes'), '', true)) return false;
   const kept = [];
   for (const some of portions(rows, 200)) {
-    const done = await post('drop', { rows: some.map(r => ({ server: r.server, n: r.n })), block: block.checked, again: again.checked, confirm: true });
+    const send = more => post('drop', { rows: some.map(r => ({ server: r.server, n: r.n })), block: block.checked, again: again.checked, confirm: true, ...more });
+    let done = await send();
+    if (rows.length === 1 && onlyCopy(done.work.length, done.kept)) {
+      if (!await askOnly(done.kept[0].detail)) return false;
+      done = await send({ only: true });
+    }
     follow(done.work);
     kept.push(...done.kept);
   }
@@ -147,8 +155,8 @@ async function downPage(mine, section = '', common = false) {
     return r.has ? says(quietly('same'), 'worse', beside(r)) : says(sign('ok'), 'sure', t(r.ready || !r.sure ? 'down_no_copy' : 'down_better_came'));
   };
   const about = r => {
-    const [title, year] = r.title ? [r.title, r.year] : titleIn(r.release), more = [r.sub && [t('comma'), latin(r.sub)], r.server === 'sonarr' && r.season !== null && [t('comma'), t('season', { number: r.season })]].filter(Boolean);
-    return h('div', { class: 'of' }, h('h4', {}, h('span', { class: 'cut', dir: 'auto', title }, title), more.length ? h('span', {}, more) : year ? h('span', { class: 'year' }, year) : ''), title !== r.release && h('div', { class: 'rel cut', dir: 'ltr', title: r.release }, r.release), h('div', { class: 'signs' }, origin(r.source), program(titled(r.server)), size(r.size)));
+    const release = plainly(r.release), [title, year] = r.title ? [r.title, r.year] : titleIn(release), more = [r.sub && [t('comma'), latin(r.sub)], r.server === 'sonarr' && r.season !== null && [t('comma'), t('season', { number: r.season })]].filter(Boolean);
+    return h('div', { class: 'of' }, h('h4', {}, h('span', { class: 'cut', dir: 'auto', title }, title), more.length ? h('span', {}, more) : year ? h('span', { class: 'year' }, year) : ''), title !== release && h('div', { class: 'rel cut', dir: 'ltr', title: release }, release), h('div', { class: 'signs' }, threatMark(r.threat), origin(r.source), program(titled(r.server)), size(r.size)));
   };
   const blank = name => h('span', { class: 'p none', 'aria-hidden': 'true' }, icon(name));
   const face = r => r.art ? h('img', { class: 'p', src: picture(r.art, 'poster'), alt: '', loading: 'lazy', onerror: e => e.target.replaceWith(blank('play')) }) : blank('ask');
@@ -160,7 +168,7 @@ async function downPage(mine, section = '', common = false) {
       h('div', { class: 'row' }, r.busy || is ? '' : taking(r) ? button(t('bring_short'), () => bringOne(r), { class: 'btn small' }) : films(r) && !r.of && ['title', 'unread', 'other'].includes(g.cause) ? button(t('who_is_it'), who(r), { class: 'btn small' }) : g.cause === 'packed' && !r.unpacked && button(t('unpack'), unpack(r), { class: 'btn small' }),
         button([is && icon('fold'), t(is ? 'fold' : 'examine')], () => show(r), { class: 'btn small quiet', 'aria-expanded': String(is) }), !r.busy && button(t('hide'), () => hide(r), { class: 'btn small quiet' }))), !is && answers(r), is && panel(r, looked.get(key)));
   };
-  const titleOf = r => r.title || titleIn(r.release)[0];
+  const titleOf = r => r.title || titleIn(plainly(r.release))[0];
 
   // ---- one download that is open
 
@@ -213,8 +221,8 @@ async function downPage(mine, section = '', common = false) {
   const pieces = d => {
     if (!d.rows.length) return '';
     const { picked } = picks(d);
-    return h('ul', { class: 'pieces' }, d.rows.map(x => h('li', {}, h('label', { class: 'pickbox' }, h('input', { type: 'checkbox', class: 'box', 'aria-label': x.name, checked: picked.has(x.path), disabled: !x.ids.length || !!d.can.take, onchange: e => { if (e.target.checked) picked.add(x.path); else picked.delete(x.path); drawStuck(); } })), h('b', { class: 'ltr' }, x.number || '\u2013'),
-      h('div', {}, h('span', {}, x.what ? latin(x.what) : h('span', { class: 'dim' }, t('piece_unknown'))), h('div', { class: 'rel cut', dir: 'ltr', title: x.name }, x.name), x.why.map(w => h('div', { class: 'xs warn', dir: 'auto' }, w))), h('span', { class: 'sm' }, x.quality ? [latin([x.sharp !== x.quality && x.sharp, sourceOf(x.quality).name].filter(Boolean).join(' ')), t('comma')] : '', size(x.size)), h('span', { class: 'sm dim' }, x.has ? phrase('have_this', { what: [x.has.sharp ? [latin(x.has.sharp), t('comma')] : '', size(x.has.size)] }) : t('piece_new')))));
+    return h('ul', { class: 'pieces' }, d.rows.map(x => h('li', {}, h('label', { class: 'pickbox' }, h('input', { type: 'checkbox', class: 'box', 'aria-label': plainly(x.name), checked: picked.has(x.path), disabled: !x.ids.length || !!d.can.take, onchange: e => { if (e.target.checked) picked.add(x.path); else picked.delete(x.path); drawStuck(); } })), h('b', { class: 'ltr' }, x.number || '\u2013'),
+      h('div', {}, h('span', {}, x.what ? latin(x.what) : h('span', { class: 'dim' }, t('piece_unknown'))), h('div', { class: 'rel cut', dir: 'ltr', title: plainly(x.name) }, threatFile(d.threats, x.name)), x.why.map(w => h('div', { class: 'xs warn', dir: 'auto' }, w))), h('span', { class: 'sm' }, x.quality ? [latin([x.sharp !== x.quality && x.sharp, sourceOf(x.quality).name].filter(Boolean).join(' ')), t('comma')] : '', size(x.size)), h('span', { class: 'sm dim' }, x.has ? phrase('have_this', { what: [x.has.sharp ? [latin(x.has.sharp), t('comma')] : '', size(x.has.size)] }) : t('piece_new')))));
   };
   const takePieces = (r, d) => async () => {
     const { sum } = picks(d), old = [...new Set(sum.flatMap(heldBy))];
@@ -227,7 +235,7 @@ async function downPage(mine, section = '', common = false) {
   /** The way of a download into the library: looked into, unpacked, taken in. Each step has what came of it, when that was, and
    *  its button. Deleting stands apart at the end, or the reason why it is not done from here. */
   const way = (r, d) => {
-    const can = d.can, busy = r.busy, word = advised(r, d), leads = WORTHY.includes(word), out = [], when = at => at && (new Date(at * 1000).toDateString() === new Date().toDateString() ? bdi(clock(at)) : moment(at)), parts = d.crates.reduce((n, c) => n + c.parts, 0);
+    const can = d.can, busy = r.busy, word = advised(r, d), leads = WORTHY.includes(word), out = [], alone = !can.take && d.threats?.some(x => x.state === 'open' && x.level !== 'odd') && [gap(), sentence('threat_beside', { server: titled(r.server) })], when = at => at && (new Date(at * 1000).toDateString() === new Date().toDateString() ? bdi(clock(at)) : moment(at)), parts = d.crates.reduce((n, c) => n + c.parts, 0);
     let place = 0, next = 0;   // which step it is, and the one that is to be done now
     const step = (mark, name, at, text, acts, more = '') => { place++; out.push(h('li', { class: more }, h('h6', {}, !mark ? '' : mark === 'now' ? h('span', { class: 'at', 'aria-hidden': 'true' }, next = place) : typeof mark === 'string' ? sign(mark) : mark, h('span', {}, name), at && h('time', {}, at)), h('p', {}, text), acts && h('div', { class: 'row' }, acts))); };
     const quiet = { class: 'btn small quiet' }, plain = { class: 'btn small' }, lead = { class: 'btn go' }, count = many('down_files', d.files.count), cut = d.advice === 'broken' && d.new?.minutes && d.film?.min;
@@ -238,7 +246,7 @@ async function downPage(mine, section = '', common = false) {
 
     const packed = busy === 'unpack' || d.unpacked || d.advice === 'unpack' || d.crates.length > 0 && can.unpack !== 'not_packed';
     if (packed) {
-      const kind = d.crates.length && (size => d.crates[0].kind === 'zip' ? t('down_crate_zip', { size }) : many('down_crate_rar', parts, { size }))(`\u2068${measured(d.crates.reduce((n, c) => n + c.size, 0)).join(' ')}\u2069`), inner = d.crates.slice(0, 3).map(c => c.files[0] && h('span', { class: 'rel cut', dir: 'ltr', title: c.files[0].name }, c.files[0].name));
+      const kind = d.crates.length && (size => d.crates[0].kind === 'zip' ? t('down_crate_zip', { size }) : many('down_crate_rar', parts, { size }))(`\u2068${measured(d.crates.reduce((n, c) => n + c.size, 0)).join(' ')}\u2069`), inner = d.crates.slice(0, 3).map(c => c.files[0] && h('span', { class: 'rel cut', dir: 'ltr', title: plainly(c.files[0].name) }, threatFile(null, c.files[0].name)));
       if (busy === 'unpack') step('runs', t('unpack_busy'), r.part !== null && r.part !== undefined && bdi(percent(r.part)), [kind, inner, filled(r.part || 0)]);
       else if (d.unpacked) step('ok', t('down_step_unpacked'), when(d.unpacked_at), sentence('down_unpacked', { size: measured(d.unpacked_size).join(' ') }), !can.unpack && button(t('unpack_again'), unpack(r), quiet));
       else if (!can.unpack) step('now', t('down_step_unpack'), '', [kind, inner], button(t('unpack'), unpack(r), lead), 'now');
@@ -252,14 +260,14 @@ async function downPage(mine, section = '', common = false) {
     else if (can.take) step(['disc', 'halves', 'who'].includes(can.take) ? 'odd' : 'off', t('down_step_take'), '', !films(r) && can.take === 'no_file' && d.files.count ? t('down_pieces_none') : why(can.take), other);
     else if (!films(r)) {
       const { sum } = picks(d), some = d.rows.some(x => x.ids.length);
-      step(some ? 'now' : 'ask', t('down_step_take'), '', d.rows.length ? t(some && !sum.length ? 'down_pieces_choose' : some ? sum.some(x => x.has) ? 'down_pieces_replace' : 'down_pieces' : 'down_pieces_none') : of('advice_text', 'unknown'),
+      step(some ? 'now' : 'ask', t('down_step_take'), '', [d.rows.length ? t(some && !sum.length ? 'down_pieces_choose' : some ? sum.some(x => x.has) ? 'down_pieces_replace' : 'down_pieces' : 'down_pieces_none') : of('advice_text', 'unknown'), some && alone],
         [some && button(t('take_pieces', { count: number(sum.length) }), takePieces(r, d), { class: sum.length && leads ? 'btn go' : 'btn', 'aria-disabled': sum.length ? undefined : 'true' }), other], 'now');
     } else if (!r.of) step('now', t('down_step_take'), '', t('down_say_which'), button(t('who_is_it'), who(r), lead), 'now');
-    else step('now', t('down_step_take'), '', d.has || r.file ? t(replaced) : t('down_adds'), [button(t(d.has || r.file ? 'down_in_place' : 'bring_it'), () => bringOne(r), { class: leads ? 'btn go' : 'btn' }), other], 'now');
+    else step('now', t('down_step_take'), '', [d.has || r.file ? t(replaced) : t('down_adds'), alone], [button(t(d.has || r.file ? 'down_in_place' : 'bring_it'), () => bringOne(r), { class: leads ? 'btn go' : 'btn' }), other], 'now');
 
     if (busy === 'drop') step('runs', t('drop_busy'), '', t('drop_keeps'), '', 'off');
     else if (can.drop) step(['guarded', 'shared_guarded'].includes(can.drop) ? icon('shield') : busy ? '' : 'off', t(busy ? 'down_step_drop' : 'down_no_drop'), '', why(can.drop), '', 'off');
-    else step('', t('down_step_drop'), '', d.frees ? sentence('down_frees', { size: measured(d.frees).join(' ') }) : t(d.frees === 0 ? 'down_frees_none' : 'down_drop_text'), button(t('down_drop'), () => drop([r], () => look(true)), { class: 'btn small away' }), 'off');
+    else step('', t('down_step_drop'), '', d.frees ? sentence('down_frees', { size: measured(d.frees).join(' ') }) : t(d.frees === 0 ? 'down_frees_none' : 'down_drop_text'), button(t('down_drop'), () => drop([{ ...r, copy: d.copy }], () => look(true)), { class: 'btn small away' }), 'off');
     return h('ol', { class: 'way' }, out);
   };
 
@@ -268,11 +276,11 @@ async function downPage(mine, section = '', common = false) {
     if (!d) return h('p', { class: 'looks' }, sign('runs'), t('peek_wait'));
     const word = advised(r, d), said = key + ' said', inside = key + ' files';
     const fold = (name, text) => button([icon(unfolded.has(name) ? 'fold' : 'unfold'), h('span', {}, text)], async () => { if (!unfolded.delete(name)) unfolded.add(name); drawStuck(); }, { class: 'btn small quiet', 'aria-expanded': String(unfolded.has(name)) });
-    return h('div', { class: 'case' }, h('div', { class: 'judged' }, ['worse', 'done'].includes(word) ? quietly(word === 'done' ? 'check' : 'same', 'large') : sign(ADVICE[word] || 'ok', 'large'), h('h5', {}, of('advice', word)), h('p', {}, word === 'doubt' ? sentence('down_took_it_for', { server: titled(r.server), title: r.title }) : ['who', 'strange'].includes(word) && d.can.who && !r.busy ? why(d.can.who) : word === 'strange' ? sentence('down_say_series', { server: titled(r.server) }) : advice(word, d.can))),
+    return [threatsHere(d.threats), h('div', { class: 'case' }, h('div', { class: 'judged' }, ['worse', 'done'].includes(word) ? quietly(word === 'done' ? 'check' : 'same', 'large') : sign(ADVICE[word] || 'ok', 'large'), h('h5', {}, of('advice', word)), h('p', {}, word === 'doubt' ? sentence('down_took_it_for', { server: titled(r.server), title: r.title }) : ['who', 'strange'].includes(word) && d.can.who && !r.busy ? why(d.can.who) : word === 'strange' ? sentence('down_say_series', { server: titled(r.server) }) : advice(word, d.can))),
       d.silent.length > 0 && h('div', { class: 'quiet' }, d.silent.map(x => h('p', { class: 'sm warn' }, because(x.code, x.detail)))), d.new && versus(r, d, WORTHY.includes(word)), !films(r) && pieces(d), way(r, d), answers(r), known(r, d),
       h('div', { class: 'folds' }, d.said.length > 0 && fold(said, sentence('down_server_words', { server: titled(r.server), count: number(d.said.length) })), d.files.rows.length > 0 && fold(inside, t('files_in', { count: number(d.files.count) })), d.torrent && h('a', { class: 'link', href: '#/torrents/' + d.torrent.id }, t('in_transmission')),
         d.said.length > 0 && unfolded.has(said) && h('ul', { class: 'said' }, d.said.map(x => h('li', {}, bdi(x)))),
-        d.files.rows.length > 0 && unfolded.has(inside) && h('ul', { class: 'inside' }, d.files.rows.map(f => h('li', {}, h('span', { class: 'cut', dir: 'ltr', title: f.name }, f.name), h('span', { class: 'faint' }, of('file_kinds', f.kind)), sized(f.size))), d.files.count > d.files.rows.length && h('li', { class: 'faint' }, t('first_only', { count: number(d.files.rows.length) })))));
+        d.files.rows.length > 0 && unfolded.has(inside) && h('ul', { class: 'inside' }, d.files.rows.map(f => h('li', {}, h('span', { class: 'cut', dir: 'ltr', title: plainly(f.name) }, threatFile(d.threats, f.name)), h('span', { class: 'faint' }, of('file_kinds', f.kind)), sized(f.size))), d.files.count > d.files.rows.length && h('li', { class: 'faint' }, t('first_only', { count: number(d.files.rows.length) })))))];
   };
 
   // ---- the parts of the page
@@ -295,7 +303,7 @@ async function downPage(mine, section = '', common = false) {
 
   /** One thing that was not done, or is worth a look: what, why, when, and the way to it. */
   const undoneLine = (u, more) => {
-    const why_ = u.code && [['log_reasons', 'errors', 'cannot'].find(g => of(g, u.code) !== u.code)].filter(Boolean).map(g => of(g, u.code).replace('{detail}', u.detail ? `\u2068${detailed(u.code, u.detail)}\u2069` : ''))[0], title = `\u2068${u.title || many('downloads', 1)}\u2069`;
+    const why_ = u.code && [['log_reasons', 'errors', 'cannot'].find(g => of(g, u.code) !== u.code)].filter(Boolean).map(g => of(g, u.code).replace('{detail}', u.detail ? `\u2068${detailed(u.code, u.detail)}\u2069` : ''))[0], title = `\u2068${u.title ? plainly(u.title) : many('downloads', 1)}\u2069`;
     const says = u.state === 'broken' ? t('down_unheard', { title }) : t(`${u.what}_${u.state === 'odd' ? 'odd' : 'failed'}`, { title, why: '' }).trim().replace(/\s*[:\uff1a]$/, why_ ? colon().trimEnd() : t('full_stop')), here = data.stuck.flatMap(g => g.rows.map(r => [g, r])).find(([, r]) => u.n ? r.server === u.server && r.n === u.n : r.server === u.server && [r.title, r.release].includes(u.title));
     const go_ = async () => {
       const [g, r] = here;

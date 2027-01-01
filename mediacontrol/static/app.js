@@ -12,13 +12,13 @@
 // The frame around the pages, the way from one to the other, and the door.
 
 /** The pages in their groups, each with its place, its name, its drawing and a shorter name for the bar of a phone where it needs one. A section of the library has one while it is switched on. */
-const NAV = () => [[['', t('home'), 'home']], shownSections().map(s => [SECTIONS[s][0], of('sections', s), SECTIONS[s][1], W.sections_short[s]]), [['down', t('down'), 'down'], ['torrents', t('torrents'), 'flow'], ['space', t('space'), 'disk']],
+const NAV = () => [[['', t('home'), 'home']], shownSections().map(s => [SECTIONS[s][0], of('sections', s), SECTIONS[s][1], W.sections_short[s]]), [['down', t('down'), 'down'], ['torrents', t('torrents'), 'flow'], ['space', t('space'), 'disk'], ['security', t('security'), 'watch']],
   [['apps', t('apps'), 'apps'], ['tools', t('tools'), 'tools'], ['log', t('log'), 'log'], ['settings', t('settings'), 'gear']]].filter(group => group.length);
 const PAGES = { '': homePage, ...Object.fromEntries(Object.entries(SECTIONS).map(([name, [where]]) => [where, (mine, ...rest) => sectionPage(mine, name, ...rest)])), down: (mine, where) => downPage(mine, Object.keys(SECTIONS).find(s => SECTIONS[s][0] === where && PARTS[s].includes('down')) || '', true),
-  torrents: torrentsPage, apps: appsPage, app: appPage, space: spacePage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
+  torrents: torrentsPage, security: securityPage, apps: appsPage, app: appPage, space: spacePage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
 /** What the bar of a phone has a place for, beside the way to all the rest: three sections at most. */
 const barred = () => ['', ...shownSections().slice(0, 3).map(s => SECTIONS[s][0]), 'down'];
-const LIBRARY = ['', ...Object.values(SECTIONS).map(s => s[0]), 'down', 'space'];   // pressed once more, they are read anew
+const LIBRARY = ['', ...Object.values(SECTIONS).map(s => s[0]), 'down', 'space', 'security'];   // pressed once more, they are read anew
 
 /** Where a page stands now that was one of its own before the library had sections, or "". A repair belongs to the section that
  *  its name tells of, and one that tells of none to the first that has repairs. */
@@ -38,17 +38,19 @@ function frame(name) {
   const here = { tool: 'tools', add: 'tools', app: 'apps' }[name] || name, groups = NAV(), bar = barred();
   const parts = [h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), t('name')),
     h('nav', { 'aria-label': t('name'), css: { '--n': bar.length + 1 } }, groups.map((group, i) => [i > 0 && h('hr'), group.map(([to, text, mark, short]) => h('a', { href: leads(to), onclick: () => { if (location.hash === '#/' + to && LIBRARY.includes(to)) show(true); }, class: bar.includes(to) ? '' : 'more', 'aria-current': to === here && 'page' }, icon(mark), short ? [h('span', { class: 'in-full' }, text), h('span', { class: 'in-short' }, short)] : h('span', {}, text), tally(to)))]),
-      h('a', { href: '#/more', class: 'phone', 'aria-current': (here === 'more' || !bar.includes(here) && groups.flat().some(([to]) => to === here)) && 'page' }, icon('more'), h('span', {}, t('more_pages')), tally('log'))),
+      h('a', { href: '#/more', class: 'phone', 'aria-current': (here === 'more' || !bar.includes(here) && groups.flat().some(([to]) => to === here)) && 'page' }, icon('more'), h('span', {}, t('more_pages')), tallyMore())),
     diskLine()].filter(Boolean);
   if (parts.length !== side.childNodes.length || parts.some((part, i) => !part.isEqualNode(side.childNodes[i]))) swap(side, parts);   // a link that is made anew while it is being pressed would not lead anywhere
   sectionTell();
 }
-/** An error that is still going on is the only number that is not simply how many there are. That of a section is what there is to replace in it. */
+/** An error that is still going on and a file that may do harm are the only numbers that are not simply how many there are. That of a section is what there is to replace in it. */
 const leads = name => '#/' + (name === 'log' && counts.log > 0 ? 'log/faults' : name);
 const tally = name => {
-  const fixes = name in { films: 0, series: 0 } && counts.fix_of?.[name], count = fixes || ['down', 'log'].includes(name) && counts[name];
-  return count > 0 && h('b', name === 'log' ? { class: 'wrong', title: t('log_going_on') } : fixes ? { title: t('open_count', { count: number(count) }) } : {}, number(count));
+  const fixes = name in { films: 0, series: 0 } && counts.fix_of?.[name], count = fixes || (name === 'security' ? counts.threats : ['down', 'log'].includes(name) && counts[name]), wrong = { log: 'log_going_on', security: 'threat_number' }[name];
+  return count > 0 && h('b', wrong ? { class: 'wrong', title: t(wrong) } : fixes ? { title: t('open_count', { count: number(count) }) } : {}, number(count));
 };
+/** On a phone both of these stand behind the way to the rest, so their number is there. */
+const tallyMore = () => { const log = counts.log || 0, threats = counts.threats || 0; return log + threats > 0 && h('b', { class: 'wrong', title: [log > 0 && t('log_going_on'), threats > 0 && t('threat_number')].filter(Boolean).join(t('comma')) }, number(log + threats)); };
 /** What is left on the disk, and how much of it until the point from which on it is too full. */
 function diskLine() {
   const disk = counts.disk;

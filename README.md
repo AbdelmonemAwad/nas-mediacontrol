@@ -33,7 +33,7 @@ package for Synology, and runs anywhere else with Python.
 
 <p align="center"><sub>Every film in these pictures is invented, and so are its poster and its tracker.</sub></p>
 
-**Contents:** [What it does](#what-it-does) · [Sections](#sections) · [Screenshots](#screenshots) · [Requirements](#requirements) · [Install](#install) · [First steps](#first-steps) · [What the check finds](#what-the-check-finds) · [What it never does by itself](#what-it-never-does-by-itself) · [Security](#security) · [Tested, and not](#tested-and-not) · [Build from source](#build-from-source) · [Licence](#licence)
+**Contents:** [What it does](#what-it-does) · [Sections](#sections) · [Screenshots](#screenshots) · [Requirements](#requirements) · [Install](#install) · [First steps](#first-steps) · [What the check finds](#what-the-check-finds) · [Suspicious files](#suspicious-files) · [What it never does by itself](#what-it-never-does-by-itself) · [Security](#security) · [Tested, and not](#tested-and-not) · [Build from source](#build-from-source) · [Licence](#licence)
 
 ## What it does
 
@@ -52,6 +52,7 @@ package for Synology, and runs anywhere else with Python.
   Bazarr, Jackett, SABnzbd, slskd and Plex. Radarr or Sonarr is needed to begin with, or Lidarr for music alone; the others are optional.
 - **Guards private trackers.** They punish whoever stops sharing, so their torrents are never paused, deleted, moved, verified
   or limited one by one.
+- **Names suspicious files**, such as a program that looks like a film, with where they came from and [what you can do](#suspicious-files).
 - **Completes film series**, with the ones that lack a single part first.
 - **Suggests something for tonight**, three films for the time and the mood you have.
 - **Shows where the space went**, what came in each day, and how long the rest lasts at that pace.
@@ -59,7 +60,8 @@ package for Synology, and runs anywhere else with Python.
   with a short description, and tools in containers can be started or watched.
 - **Says why.** One log has everything the app was asked to do and how it ended, another every fault, with the reason in plain
   words and what can be done about it.
-- **Sends one message in the morning**, if you like, when something is new or a tool failed: counts and names of tools, no titles.
+- **Sends one message in the morning**, if you like, when something is new, a tool failed or a suspicious file was found: counts and names of
+  tools, no titles and no names of files.
 
 ## Sections
 
@@ -72,11 +74,13 @@ Each kind of title is a place of its own in the menu. **Settings**, **Sections**
 | **Music** | Lidarr | off | Overview, artists, missing albums, downloads |
 | **Other videos** | Plex alone | off | The libraries of Plex that no catalogue knows, such as courses or home videos, with a search and an order |
 
-Below them stand **Downloads**, **Torrents** and **Space** for all sections together, then **Apps**, **Tools**, **Log** and **Settings**.
+Below them stand **Downloads**, **Torrents**, **Space** and **Security** for all sections together, then **Apps**, **Tools**, **Log** and **Settings**.
 
 - **What is switched off is left out on every page**: its titles and pictures, how many there are, its entries in the log, its torrents and its
   part of the message in the morning. On the pages for all sections together a line says so. What the app cannot assign to a section stays
   visible, such as a torrent without any sign of where it belongs, the output of a tool, or the words of an error.
+- **Suspicious files are counted all the same.** **Security** cannot be switched off. Of a file in a section that is switched off it shows how grave it
+  is, the sign and the section, and no name.
 - **Nothing is deleted or stopped by it.** The files stay, the downloads go on, and the check at night and the guards see everything as before.
   Switched on again, the section is there as it was.
 - **It is no lock.** Whoever can sign in can switch a section on, and Plex, Radarr and the others still show everything. Where a title or a number
@@ -190,6 +194,29 @@ reviewed by hand are in [docs/library-check.md](docs/library-check.md).
 The check is also a program of its own **for the command line**. It writes a page, a file for other programs, and through
 [Kometa](https://kometa.wiki) a collection inside Plex: [how](docs/library-check.md#from-the-command-line).
 
+## Suspicious files
+
+**Security** goes by the names of files and by nothing else. So what it finds is a sign and no proof, and where it finds nothing that is no
+promise that every file is harmless.
+
+![Security: a program that looks like a film is opened, with what the sign means and what can be done](docs/images/security.png)
+
+| Level | Which files |
+|---|---|
+| **Dangerous** | A program with the name of a film, a picture or a text. A name with a hidden sign that turns its letters round. Any other program or script in a download that came for one of the sections |
+| **Suspicious** | A text or a link beside a film or an archive that speaks of a password, a codec or a player. A link with the name of a film. A document or a rare kind of archive that can hold a program, and a disc image that is too small to hold a film. A program beside a film in a torrent that belongs to no section |
+| **Unusual**, not counted | A link or a web page beside a film, or where no film came. The programs on a copy of a disc. A text of a course that speaks of a player. A file that is called like a program and too small to be one. A program in a torrent that belongs to no section and has no film, since somebody wanted it |
+
+- **Looked at**: the files of every torrent in Transmission, once each and a few torrents at a time, so that it stays free for you; of the downloads
+  that hang, those by Usenet and the names in their archives; and the names of films and episodes, as Radarr and Sonarr told them when the library
+  was read last.
+- **Not looked at**: what is in the files, the names of the music library, and torrents while Transmission is not connected. The page says what is
+  missing at the moment.
+- **What you can do**: leave the file out while it is still loading, delete the download, remove the torrent with its files, or say that you trust
+  it. What is not possible has its reason beside it: nothing in the library is deleted from here, and a private tracker's torrent stays.
+- **Kept** in `threats.json` in the data folder is what was found, with its source, what was done about it and what you trust. It is sent nowhere.
+  [What exactly](SECURITY.md#worth-knowing).
+
 ## What it never does by itself
 
 - **The check only reads.** It changes no file, and nothing in Radarr, Sonarr or Plex.
@@ -197,6 +224,8 @@ The check is also a program of its own **for the command line**. It writes a pag
   question names the new file, and what is worse in it or not known.
 - **An import copies, it never moves**, so sharing goes on. What Radarr, Sonarr or Lidarr replaces goes to its recycle bin. Without one
   it is gone for good, and the question says so.
+- **What may be the only copy of a title is not deleted in passing.** When the library knows the title and has no file for it, or not for all of it, the
+  page asks a second time, and of several at once it leaves these alone. Of a title nobody recognised it cannot tell, and says so.
 - **A private tracker's torrent is left alone**, and so is any other that uses the same files. Only a speed limit for
   everything reaches it too. The settings of the torrents page can guard more trackers, or free one.
 - **A disk that is missing makes a library look small and clean.** When the number of files falls by more than a fifth, the
@@ -215,6 +244,7 @@ The check is also a program of its own **for the command line**. It writes a pag
   that does not ship with the app is set up.
 - **Of Plex only the libraries you tick are read**, and the list of other videos only when you open their page.
 - **A section that is switched off is hidden, not locked.** Whoever can sign in can switch it on again.
+- **The page for suspicious files is no virus scanner.** It reads the names of files, and not what is in them.
 - **Nothing is loaded from elsewhere.** Posters come through the app, and the font is part of it.
 
 More, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
@@ -225,7 +255,8 @@ At every change more than 500 tests run the program against stand-ins of all ten
 Synology package is built, taken apart and started. On DSM 7.2.1 it looks after a library of several thousand films, and every version since
 0.2.0 that was installed there went over the one before with its settings kept.
 
-**New in 0.8.0 and so far run against the stand-ins only:** the sections, the list of other videos and the figures of music.
+**New and so far run against the stand-ins only:** the list of other videos and the figures of music in 0.8.0, and in 0.9.0 the page for suspicious
+files and the second question for an only copy.
 
 **Not tried on real servers yet:** taking in episodes and albums, unpacking and deleting a download, most changes in Transmission and
 in the other programs, SABnzbd and slskd, setting up a tool inside the app on DSM, and a whole run of Kometa. The texts in the ten languages besides English

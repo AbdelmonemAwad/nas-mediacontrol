@@ -115,7 +115,8 @@ def kept(path, default: dict, notes: list, fits=None) -> dict:
     return {**json.loads(json.dumps(default)), **table, "format": FORMAT}
 
 
-def fault(error) -> str:
-    """An error nobody expected, with the last place of the desk's own code it came through."""
+def fault(error, words=True) -> str:
+    """An error nobody expected, with the last place of the desk's own code it came through. `words`: what it says itself may
+    be told as well."""
     mine = [f for f in traceback.extract_tb(error.__traceback__) if os.path.basename(os.path.dirname(f.filename)) in ("mediacontrol", "library_check")]
-    return f"{type(error).__name__}: {error}" + (f" ({os.path.basename(mine[-1].filename)}:{mine[-1].lineno})" if mine else "")
+    return type(error).__name__ + (f": {error}" if words else "") + (f" ({os.path.basename(mine[-1].filename)}:{mine[-1].lineno})" if mine else "")

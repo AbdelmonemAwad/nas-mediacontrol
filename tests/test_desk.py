@@ -905,6 +905,26 @@ class Message(Case):
         time.sleep(0.2)
         self.assertEqual((len(times), len(sent)), (3, 2), "a file that could not be opened for three seconds")
 
+    def test_suspicious_files_are_told_of_once(self):
+        """How many there are and no name, and not each morning again as long as nothing is new."""
+        sent, told = [], []
+        self.desk.settings["message"] = {"on": True, "url": "http://192.168.1.10:1/x", "time": "08:00"}
+        self.desk.threats = mock.Mock(numbers=lambda: {"threats": 0, "dangers": 0}, morning=lambda: (2, not told), said=told.append)
+
+        def came(many):
+            end = time.monotonic() + 10
+            while len(sent) < many and time.monotonic() < end:
+                time.sleep(.01)
+            return sent[many - 1:]
+        with mock.patch.object(notify, "send", lambda url, text: sent.append(text)):
+            self.later(3 * 86400, 600)
+            self.assertEqual(came(1), ["Suspicious files: 2."])
+            self.assertEqual(len(told), 1)   # and the watch knows that it was told
+            self.through(raw=result(100))
+            self.through(raw=result(100, (1, "high")))
+            self.later(86400, 600)
+            self.assertEqual(came(2), ["NAS MediaControl. New findings: 1.\nSuspicious files: 2."])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,7 +21,7 @@ from mediacontrol import arr, crates, rooms, sections, store, stuck
 from mediacontrol.arr import Silent
 from mediacontrol.desk import Refused
 from mediacontrol.torrents import Keeper
-from tests import library, test_library, transmission
+from tests import library, test_crates, test_library, transmission
 from tests.library import GB, episode, file_of, part, track, waits
 from tests.transmission import KEY, OPEN, PRIVATE, torrent
 
@@ -94,9 +94,9 @@ class Place(test_library.Place):
         self.shelf.queue(NOW)
         self.shelf.torrents(NOW)
 
-    def drop(self, *numbers, server="radarr", block=False, again=False):
+    def drop(self, *numbers, server="radarr", block=False, again=False, **more):
         self.anew()
-        done = stuck.drop(self.desk, [{"server": server, "n": n} for n in numbers], block, again, NOW)
+        done = stuck.drop(self.desk, [{"server": server, "n": n} for n in numbers], block, again, NOW, **more)
         return self.ended(done["work"]), {k["n"]: k["why"] for k in done["kept"]}
 
     def deleted(self):
@@ -310,6 +310,7 @@ class Deleting(Place):
         self.came(2, "A.Show.S01E02-GRP", 3, 32, server="sonarr")
         self.came(3, "A.Band-An.Album-GRP", 8, 8, server="lidarr")
         self.came(4, "Nobody.2001.1080p-GRP", None)
+        self.house.pieces = {"episode": [episode(32, 77)], "track": [track(61, 5)]}
         for server, number, name, search in (("radarr", 1, "MoviesSearch", {"movieIds": [1]}), ("sonarr", 2, "EpisodeSearch", {"episodeIds": [32]}), ("lidarr", 3, "AlbumSearch", {"albumIds": [8]})):
             self.house.asked = []
             work, _ = self.drop(number, server=server, block=True, again=True)
@@ -339,6 +340,366 @@ class Deleting(Place):
         self.assertEqual(self.ended(self.shelf.bring([(1, 1, None, 10)], NOW))[0]["code"], "already")
 
 
+class Only(Place):
+    """The only copy of a film, an episode or an album is not deleted before somebody was asked for just that one."""
+    II, PACK = "Great.Voyage.II.2013.1080p-GRP", "A.Show.S01.1080p-GRP"   # a film without a file, and a download with two episodes
+
+    def held(self, act, change):
+        """What comes of a deletion when something changes between the button and the deed."""
+        go, threads = self.shelf.go, []
+        with mock.patch.object(self.shelf, "go", threads.append):
+            done = act()
+        self.assertEqual((done["kept"], len(threads)), ([], 1))
+        change()
+        go(threads[0])
+        return [w["code"] for w in self.ended(done["work"])]
+
+    def season(self, *files):
+        """A download with the first episodes, and the file each of them has in the library."""
+        self.house.shows, self.house.pieces["episode"] = [], [episode(31 + n, file) for n, file in enumerate(files) if file is not None]
+        for n in range(len(files)):
+            self.came(11 + n, self.PACK, 3, 31 + n, server="sonarr", downloadId=hashed(11), files=(f"e{n + 1}.mkv",), share={} if not n else None)
+
+    def test_a_film_without_a_file(self):
+        self.came(1, self.II, 4, files=("film.mkv",))
+        self.anew()
+        self.assertEqual(stuck.drop(self.desk, [{"server": "radarr", "n": 1}], True, False, NOW), {"work": [], "kept": [{"server": "radarr", "n": 1, "title": "Great Voyage II", "why": "only_copy", "detail": ""}]})
+        self.assertEqual(self.drop(1, only=1), ([], {1: "only_copy"}), "a yes is nothing but a yes")
+        self.assertEqual((self.deleted(), sorted(self.client.torrents)), ([], [1]))
+        work, kept = self.drop(1, only=True)
+        self.assertEqual((work[0]["state"], kept, [name for name, _ in self.deleted()], self.client.torrents), ("done", {}, ["queue/1"], {}))
+
+    def test_the_server_is_asked_and_not_the_last_reading(self):
+        self.came(1, "The.Dubbed.One.2004.1080p-GRP", 1, files=("film.mkv",))
+        self.came(2, self.II, 4, files=("film.mkv",))
+        self.house.films[1]["hasFile"], self.house.films[4]["hasFile"] = False, True
+        self.assertEqual(self.drop(1), ([], {1: "only_copy"}))
+        self.assertEqual(self.drop(2)[0][0]["state"], "done")
+
+    def test_a_film_by_its_name(self):
+        """The server did not recognise it, or took it for another one that it has."""
+        self.came(1, self.II, None, files=("film.mkv",))
+        self.came(2, "Great.Voyage.II.2013.720p-GRP", 1, files=("film.mkv",))
+        self.assertEqual((self.drop(1), self.drop(2), self.drop(1, 2), self.deleted()), (([], {1: "only_copy"}), ([], {2: "only_copy"}), ([], {1: "only_copy", 2: "only_copy"}), []))
+
+    def test_of_an_unknown_title_nothing_is_known(self):
+        self.came(1, "Nobody.2001.1080p-GRP", None, files=("film.mkv",))
+        self.came(2, "Nobody.S01E01.1080p-GRP", None, server="sonarr", files=("e1.mkv",))
+        self.came(3, "Gone.2012.1080p-GRP", 99, files=("film.mkv",))   # it was taken out of the server, and the queue still has its number
+        self.assertEqual([self.drop(1)[0][0]["state"], self.drop(2, server="sonarr")[0][0]["state"], self.drop(3)[0][0]["state"]], ["done"] * 3)
+
+    def test_every_episode_of_it_counts(self):
+        self.season(77, 78)
+        self.assertEqual(self.drop(11, server="sonarr")[0][0]["state"], "done")
+        for files, lacks in (((77, 0), "S01E02"), ((0, 0), "S01E01 \u00b7 S01E02"), ((77, None), "")):   # the last one the server says nothing of
+            with self.subTest(files):
+                self.season(*files)
+                self.anew()
+                done = stuck.drop(self.desk, [{"server": "sonarr", "n": 11}], False, False, NOW)
+                self.assertEqual((done["work"], [(k["why"], k["detail"]) for k in done["kept"]]), ([], [("only_copy", lacks)]))
+        self.assertEqual(self.drop(11, server="sonarr", only=True)[0][0]["state"], "done")
+
+    def test_an_album_by_its_songs(self):
+        self.came(1, "A.Band-An.Album-GRP", 8, 8, server="lidarr", files=("01.flac",))
+        for songs, detail in (([track(61, 5), track(62)], "1 / 2"), ([track(61), track(62)], "2 / 2"), ([], "0 / 0")):
+            self.house.pieces["track"] = songs + [{**track(63), "albumId": 9}]   # of another album
+            self.anew()
+            kept = stuck.drop(self.desk, [{"server": "lidarr", "n": 1}], False, False, NOW)["kept"]
+            self.assertEqual([(k["why"], k["detail"]) for k in kept], [("only_copy", detail)])
+        self.house.pieces["track"] = [track(61, 5), track(62, 5)]
+        self.assertEqual(self.drop(1, server="lidarr")[0][0]["state"], "done")
+
+    def test_of_many_the_only_copies_stay(self):
+        """Whatever was said of `only`, and with as few questions as it can be."""
+        for n in range(20, 32):
+            self.house.films[n] = library.film(n, f"Extra {n}", 2012, size=n % 2 * GB)
+            self.came(n, f"Extra.{n}.2012.1080p-GRP", n, files=("film.mkv",))
+        answer, asked = self.house.answer, []
+        with mock.patch.object(self.house, "answer", lambda method, path, *rest: asked.append(path.split("/v3/")[-1]) or answer(method, path, *rest)):
+            work, kept = self.drop(*range(20, 32), only=True)
+        self.assertEqual(([w["state"] for w in work], kept), (["done"] * 6, dict.fromkeys(range(20, 32, 2), "only_copy")))
+        self.assertEqual((asked.count("movie"), [path for path in asked if path.startswith("movie/")]), (1, []), "one list instead of many questions")
+        self.assertEqual(sorted(self.client.torrents), list(range(20, 32, 2)))
+
+    def test_what_is_no_copy_can_go(self):
+        volumes = test_crates.rar(5, [("film.mkv", FILM)], 1000)
+        gap = {test_crates.new(n): data for n, data in enumerate(volumes) if n != 2}
+        locked = {"film.rar": test_crates.rar(4, [("film.mkv", FILM)], flags=4)[0]}
+        for what, files, media, more in (("a sample", {"sample.mkv": FILM}, None, {}), ("one in its folder", {"Sample/a.mkv": FILM}, None, {}), ("a fake", {"film.mkv": b"MZ" + bytes(5000)}, None, {}), ("an empty file", {"film.mkv": b""}, None, {}), ("a program", {"film.exe": b"MZ" + bytes(900), "read.txt": b"x"}, None, {}),
+                                         ("a half", {"film.mkv": FILM}, facts(minutes=40), {}), ("only papers", {"film.nfo": b"x"}, None, {}), ("a disc too small for a film", {"film.iso": bytes(5000)}, None, {}), ("a damaged archive", {"film.zip": b"PK\3\4" + bytes(500)}, None, {}), ("a piece is missing", gap, None, {}),
+                                         ("a password", locked, None, {}), ("an archive with a program", "film.exe", None, {}), ("half of it came", {"film.mkv": FILM}, None, {"left": GB}), ("an archive that is called a film", {"film.avi": b"PK\3\4" + bytes(5000)}, None, {}), ("another one", {"film.mp4": b"Rar!\x1a\7" + bytes(5000)}, None, {}),
+                                         ("a text that is called a film", {"film.mkv": b"<html>Get the film here</html>" * 200}, None, {}), ("nothing but zeros", {"film.mp4": bytes(50_000)}, None, {}), ("a program of Linux", {"film.mkv": b"\x7fELF" + bytes(5000)}, None, {}), ("a small image", {"film.img": bytes(5000), "film.bin": bytes(5000)}, None, {}), ("music beside nothing", {"theme.mp3": b"ID3" + bytes(5000)}, None, {})):
+            with self.subTest(what):
+                self.house.queue, self.house.asked, release = [], [], f"{self.II}.{what.replace(' ', '.')}"
+                self.came(1, release, 4, share={k: v for k, v in more.items()})
+                if isinstance(files, str):
+                    self.pack(f"{release}/film.zip", [(files, b"MZ" + bytes(900))])
+                else:
+                    for name, data in files.items():
+                        self.lay(f"{release}/{name}", data)
+                with mock.patch.object(stuck.media, "facts", lambda path: media) if media else mock.MagicMock():
+                    work, kept = self.drop(1)
+                self.assertEqual(([w["state"] for w in work], kept, len(self.deleted())), (["done"], {}, 1))
+
+    def test_what_is_a_copy_stays(self):
+        volumes = {test_crates.new(n): data for n, data in enumerate(test_crates.rar(5, [("film.mkv", FILM)], 1000))}
+        for what, files, media in (("a disc", {"BDMV/STREAM/00001.m2ts": b"x", "BDMV/index.bdmv": b"x"}, None), ("an old disc", {"VIDEO_TS/VTS_01_1.VOB": b"x"}, None), ("a disc in one file", {"film.iso": bytes(5000)}, None), ("with a program beside it", {"film.mkv": FILM, "codec.exe": b"MZ" + bytes(900)}, None),
+                                   ("an archive", volumes, None), ("one nobody here can read", {"film.7z": b"7z"}, None), ("in two halves", {"film.cd1.mkv": FILM, "film.cd2.mkv": FILM}, facts(minutes=45)), ("without its length", {"film.mkv": FILM}, facts(minutes=None)), ("a little shorter", {"film.mkv": FILM}, facts(minutes=80)),
+                                   ("a large sample beside it", {"film.mkv": FILM, "sample.mkv": FILM * 3}, None), ("a fake beside it", {"a.mkv": b"MZ" + bytes(9000), "film.mkv": FILM}, None), ("an image", {"film.img": bytes(5000)}, None), ("one with its table", {"film.bin": bytes(5000), "film.cue": b"x"}, None), ("another image", {"film.mdf": bytes(5000), "film.mds": b"x"}, None), ("and another", {"film.nrg": bytes(5000)}, None),
+                                   ("a film in pieces", {"film.mp4": b"\0\0\0\x18stypmsdh" + bytes(5000)}, None), ("one with a label", {"film.avi": b"ID3\3\0" + bytes(5000)}, None), ("a tape", {"film.dv": b"\x1f\7\0" + bytes(5000)}, None), ("of a camera", {"film.mxf": b"\6\x0e+4" + bytes(5000)}, None), ("a rare one", {"film.nut": b"nut/multimedia" + b"\0\1" * 2500}, None),
+                                   ("an archive in an archive", {"film.zip": None}, None)):
+            with self.subTest(what), mock.patch.object(stuck.threats, "IMAGE", 1000):
+                self.house.queue, release = [], f"{self.II}.{what.replace(' ', '.')}"
+                self.came(1, release, 4)
+                for name, data in files.items():
+                    if data is None:
+                        self.pack(f"{release}/{name}", [*volumes.items()])
+                    else:
+                        self.lay(f"{release}/{name}", data)
+                with mock.patch.object(stuck.media, "facts", lambda path: media) if media else mock.MagicMock():
+                    self.assertEqual((self.drop(1), self.deleted()), (([], {1: "only_copy"}), []))
+
+    def test_what_is_music(self):
+        """Albums come in more kinds than films, and a concert is one as well."""
+        self.house.pieces["track"] = [track(61), track(62)]
+        for n, (what, files, stays) in enumerate((("songs", ["01.flac"], True), ("a disc", ["album.iso"], True), ("a disc with sound", ["AUDIO_TS/ATS_01_1.AOB", "AUDIO_TS/ATS_01_0.IFO"], True), ("its pieces", ["ATS_01_1.AOB"], True), ("a concert", ["concert.mkv"], True), ("a concert on a disc", ["BDMV/STREAM/00001.m2ts"], True), ("an old concert", ["VIDEO_TS/VTS_01_1.VOB"], True),
+                                                  ("a book", ["book.m4b"], True), ("rare kinds", ["01.tta"], True), ("rarer", ["01.mpc"], True), ("old", ["01.mp2"], True), ("another", ["01.tak"], True), ("older", ["01.shn"], True), ("an image", ["album.nrg"], True), ("with its table", ["album.bin", "album.cue"], True), ("of an unknown kind", ["album.sacd"], True),
+                                                  ("papers", ["album.cue", "album.log", "cover.jpg", "read.txt", "Site.url"], False), ("a program", ["Album.exe"], False), ("nothing", [], False)), 1):
+            for seen in (True, False):
+                with self.subTest(what, seen=seen), mock.patch.object(stuck, "SONG", 4000):
+                    self.house.albums, self.client.torrents, release = [], {}, f"A.Band-An.Album.{n}.{seen}-GRP"
+                    self.came(1, release, 8, 8, server="lidarr")
+                    for name in files:
+                        self.lay(f"{release if seen else 'elsewhere'}/{name}", b"MZ" + bytes(5000) if name.endswith("exe") else b"\1\2" * 2500)
+                    self.client.torrents[1]["files"] = [{"name": f"{release}/{name}", "length": 5000, "bytesCompleted": 5000} for name in files or ["read.txt"]]
+                    self.assertEqual(self.drop(1, server="lidarr")[1], {1: "only_copy"} if stays else {})
+
+    def test_how_long_it_should_be(self):
+        """Half of an episode is none. Of something short the servers often do not know how long it is, and then it counts."""
+        for runtime, minutes, stays in ((50, 20, False), (50, 31, True), (30, 10, True), (0, 5, True)):
+            self.season(0)
+            self.house.pieces["episode"][0]["runtime"] = runtime
+            with mock.patch.object(stuck.media, "facts", lambda path: facts(minutes=minutes)):
+                self.assertEqual(self.drop(11, server="sonarr")[1], {11: "only_copy"} if stays else {}, (runtime, minutes))
+
+    def test_a_folder_the_desk_does_not_see(self):
+        """Then it goes by the names that Transmission has, and what nobody can look into is a copy."""
+        def holds(*names, done=True):
+            self.client.torrents[1]["files"] = [{"name": f"{self.II}/{name}", "length": 10**9, "bytesCompleted": 10**9 if done else 5} for name in names]
+        self.came(1, self.II, 4)
+        for names, done in (((), True), (("film.mkv",), True), (("film.part1.rar",), True), (("BDMV/STREAM/00001.m2ts",), True), (("film.iso", "setup.exe"), True)):
+            holds(*names, done=done)
+            self.assertEqual(self.drop(1), ([], {1: "only_copy"}), names)
+        for names, done in ((("sample.mkv",), True), (("film.exe", "film.nfo"), True), (("film.mkv",), False)):
+            self.house.queue = []
+            self.came(1, self.II, 4)
+            holds(*names, done=done)
+            self.assertEqual(self.drop(1)[0][0]["state"], "done", names)
+
+    def test_while_it_is_checked_it_counts_as_whole(self):
+        self.came(1, self.II, 4, share={"left": GB, "status": 2})
+        self.assertEqual((self.drop(1), self.deleted()), (([], {1: "only_copy"}), []))
+
+    def test_a_server_that_is_silent(self):
+        self.came(1, self.II, 4, files=("film.mkv",))
+        self.came(2, "The.Dubbed.One.2004.1080p-GRP", 1, files=("film.mkv",))
+        self.came(4, "A.Band-An.Album-GRP", 8, 8, server="lidarr", files=("01.flac",))
+        self.season(77, 78)
+        for quiet, server, number in (("movie", "radarr", 1), ("movie", "radarr", 2), ("episode", "sonarr", 11), ("track", "lidarr", 4)):
+            self.house.quiet = (quiet,)
+            self.assertEqual(self.drop(number, server=server), ([], {number: "server_said"}), quiet)
+        self.house.quiet = ("movie",)
+        self.assertEqual((self.drop(1, 2), self.deleted()), (([], {1: "server_said", 2: "server_said"}), []))
+
+    def test_an_answer_that_is_none(self):
+        """A list that comes as something else is no library without films."""
+        self.came(1, "Gone.2012.1080p-GRP", 99, files=("film.mkv",))
+        answer = self.house.answer
+        with mock.patch.object(self.house, "answer", lambda method, path, *rest: {"message": "starting"} if path.endswith("/movie") else answer(method, path, *rest)):
+            self.assertEqual((self.drop(1), self.deleted()), (([], {1: "server_said"}), []))
+
+    def test_it_is_asked_once_more_right_before(self):
+        def lost(*numbers):
+            for n in numbers:
+                self.house.films[n]["hasFile"] = False
+        self.came(1, "The.Dubbed.One.2004.1080p-GRP", 1, files=("film.mkv",))
+        self.came(2, "Great.Voyage.2010.1080p-GRP", 3, files=("film.mkv",))
+        self.anew()
+        rows = [{"server": "radarr", "n": n} for n in (1, 2)]
+        self.assertEqual(self.held(lambda: stuck.drop(self.desk, rows[:1], False, False, NOW), lambda: lost(1)), ["only_copy"])
+        self.house.films[1]["hasFile"] = True
+        with mock.patch.object(stuck, "COUNTS", -1):   # so long ago that what was said of all of them counts no more
+            self.assertEqual(self.held(lambda: stuck.drop(self.desk, rows, False, False, NOW), lambda: lost(1, 3)), ["only_copy", "only_copy"])
+            self.house.films[1]["hasFile"] = self.house.films[3]["hasFile"] = True
+            self.assertEqual(self.held(lambda: stuck.drop(self.desk, rows, False, False, NOW), lambda: setattr(self.house, "quiet", ("movie",))), ["server_said", "server_said"])
+        self.assertEqual(self.deleted(), [])
+
+    def test_a_torrent_that_is_added_while_the_servers_are_asked(self):
+        """What the servers are asked takes its time. Whoever adds a torrent of a private tracker to the same files meanwhile
+        does not lose them."""
+        answer, due = self.house.answer, []
+
+        def late(method, path, *rest):
+            out = answer(method, path, *rest)
+            if due and path.split("/v3/")[-1].startswith("movie"):
+                name, folder = due.pop()
+                self.client.torrents[9] = torrent(9, name, PRIVATE, private=True, folder=folder)
+            return out
+        with mock.patch.object(self.house, "answer", late):
+            self.came(1, "The.Dubbed.One.2004.1080p-GRP", 1, files=("film.mkv",))
+            self.came(2, "Great.Voyage.2010.1080p-GRP", 3, files=("film.mkv",))
+            self.came(3, "The.Dubbed.One.2004.720p-GRP", 1, protocol="usenet", at="/downloads/all/news")
+            self.lay("all/news/film.mkv")
+            for numbers, name, folder in (((1,), "The.Dubbed.One.2004.1080p-GRP", "/downloads"), ((1, 2), "The.Dubbed.One.2004.1080p-GRP", "/downloads"), ((3,), "news", "/downloads/all")):
+                with self.subTest(numbers), mock.patch.object(stuck, "COUNTS", -1):   # of many as well, when what was said before counts no more
+                    self.client.torrents.pop(9, None)
+                    self.house.asked.clear()
+                    self.anew()
+                    codes = self.held(lambda: stuck.drop(self.desk, [{"server": "radarr", "n": n} for n in numbers], False, False, NOW), lambda: due.append((name, folder)))
+                    self.assertEqual((codes[0], due, [name for name, _ in self.deleted()]), ("shared_guarded", [], ["queue/2"] if len(numbers) > 1 else []))
+            self.client.torrents.pop(9, None)
+            self.anew()
+            due.append(("The.Dubbed.One.2004.1080p-GRP", "/downloads"))
+            done = self.desk.torrents.act("remove", [1], {"files": True}, True)
+            self.assertEqual((done["done"], [k["why"] for k in done["kept"]], sorted(self.client.torrents)), (0, ["shared_guarded"], [1, 9]))
+
+    def test_a_torrent_that_changes_while_the_servers_are_asked(self):
+        """What was said of it was said of something else."""
+        answer, due = self.house.answer, []
+
+        def late(method, path, *rest):
+            out = answer(method, path, *rest)
+            if due and path.split("/v3/")[-1].startswith("movie"):
+                due.pop()()
+            return out
+        with mock.patch.object(self.house, "answer", late):
+            for change, page, desk in ((lambda: self.client.torrents.pop(1), "gone", "source_unknown"), (lambda: self.client.torrents[1].update(downloadDir="/other"), "busy", "")):
+                self.house.queue, self.client.torrents = [], {}
+                self.came(1, "The.Dubbed.One.2004.1080p-GRP", 1, files=("film.mkv",))
+                self.anew()
+                due.append(change)
+                done = self.desk.torrents.act("remove", [1], {"files": True}, True)
+                self.assertEqual((done["done"], [k["why"] for k in done["kept"]]), (0, [page]))
+                self.client.torrents[1] = torrent(1, "The.Dubbed.One.2004.1080p-GRP")
+                self.anew()
+                self.assertEqual(self.held(lambda: stuck.drop(self.desk, [{"server": "radarr", "n": 1}], False, False, NOW), lambda: due.append(change)), [desk])
+
+    def test_a_queue_that_is_late(self):
+        """An album that was asked for a moment ago is in no older answer, and its torrent would go as one of nobody."""
+        self.came(1, "Nobody.2001.1080p-GRP", None)
+        self.anew()
+        self.came(4, "Some-Name-GRP", 8, 8, server="lidarr", files=("01.flac",))   # only the queue of the server knows what it is
+        hold, answer = threading.Event(), self.house.answer
+        self.addCleanup(hold.set)
+
+        def slow(method, path, *rest):
+            if path.endswith("v1/queue"):
+                hold.wait(20)
+            return answer(method, path, *rest)
+        act = self.desk.torrents.act
+        with mock.patch.object(self.house, "answer", slow), mock.patch.object(stuck, "PATIENCE", .5), mock.patch("mediacontrol.shelf.MOMENT", .05):
+            self.desk.shelf.asked = 0
+            with self.assertRaises(Silent) as said:
+                act("remove", [4], {"files": True}, True)
+            self.assertEqual((said.exception.code, said.exception.detail, sorted(self.client.torrents)), ("server_slow", "Lidarr", [1, 4]))
+            hold.set()
+            end = time.monotonic() + 20
+            while self.shelf.asking and time.monotonic() < end:
+                time.sleep(.01)
+        self.assertEqual([k["why"] for k in act("remove", [4], {"files": True}, True)["kept"]], ["only_copy"])
+
+    def test_a_queue_that_is_being_asked_for_already(self):
+        """What it told before the album was asked for is no answer to whoever comes after that."""
+        self.came(1, "Nobody.2001.1080p-GRP", None)
+        self.anew()
+        under, hold, answer = threading.Event(), threading.Event(), self.house.answer
+        self.addCleanup(hold.set)
+
+        def slow(method, path, *rest):
+            out = json.loads(json.dumps(answer(method, path, *rest)))
+            if path.endswith("v1/queue") and not under.is_set():
+                under.set()
+                hold.wait(20)
+            return out
+        with mock.patch.object(self.house, "answer", slow), mock.patch("mediacontrol.shelf.MOMENT", .05):
+            self.shelf.asked = 0
+            self.shelf.queue(self.desk.clock())
+            self.assertTrue(under.wait(20))
+            self.came(4, "Some-Name-GRP", 8, 8, server="lidarr", files=("01.flac",))
+            threading.Timer(.2, hold.set).start()
+            self.assertEqual([k["why"] for k in self.desk.torrents.act("remove", [4], {"files": True}, True)["kept"]], ["only_copy"])
+
+    def test_the_other_guards_come_first(self):
+        self.came(1, self.II, 4, files=("film.mkv",), share={"private": True, "host": PRIVATE})
+        self.came(2, "Great.Voyage.II.2013.720p-GRP", 4, at="/films/Great Voyage II", share={"folder": "/films"})
+        self.came(3, "Great.Voyage.II.2013.2160p-GRP", 4, share=None)
+        self.house.films[4]["path"] = "/films/Great Voyage II"
+        self.assertEqual([self.drop(n)[1] for n in (1, 2, 3)], [{1: "guarded"}, {2: "in_library"}, {3: "source_unknown"}])
+        self.assertEqual([self.drop(n, only=True)[1] for n in (1, 3)], [{1: "guarded"}, {3: "source_unknown"}])
+        self.assertEqual(([w["code"] for w in self.drop(2, only=True)[0]], self.deleted()), (["in_library"], []))
+        self.came(4, "Great.Voyage.II.2013.480p-GRP", 4)
+        self.house.quiet = ("artist",)   # where the artists live is not known at the moment, and the film stays all the same
+        self.assertEqual((self.drop(4)[1], self.deleted()), ({4: "only_copy"}, []))
+
+    def test_what_shares_its_files_with_an_only_copy(self):
+        self.came(1, "Twin-GRP", 1, files=("film.mkv",))
+        self.came(2, "Twin-GRP", 4)
+        self.assertEqual((self.drop(1, 2), self.deleted()), (([], {1: "shared", 2: "only_copy"}), []))
+        self.house.films[4]["hasFile"] = True
+        self.anew()
+        with mock.patch.object(stuck, "COUNTS", -1):
+            codes = self.held(lambda: stuck.drop(self.desk, [{"server": "radarr", "n": n} for n in (1, 2)], False, False, NOW), lambda: self.house.films[4].update(hasFile=False))
+        self.assertEqual((codes, self.deleted()), (["shared", "only_copy"], []))
+
+    def test_what_came_by_usenet(self):
+        self.came(1, self.II, 4, protocol="usenet", at=f"/downloads/all/{self.II}", files=())
+        self.lay(f"all/{self.II}/film.mkv")
+        self.came(2, "All.2001-GRP", None, protocol="usenet", at="/downloads/all")
+        self.assertEqual((self.drop(1), self.drop(2), self.deleted()), (([], {1: "only_copy"}), ([], {2: "only_copy"}), []))   # a folder goes with all that is in it
+        self.assertEqual(self.drop(1, only=True)[0][0]["state"], "done")
+        self.assertEqual(self.drop(2)[0][0]["state"], "done")
+
+    def test_the_torrents_page(self):
+        act = self.desk.torrents.act
+        self.came(1, "Some.Name-GRP", 4, files=("film.mkv",))   # the queue knows for which film it is
+        self.client.torrents |= {2: torrent(2, self.II), 3: torrent(3, "The.Dubbed.One.2004.1080p-GRP"), 4: torrent(4, "Nobody.2001.1080p-GRP"), 5: torrent(5, self.II + ".5", left=GB)}
+        self.season(77, 0)
+        self.anew()
+
+        def why(ids, **more):
+            return {k["id"]: k["why"] for k in act("remove", ids, {"files": True}, True, **more)["kept"]}
+        self.assertEqual((why([1]), why([2]), why([11]), why([2], only=1)), ({1: "only_copy"}, {2: "only_copy"}, {11: "only_copy"}, {2: "only_copy"}))
+        self.assertEqual(why([1, 2, 3, 4, 5, 11], only=True), {1: "only_copy", 2: "only_copy", 11: "only_copy"})
+        self.assertEqual(sorted(self.client.torrents), [1, 2, 11])
+        self.assertEqual((why([2], only=True), act("remove", [11], {"files": False})["done"], sorted(self.client.torrents)), ({}, 1, [1]))
+        for quiet in ("movie", "queue"):   # without the queues nobody knows whose a torrent is
+            self.house.quiet, self.shelf.asked = (quiet,), 0
+            self.refused("server_said", act, "remove", [1], {"files": True}, True)
+        self.assertEqual(sorted(self.client.torrents), [1])
+
+    def test_the_torrents_page_with_its_guards(self):
+        self.client.torrents = {1: torrent(1, self.II, PRIVATE, private=True), 2: torrent(2, "Twin-GRP"), 3: torrent(3, "Twin-GRP", host="open.example.net")}
+        self.came(2, "Twin-GRP", 4)
+        self.anew()
+        act = self.desk.torrents.act
+        self.assertEqual([k["why"] for k in act("remove", [1], {"files": True}, True, only=True)["kept"]], ["guarded"])
+        self.assertEqual([k["why"] for k in act("remove", [2], {"files": True}, True, only=True)["kept"]], ["shared"])
+        self.assertEqual({k["id"]: k["why"] for k in act("remove", [2, 3], {"files": True}, True)["kept"]}, {2: "only_copy", 3: "shared"})
+        self.assertEqual(len(self.client.torrents), 3)
+
+    def test_what_the_pages_are_told_before(self):
+        self.came(1, self.II, 4, files=("film.mkv",))
+        self.came(2, "The.Dubbed.One.2004.1080p-GRP", 1, files=("film.mkv",))
+        self.came(3, "Nobody.2001.1080p-GRP", None, files=("film.mkv",))
+        self.came(4, "Great.Voyage.II.2013.720p-GRP", 4, files=("sample.mkv",))
+        self.assertEqual([self.look(n)["copy"] for n in (1, 2, 3, 4)], ["only", "has", "unknown", "none"])
+        self.assertEqual(self.look(1)["can"]["drop"], "", "the button is there: somebody can want it all the same")
+        self.house.quiet = ("movie",)
+        self.assertEqual(self.look(1)["copy"], "")
+        rows = {r["id"]: r["known"] for r in self.desk.torrents.page(NOW)["rows"]}
+        self.assertEqual((rows, self.desk.torrents.one(3)["known"], self.desk.torrents.one(1)["known"]), ({1: True, 2: True, 3: False, 4: True}, False, True))
+
+
 class Looking(Place):
     def test_a_film_beside_the_one_that_is_there(self):
         self.came(1, "The.Dubbed.One.2004.2160p.WEB-DL-GRP", 1, "Movie title mismatch", files=("film.mkv", "Sample/sample.mkv", "film.nfo", "film.srt"), quality="WEBDL-2160p", resolution=2160, share={"host": OPEN})
@@ -364,6 +725,9 @@ class Looking(Place):
         for number, media, wished in ((1, facts(), "take"), (1, facts(real=False), "fake"), (1, facts(minutes=60), "broken"), (2, facts(), "language"), (2, facts(sound=("ita",)), "worse"), (2, facts(sound=("",)), "language"), (3, facts(), "worse"), (3, facts(3840), "worse"), (4, facts(), "who"), (5, facts(), "disc"), (6, None, "sample"),
                                       (7, None, "fake"), (8, facts(), "wait"), (9, facts(), "done"), (10, None, "broken")):
             self.assertEqual(self.look(number, media=media)["advice"], wished, (number, media))
+        self.assertEqual([(t["file"], t["level"], t["download"]) for t in self.look(7)["threats"]], [("film.exe", "danger", {"server": "radarr", "n": 7})])   # the same rules say it, and the same finding stands on the page of the suspicious files
+        self.assertEqual(self.look(1)["threats"], [])
+        self.assertEqual({r["n"]: r["threat"] for g in rooms.downloads(self.desk, NOW)["stuck"] for r in g["rows"] if r["threat"]}, {7: "danger"})
         self.came(11, "Great.Voyage.Both.2160p-GRP", 3, "Movie title mismatch", files=("one.mkv", "two.mkv"), share={"left": 0})
         both = self.look(11, media=facts(720))   # of two films nobody knows which one it is, so only the name of the download counts
         self.assertEqual((both["advice"], both["new"]["sure"], both["new"]["sharp"]), ("worse", False, "1080p"))
@@ -706,7 +1070,8 @@ class Unpacking(Place):
     def test_deleting_takes_the_unpacked_film_along(self):
         place = self.packed()
         self.ended([stuck.unpack(self.desk, "radarr", 1, NOW)])
-        self.assertEqual((self.drop(1)[0][0]["state"], os.listdir(place)), ("done", ["film.zip"]))   # the rest belongs to Transmission
+        self.assertEqual(self.drop(1)[1], {1: "only_copy"})
+        self.assertEqual((self.drop(1, only=True)[0][0]["state"], os.listdir(place)), ("done", ["film.zip"]))   # the rest belongs to Transmission
 
     def test_why_it_cannot_be_unpacked(self):
         self.packed(1, share={"left": GB})

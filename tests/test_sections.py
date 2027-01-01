@@ -17,7 +17,7 @@ import time
 import unittest
 from unittest import mock
 
-from mediacontrol import look, rooms, sections, store, stuck, web
+from mediacontrol import look, rooms, sections, store, stuck, threats, web
 from mediacontrol.desk import Desk, Refused
 from mediacontrol.wire import Silent
 from tests import apps, library, test_control
@@ -126,7 +126,7 @@ class House(test_control.Control):
 ROUTES = {"health": [""], "session": [""], "home": [""], "frame": [""], "today": [""], "repair": ["levels=high,medium,info", "aside=1", "poor=1"], "sagas": ["kind=one", "kind=more", "kind=complete"], "downloads": ["", "site=example.com"], "tonight": ["minutes=300&unseen=0"],
           "space": [""], "titles": ["", "section=films", "section=series", "section=music"], "videos": ["", "library=5&words=lake", "library=1"], "work": [""], "examine": ["server=radarr&n=1", "server=sonarr&n=2", "server=lidarr&n=3"],
           "torrents": ["", "state=all&words=old", "section=-"], "torrent": [f"id={n}" for n in range(1, 10)], "pulse": ["ids=1,2,3,4,5,6,7,8,9"], "torrent-settings": [""], "apps": [""], "board": [f"app={name}" for name in ("transmission", "radarr", "sonarr", "lidarr", "bazarr", "sabnzbd", "slskd", "plex")],
-          "tool": ["id=library-check"], "output": ["id=library-check"], "findings": ["levels=high,medium,info", "aside=1", "tool=library-check"], "settings": [""], "plex-libraries": [""], "log": ["book=deeds", "book=faults", "book=deeds&all=1"]}
+          "tool": ["id=library-check"], "output": ["id=library-check"], "findings": ["levels=high,medium,info", "aside=1", "tool=library-check"], "settings": [""], "plex-libraries": [""], "log": ["book=deeds", "book=faults", "book=deeds&all=1"], "threats": ["", "state=odd", "state=trusted", "state=gone", "section=-"], "threat": ["key=" + "0" * 12]}
 
 
 class Hidden(House):
@@ -448,6 +448,137 @@ class Torrents(House):
 
 def test_hash(number) -> str:
     return f"{number:02X}" * 20
+
+
+class Threats(House):
+    """A suspicious file is counted wherever it is, and what is hidden has no name: level, sign and section, and nothing else."""
+
+    def setUp(self):
+        super().setUp()
+        self.watch, self.names = self.desk.threats, {5: "Night.Fear.2015.Old", 6: "A.Show.S02.Old", 7: "An.Album.Old", 9: "Another.Thing"}
+        for number, name in self.names.items():
+            for file in (f"{name}.mkv.exe", f"{name}.url"):
+                self.client.torrents[number]["files"].append({"name": f"{name}/{file}", "length": 5_000_000, "bytesCompleted": 5_000_000 if number != 9 else 0})
+                self.client.torrents[number]["fileStats"].append({"bytesCompleted": 0, "wanted": True, "priority": 0})
+        self.watch.look([f"{n:02x}".upper() * 20 for n in self.names], self.desk.torrents._server(), time.time())
+        for number, name, server in ((2, "A.Show.S01E02.scr", "sonarr"), (4, "An.Album.mp3.exe", "lidarr")):
+            self.watch.hear(self.shelf.item(server, number), [(name, 5_000_000)], [], time.time())
+        table = store.read_json(self.shelf.path)
+        table["names"]["found"] = [{"server": "radarr", "title": "The Dubbed One", "group": "GRP", "added": 5, **s} for s in threats.judged([("The Dubbed One\u202e.mkv", GB)])]
+        store.write_json(self.shelf.path, table)
+        self.watch._library(time.time())
+        self.keys = {r["key"]: r for state in ("open", "odd") for r in self.get(f"threats?state={state}")["rows"]}
+
+    def asked(self) -> dict:
+        return {**Hidden.everything(self), **{f"threat?key={key}": said(self.either(f"threats/{key}")) for key in self.keys}}
+
+    def test_they_are_there(self):
+        page = self.get("threats")
+        self.assertEqual((page["count"], page["sections"], page["counts"]["open"]), (7, {"films": 2, "series": 2, "music": 2, "": 1}, {"danger": 7, "suspect": 0, "odd": 4}))
+        frame = self.get("frame")
+        self.assertEqual((frame["threats"], frame["dangers"], self.get("today")["dangers"]), (7, 7, 7))
+        self.assertEqual({r["id"]: r["threat"] for r in self.get("torrents")["rows"]}, {1: "", 2: "danger", 3: "", 5: "danger", 6: "danger", 7: "danger", 8: "", 9: "danger"})
+        self.assertEqual({(r["server"], r["n"]): r["threat"] for g in self.get("downloads")["stuck"] for r in g["rows"]}, {("radarr", 1): "", ("sonarr", 2): "danger", ("lidarr", 3): "", ("lidarr", 4): "danger"})
+        self.assertEqual([t["sign"] for t in self.get("torrent?id=5")["threats"]], ["disguised", "link"])
+        self.assertEqual([t["file"] for t in self.get("examine?server=sonarr&n=2")["threats"]], ["A.Show.S01E02.scr"])
+        for key, row in self.keys.items():
+            self.assertEqual(self.get(f"threats/{key}")["file"], row["file"])
+        known = {r["release"]: self.get(f"threats/{key}")["known"] for key, r in self.keys.items()}   # before it is deleted the page says so of one that nobody knows
+        self.assertEqual(known, {"The Dubbed One": False, "A.Band-An.Album-2": True, "A.Show.S01E02.1080p-GRP": True, "Night.Fear.2015.Old": True, "A.Show.S02.Old": False, "An.Album.Old": False, "Another.Thing": False})
+
+    def test_each_section_in_turn(self):
+        everything, page = self.asked(), self.get("threats")
+        for section, words in NAMED.items():
+            self.show(**{section: False})
+            for path, text in self.asked().items():
+                for word in words:
+                    self.assertNotIn(word, text, (section, path))
+            now, mine = self.get("threats"), [key for key, r in self.keys.items() if r["section"] == section]
+            self.assertEqual((now["count"], now["counts"], self.get("frame")["threats"]), (page["count"], page["counts"], 7))
+            bare = [r for r in now["rows"] if not r["named"]]
+            self.assertEqual(len(bare), page["sections"].get(section, 0))
+            for row in bare:
+                self.assertEqual((set(row), row["section"], row["hidden"]), ({"named", "level", "sign", "section", "hidden", "state"}, section, "section_off"))
+            self.assertEqual(sum(s["count"] for s in now["sites"]), sum(s["count"] for s in page["sites"]) - sum(bool(self.keys[k]["source"]["site"]) and self.keys[k]["level"] != "odd" for k in mine))
+            for key in mine:
+                self.assertEqual(self.get(f"threats/{key}", 409)["error"], "section_off")
+                self.assertEqual(self.post("threats/trust", {"keys": [key], "on": True}, 409)["error"], "section_off")
+                self.assertEqual(self.post("threats/again", {"key": key}, 409)["error"], "section_off")
+            if section != "other":
+                self.assertEqual(self.get(f"threats?section={section}", 409)["error"], "section_off")
+                self.assertTrue(mine and all(f"threat?key={k}" in everything for k in mine))
+
+    def test_one_that_somebody_veiled(self):
+        self.desk.settings["veil"] = ["mine", "/downloads/cinema"]
+        for path, text in self.asked().items():
+            for word in ("Another Thing", "Night Fear 2015 Old") if not path.startswith("log?") else ():   # what was written down while it was shown stays there
+                self.assertNotIn(word, text, path)
+        self.assertEqual((sorted(r["section"] for r in self.get("threats")["rows"] if not r["named"]), self.get("frame")["threats"]), (["", "films"], 7))
+        self.watch._forget("09" * 20, time.time(), "left")
+        self.assertNotIn("Another", said(self.get("threats?state=gone")))   # nor in the history
+
+    def test_in_the_log_as_well(self):
+        found = [r for r in self.get("log?book=deeds")["rows"] if r["what"] == "threat_found"]
+        self.assertEqual({r["title"] for r in found}, {"Night.Fear.2015.Old", "A.Show.S02.Old", "An.Album.Old", "Another.Thing", "A.Show.S01E02.1080p-GRP", "A.Band-An.Album-2", "The Dubbed One"})
+        key = next(k for k, r in self.keys.items() if r["release"] == "Night.Fear.2015.Old")
+        self.assertEqual(self.post("threats/trust", {"keys": [key], "on": True})["done"], 1)
+        self.assertEqual(self.post("threats/trust", {"keys": [key], "on": False})["done"], 1)
+        self.post("threats/again", {"key": key})
+        self.post("threats/again", {"all": True})
+        rows = self.get("log?book=deeds")["rows"][:4]
+        self.assertEqual([(r["what"], r["title"], r.get("section", "")) for r in rows], [("threats_again_all", "", ""), ("threats_again", "Night.Fear.2015.Old", "films"), ("threats_trust_back", "Night.Fear.2015.Old", "films"), ("threats_trust", "Night.Fear.2015.Old", "films")])
+        self.show(films=False)
+        self.assertNotIn("Night Fear", said(self.get("log?book=deeds")))
+        self.desk.settings["veil"] = ["mine"]
+        self.client.torrents[9]["files"].append({"name": "Another.Thing/new.mkv.exe", "length": 5_000_000, "bytesCompleted": 0})
+        before = self.desk.records.last
+        self.watch.look(["09" * 20], self.desk.torrents._server(), time.time())
+        self.assertEqual([(r["what"], r["title"]) for r in self.get("log?book=deeds")["rows"] if r["n"] > before], [("threat_found", "")])
+
+    def test_what_is_no_question(self):
+        for given in ({}, {"keys": [], "on": True}, {"keys": "x", "on": True}, {"keys": [5], "on": True}, {"keys": ["x"]}, {"keys": ["x"], "on": 1}, {"keys": ["x"] * 501, "on": True}):
+            self.assertEqual(self.post("threats/trust", given, 400)["error"], "not_json")
+        for given in ({}, {"key": ""}, {"key": 5}, {"all": 1}, {"all": True, "key": "x"}):
+            self.assertEqual(self.post("threats/again", given, 400)["error"], "not_json")
+        self.assertEqual(self.get("threats/" + "0" * 12, 409)["error"], "gone")
+        self.assertEqual((self.ask("GET", "/api/threats/x")[0], self.ask("GET", "/api/threats/trust")[0], self.ask("POST", "/api/threats/" + "0" * 12, {})[0]), (404, 404, 404))
+        self.assertEqual(self.get("threats?state=x", 409)["error"], "no_page")
+        self.assertEqual(self.get("threats?page=x")["page"], 0)
+
+    def test_after_a_start_before_its_server_answers(self):
+        """Nobody can say then that a torrent without a sign is none of the music."""
+        self.desk.close(time.time())
+        self.show(music=False)
+        self.houses["lidarr"].quiet = ("queue", "downloadclient")
+        os.remove(self.desk._path("sorts.json"))
+        self.desk = self.server.desk = Desk(self.desk.data)
+        page = self.get("threats")
+        self.assertEqual((page["count"], "Another Thing" in said(page), "An Album" in said(page)), (7, False, False))
+
+    def test_the_guards(self):
+        """One in a torrent of a private tracker is not deleted from this page either."""
+        self.came(20, "Night.Fear.2015.Guarded-GRP", 5, share={"private": True, "host": PRIVATE})
+        self.fresh()
+        item = self.shelf.item("radarr", 20)
+        bad = {"name": f"{item['release']}/setup.exe", "length": 5_000_000, "bytesCompleted": 0}
+        own = next(t for t in self.client.torrents.values() if t["hashString"].upper() == item["download"].upper())
+        own["files"].append(bad)
+        own["fileStats"].append({"bytesCompleted": 0, "wanted": True, "priority": 0})
+        self.watch.look([item["download"].upper()], self.desk.torrents._server(), time.time())
+        row = next(r for r in self.get("threats")["rows"] if r["file"] == "setup.exe")
+        one = self.get(f"threats/{row['key']}")
+        self.assertEqual((one["can"], one["torrent"]["guarded"], one["download"]), ({"drop": "guarded", "leave": "guarded", "remove": "guarded", "trust": ""}, True, {"server": "radarr", "n": 20}))
+        before = len(self.client.changes())
+        self.assertEqual(self.post("drop", {"rows": [one["download"]], "confirm": True, "block": True, "again": True})["kept"][0]["why"], "guarded")
+        for what, value in (("remove", {"files": True}), ("files", {"unwanted": [2]})):
+            self.assertEqual(self.post("torrents", {"what": what, "ids": [one["torrent"]["hash"]], "value": value, "confirm": True})["kept"][0]["why"], "guarded")
+        self.assertEqual((len(self.client.changes()), self.get("threats")["count"]), (before, 8))
+
+    def test_a_download_that_is_deleted(self):
+        row = next(r for r in self.get("threats")["rows"] if r["file"] == "A.Show.S01E02.scr")
+        self.ended(self.post("drop", {"rows": [row["download"]], "confirm": True, "block": True, "again": True})["work"])
+        gone = self.get("threats?state=gone")["rows"]
+        self.assertEqual([(r["file"], r["done"][-1]["what"], r["gone"] > 0) for r in gone], [("A.Show.S01E02.scr", "blocked", True)])
 
 
 class Protected(House):
