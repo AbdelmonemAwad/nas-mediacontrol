@@ -466,6 +466,23 @@ class Portions(Place):
         self.assertEqual(len(self.asked()), 1)
         self.assertEqual(self.watch.looked()["not"], ["content"])
 
+    def test_one_that_cannot_be_told_does_not_keep_the_others(self):
+        """Whatever it is about one torrent that Transmission gives no answer for: the next question is about others."""
+        self.put(100)
+        self.read()
+        self.calm()
+        bad, tried = torrent(97, "")["hashString"], []
+
+        def ask(body):
+            tried.append(body["arguments"].get("ids") or [])
+            if bad in tried[-1]:
+                raise Silent("server_silent", "Transmission")
+            return transmission.House.ask(self.house, body)
+        with mock.patch.object(self.house, "ask", side_effect=ask):
+            self.turn(5, 3 * 3600 // 5)
+        self.assertEqual(self.watch.looked()["torrents"], {"known": 100, "looked": 99, "waiting": 1})
+        self.assertEqual([ids for ids in tried if ids][-1], [bad])   # in the end it stands alone
+
     def test_a_wrong_login_is_not_tried_again_and_again(self):
         """Whoever comes with one too often is shut out by Transmission, with all the other programs of this house."""
         self.put(10)

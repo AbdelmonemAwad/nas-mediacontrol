@@ -3,6 +3,13 @@
 The newest version is at the top. A version is `x.y.z`; the number after the dash in the name of the Synology package only rises, since
 DSM takes a package over another one by it. 0.7.1 is the first version with a release of its own.
 
+## 0.9.2 - 2027-01-01
+
+- **A file whose name has damaged letters does not stop the look at the torrents any more.** Transmission hands such a name on as it is, and the whole
+  answer was thrown away for it, again and again. Now the letters that nobody can read are shown as "�", here and wherever else a
+  server is read.
+- When Transmission gives no answer for one torrent, whatever the reason, the others are looked at meanwhile.
+
 ## 0.9.1 - 2027-01-01
 
 - The first look at the files of all torrents is done much sooner where Transmission is busy. It needs some seconds for every answer then, and
