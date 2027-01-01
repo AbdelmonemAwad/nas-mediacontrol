@@ -9,5 +9,5 @@
 """NAS MediaControl: one page for the films, series and music on a NAS and for the programs that look after them. It runs
 the library check, shows what it found, starts the tools you hand over to it and keeps the times of them all."""
 # DSM installs a package only when the number after the dash is higher than the one it has.
-__version__ = "0.9.0"
-BUILD = 9
+__version__ = "0.9.1"
+BUILD = 10

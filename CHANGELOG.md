@@ -3,6 +3,13 @@
 The newest version is at the top. A version is `x.y.z`; the number after the dash in the name of the Synology package only rises, since
 DSM takes a package over another one by it. 0.7.1 is the first version with a release of its own.
 
+## 0.9.1 - 2027-01-01
+
+- The first look at the files of all torrents is done much sooner where Transmission is busy. It needs some seconds for every answer then, and
+  that was taken for a sign to ask for fewer torrents at once, down to five. Now fewer are asked for only when an answer takes longer
+  than half a minute. The pause after each answer is as long as before.
+- Downloads that hang are looked at before all others.
+
 ## 0.9.0 - 2027-01-01
 
 - **A page for security.** **Security** lists the files whose names are a sign of something harmful, such as a program that looks like a film or a
