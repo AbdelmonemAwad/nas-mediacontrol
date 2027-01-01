@@ -65,7 +65,7 @@ class Crate:
         return "packed_right" if self.barred else "packed_locked" if self.locked else "packed_tight" if any(m["tight"] for m in self.members) else "packed_damaged" if not self.sound else "packed_gap" if not self.whole else ""
 
     def told(self, root) -> dict:
-        return {"name": os.path.relpath(self.first, root).replace("\\", "/").encode("utf-8", "replace").decode("utf-8"), "kind": self.kind, "parts": self.parts, "files": [{"name": m["name"].replace("\\", "/"), "size": m["size"]} for m in self.members],
+        return {"name": os.path.relpath(self.first, root).replace("\\", "/").encode("utf-8", "replace").decode("utf-8"), "kind": self.kind, "parts": self.parts, "files": [_member(m) for m in self.members],
                 "size": sum(m["size"] for m in self.members), "stored": not any(m["tight"] for m in self.members), "whole": self.whole and self.sound, "locked": self.locked, "first": self.first}
 
     def add(self, volume):
@@ -91,6 +91,13 @@ class Crate:
             self.whole = False
         if self.whole and any(m["size"] != sum(p[2] for p in m["pieces"]) for m in self.members if not m["tight"] and not m["locked"]):
             self.sound = False
+
+
+def _member(m) -> dict:
+    """What is told of a member. `packed` is there only when far more bytes lie in the archive than its size says: that is no
+    true word then. A few more there are where nothing could be made smaller, or where it has a password."""
+    packed = m.get("packed", sum(p[2] for p in m.get("pieces", ())))
+    return {"name": m["name"].replace("\\", "/"), "size": m["size"], **({"packed": packed} if packed > m["size"] * 1.01 + 64 else {})}
 
 
 class Volume:
@@ -331,7 +338,7 @@ def _zip(path) -> Crate:
     crate.parts = 1
     try:
         with _zipped(path) as archive:
-            crate.members = [{"name": i.filename, "size": i.file_size, "crc": i.CRC, "tight": i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED), "locked": bool(i.flag_bits & 1), "link": stat.S_ISLNK(i.external_attr >> 16)}
+            crate.members = [{"name": i.filename, "size": i.file_size, "packed": i.compress_size, "crc": i.CRC, "tight": i.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED), "locked": bool(i.flag_bits & 1), "link": stat.S_ISLNK(i.external_attr >> 16)}
                              for i in archive.infolist() if not i.is_dir()]
         crate.locked, crate.sound = any(m["locked"] for m in crate.members), len(crate.members) <= MEMBERS
     except PermissionError:

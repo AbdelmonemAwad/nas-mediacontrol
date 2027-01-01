@@ -29,6 +29,10 @@ TRACKS = 150          # that are looked at
 FILMS = {"mkv", "webm", "mp4", "m4v", "mov", "avi", "divx", "wmv", "asf", "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "flv", "rmvb", "ogm", "3gp"}
 ASF = {"wmv", "asf"}   # any other name on such a file is a trick: its player is asked to fetch a "missing codec"
 ENDING = re.compile(r"\.(\w+)$")
+# How a file begins that is something else, and the bytes of which a text is made.
+OTHERS = {"program": (b"MZ", b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe"), "archive": (b"PK\3\4", b"PK\5\6", b"Rar!", b"7z\xbc\xaf", b"\x1f\x8b", b"BZh", b"\xfd7zXZ", b"MSCF"),
+          "picture": (b"\xff\xd8\xff", b"\x89PNG", b"GIF8"), "paper": (b"%PDF", b"\xd0\xcf\x11\xe0", b"d8:announce")}
+WRITTEN = bytes([*b"\t\n\r\f\x1b", *range(32, 127), *range(128, 256)])
 
 # The codecs by the four letters that AVI and MP4 have for them, and by the names Matroska gives them where its own is not plain.
 VIDEO = {"h264": "AVC1 AVC3 H264 X264 DAVC DVA1 DVAV", "hevc": "HVC1 HEV1 HEVC H265 X265 DVH1 DVHE", "av1": "AV01 DAV1", "vp9": "VP09 VP90", "vp8": "VP08 VP80", "vvc": "VVC1 VVI1", "vc1": "VC-1 WVC1 WMVA WMV3",
@@ -106,6 +110,24 @@ def facts(path):
     shown = max(films, key=lambda t: (t["codec"] not in ("mjpeg", "png"), t["width"] * t["height"]), default={"codec": "", "width": 0, "height": 0, "hdr": ""})   # a cover is a picture too
     return {"kind": kind, "real": ending not in FILMS or film and (kind != "asf" or ending in ASF), "minutes": minutes, "width": shown["width"], "height": shown["height"], "video": shown["codec"], "hdr": shown["hdr"],
             "sound": [{k: t[k] for k in ("language", "codec", "channels", "name")} for t in tracks if t["type"] == "sound"], "texts": [{k: t[k] for k in ("language", "codec", "forced")} for t in tracks if t["type"] == "text"]}
+
+
+def other(path) -> str:
+    """What a file is that begins like no film: "program", "archive", "picture", "paper", or "empty" when there is nothing but
+    zeros in it. An empty word when nobody can tell: there are more kinds of films than anybody knows."""
+    try:
+        file, size = opened(path)
+        with file:
+            head = Head(file, size, 2**16, 2**12)
+            data = head.some(0, 2**12)
+            for what, begins in OTHERS.items():
+                if data.startswith(begins):
+                    return what
+            if data and not data.translate(None, WRITTEN) or data[:2] == b"\xff\xfe" and data[3:4] == b"\0":
+                return "paper"
+            return "" if any(head.some(at, 2**12).strip(b"\0") for at in (0, size // 2, max(0, size - 2**12))) else "empty"
+    except (OSError, ValueError):
+        return ""
 
 
 def language(code) -> str:
@@ -498,4 +520,4 @@ def _of_avi(t):
 
 READERS = {"mkv": _mkv, "mp4": _mp4, "avi": _avi}
 
-__all__ = ["Head", "Short", "facts", "language", "opened"]
+__all__ = ["Head", "Short", "facts", "language", "opened", "other"]

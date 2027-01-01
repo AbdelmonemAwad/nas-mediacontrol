@@ -38,6 +38,7 @@ LONG = 150           # so long the list of a few thousand torrents may take when
 SHORT = 25           # and a small question
 MOST = 500           # torrents that are changed at once
 LIVELY = 100         # and those whose moving parts are asked for at once
+FILLED = 40          # and those whose files are: one can have thousands of them
 LINE, APART = 600, 8  # so far back the speeds are kept, one for every so many seconds
 BLINK, LEARNS = 1, 7200   # a link is looked at so often, and for so long, until Transmission knows the files it brings
 FAST = 4_000_000     # KB/s; Transmission counts bytes in 32 bits
@@ -242,10 +243,11 @@ def able(what, value, t) -> bool:
     return risky(what, value) and (what != "limits" or tighter(value, limits(t)))
 
 
-def kept(what, value, ids, torrents, lies=lambda path: False, living=lambda places: {}) -> dict:
+def kept(what, value, ids, torrents, lies=lambda path: False, living=lambda places: {}, sole=lambda going, near: {}) -> dict:
     """{id: why} for those of `ids` that an act has to leave alone. `torrents` is {id: torrent} of every one there is, as
-    `Keeper._torrents` reads them; `lies` tells whether there is something at a path already, and `living` which of these
-    {id: path} the library lives from."""
+    `Keeper._torrents` reads them; `lies` tells whether there is something at a path already, `living` which of these
+    {id: path} the library lives from, and `sole` which of those that could go have the only copy of something. That one
+    comes last: it is the only reason that somebody can overrule, and no yes to it may hide another one."""
     hurt = [torrents[i] for i in ids if able(what, value, torrents[i])]
     if not hurt:
         return {}
@@ -270,9 +272,16 @@ def kept(what, value, ids, torrents, lies=lambda path: False, living=lambda plac
     if what == "remove" and value["files"] or what == "move" and value["data"]:
         why.update(living({t["id"]: _path(t) for t in hurt if t["id"] not in why}))
         going = {t["id"] for t in hurt} - why.keys()
-        while tied := [i for i in going if any(o["id"] not in going for o in near[i])]:   # one that stays may keep the next one
-            why.update(dict.fromkeys(tied, "shared"))
-            going.difference_update(tied)
+
+        def untie():
+            while tied := [i for i in going if any(o["id"] not in going for o in near[i])]:   # one that stays may keep the next one
+                why.update(dict.fromkeys(tied, "shared"))
+                going.difference_update(tied)
+        untie()
+        if what == "remove" and going:
+            why.update(sole([t for t in hurt if t["id"] in going], near))
+            going.difference_update(why)
+            untie()   # what has its files in common with an only copy would take them along
     return why
 
 
@@ -514,9 +523,11 @@ class Keeper:
             if state in marks and (not site or r["site"] == ("" if site == "-" else site)) and (not label or label in r["labels"]) and all(w in r["name"].casefold() for w in wanted):
                 fits.append(r)
         fits.sort(key=lambda r: (r["name"].casefold() if sort == "name" else r[sort], r["id"]), reverse=bool(back))
+        from . import stuck   # it builds on this module
+        marks, known = self.desk.threats.marks(), stuck.knows(self.desk)
         start = max(0, start) if start < len(fits) else 0
         hours = self.desk.settings["share_hours"]
-        return {"rows": [{**r, "asks": hours.get(r["site"], 0)} for r in fits[start:start + max(1, min(many, MOST))]], "to_come": sum(r["left"] for r in shown if r["state"] != "stopped"), "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, s in own] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
+        return {"rows": [{**r, "asks": hours.get(r["site"], 0), "threat": marks.get(r["hash"], ""), "known": known(r)} for r in fits[start:start + max(1, min(many, MOST))]], "to_come": sum(r["left"] for r in shown if r["state"] != "stopped"), "count": len(fits), "start": start, "states": dict(states), "sites": [[s, n, s in own] for s, n in sites.most_common()], "labels": [[x, n] for x, n in labels.most_common()],
                 "sections": dict(parts), "veiled": veiled, "size": sum(r["size"] for r in fits), "silent": self.silent, "taken": self.taken}
 
     def folders(self) -> list:
@@ -606,7 +617,8 @@ class Keeper:
         row = self.whole(number)
         if not self._shown([row]):
             raise self.refused("gone")
-        return {**row, "section": self.desk.shelf.sorter()(row)}
+        from . import stuck   # it builds on this module
+        return {**row, "section": self.desk.shelf.sorter()(row), "threats": self.desk.threats.of_torrent(row["hash"]), "known": stuck.knows(self.desk)(row)}
 
     def whole(self, number) -> dict:
         """Everything about one torrent. The addresses of its trackers and of its peers stay here."""
@@ -636,10 +648,12 @@ class Keeper:
                 out[t["id"]] = {**t, "name": t.get("name") or "", "hash": t["hashString"].upper(), "guarded": owner(t, rules)["guarded"], "places": [spot, ("\0", *place(t.get("name") or ""))] if t.get("leftUntilDone") or t.get("metadataPercentComplete", 1) < 1 else [spot]}
         return out
 
-    def act(self, what, ids, value=None, confirm=False) -> dict:
+    def act(self, what, ids, value=None, confirm=False, only=False) -> dict:
         """Does one thing with many torrents, and says which were left alone and why. They are looked at right before, and
         named by their hash: a Transmission that was started again meanwhile has given the numbers to others. `ids` may be
-        hashes too, and from a page that was open for long they should be: its numbers can be older than what is known here."""
+        hashes too, and from a page that was open for long they should be: its numbers can be older than what is known here.
+        `only`: somebody was told that this one is the only copy of what is in it, and wants it gone all the same. Of many
+        nobody can have been asked that for each, so for these it says nothing."""
         if what not in [*METHODS]:
             raise self.refused("no_action")
         if not isinstance(ids, (list, tuple)) or not 1 <= len(ids) <= (1 if what == "files" else MOST) or not all(type(i) is int and i > 0 or isinstance(i, str) and re.fullmatch("[0-9A-Fa-f]{40}", i) for i in ids):
@@ -648,7 +662,8 @@ class Keeper:
         if what == "remove" and value["files"] and confirm is not True:
             raise self.refused("confirm")
         from . import stuck   # it builds on this module
-        self.desk.records.note(server="transmission", count=len(ids), title=self.called(ids[0]) if len(ids) == 1 else "", section=self.whose(ids[0]) if len(ids) == 1 else "")
+        only = only is True and len(ids) == 1
+        self.desk.records.note(server="transmission", count=len(ids), title=self.called(ids[0]) if len(ids) == 1 else "", section=self.whose(ids[0]) if len(ids) == 1 else "", **({"only": True} if only and what == "remove" and value["files"] else {}))
         server, names = self._server(), {key: (h, r["name"]) for h, r in self.rows.items() for key in (h, r["id"])}
         now = self._torrents(server, [*(LIMITS if what == "limits" else ()), "labels"], None if risky(what, value) else ids)
         found = {**now, **{t["hash"]: t for t in now.values()}}
@@ -658,8 +673,12 @@ class Keeper:
         meant = {i: found[i] for i in ids if i in found and i not in away and (i not in names or names[i][0] == found[i]["hash"])}
         if len(ids) == 1 and ids[0] in meant:   # one that came after the last reading has a name only now
             self.desk.records.note(title=about[ids[0]]["name"], section=self.desk.shelf.sorter()(about[ids[0]]))
-        left = kept(what, value, list(dict.fromkeys(t["id"] for t in meant.values())), now, lambda path: self._lies(server, path), lambda places: stuck.living(self.desk, places))
+        left = kept(what, value, list(dict.fromkeys(t["id"] for t in meant.values())), now, lambda path: self._lies(server, path), lambda places: stuck.living(self.desk, places),
+                    lambda going, near: {} if only else stuck.only_copies(self.desk, going, len(ids) == 1))
         why = {i: left[meant[i]["id"]] if i in meant else "gone" for i in ids if i not in meant or meant[i]["id"] in left}
+        if (what == "remove" and value["files"] or what == "move" and value["data"]) and len(why) < len(ids):
+            meant, late = self._still(server, what, value, {i: t for i, t in meant.items() if i not in why})
+            why.update(late)
         if "gone" in why.values():
             self.asked = 0
         going = list({t["id"]: t for i, t in meant.items() if i not in why}.values())
@@ -674,7 +693,24 @@ class Keeper:
                     server.call(METHODS[what], {"ids": hashes, **json.loads(order)}, LONG)
         finally:   # whatever came of it, what is known is older now
             self._changed(server, going, what == "remove")
+        for t in going if what in ("remove", "files") else ():   # what was found in it has that in its history
+            for word in (["removed_data" if value["files"] else "removed"] if what == "remove" else [w for w, k in (("left_out", "unwanted"), ("wanted", "wanted")) if value[k]]):
+                self.desk.threats.acted(word, t["hash"], value["unwanted"] if what == "files" else ())
         return {"done": len(going), "kept": [{"id": found[i]["id"] if i in found and i not in away else i, "name": "" if i in away else names[i][1] if i in names else found[i]["name"] if i in found else "", "why": why[i]} for i in ids if i in why]}
+
+    def _still(self, server, what, value, meant) -> tuple:
+        """(those of these torrents that are as they were, {the others and those that have to stay after all: why}). The servers
+        were asked about them, which takes its time, and meanwhile somebody may have added a torrent of a private tracker to
+        their files. So the guards look once more, right before it is done."""
+        now, why = self._torrents(server), {}
+        anew = {t["hash"]: t for t in now.values()}
+        for i, was in meant.items():
+            t = anew.get(was["hash"])
+            if not t or (_path(t), bool(t.get("leftUntilDone"))) != (_path(was), bool(was.get("leftUntilDone"))):   # nobody was asked about what it is now
+                why[i] = "busy" if t else "gone"
+        meant = {i: anew[was["hash"]] for i, was in meant.items() if i not in why}
+        left = kept(what, value, list(dict.fromkeys(t["id"] for t in meant.values())), now, lambda path: self._lies(server, path))
+        return meant, {**why, **{i: left[t["id"]] for i, t in meant.items() if t["id"] in left}}
 
     def called(self, number) -> str:
         """The name of a torrent for the book of the desk. One that somebody chose to leave out of the pages is not named there."""
@@ -740,6 +776,16 @@ class Keeper:
         found = self._torrents(self._server(), ("files",), [str(number).lower()])
         return any(f["name"].startswith(f"{t['name']}/{folder}/") for t in found.values() for f in t.get("files") or ())
 
+    def contents(self, hashes) -> dict:
+        """{hash: [(name, size)]} of the files that are there whole, for a desk that does not see their folder. Of one that is
+        being looked through all of them count: it does not know yet what it has. One that tells no files is left out."""
+        out, server, hashes = {}, self._server(), [str(h).lower() for h in hashes]
+        for at in range(0, len(hashes), FILLED):
+            for t in server.call("torrent-get", {"ids": hashes[at:at + FILLED], "fields": ["hashString", "name", "status", "files"]}, LONG).get("torrents") or ():
+                if t.get("files"):
+                    out[t["hashString"].upper()] = [(str(f.get("name") or "").removeprefix(f"{t.get('name')}/"), f.get("length") or 0) for f in t["files"] if t.get("status") in (1, 2) or (f.get("bytesCompleted") or 0) >= (f.get("length") or 0)]
+        return out
+
     def _watch(self, torrents):
         """A link learns the names of its files only while it runs. They are looked at as soon as it does."""
         new = {t["hashString"]: time.monotonic() + LEARNS for t in torrents if t.get("metadataPercentComplete", 1) < 1}
@@ -779,13 +825,13 @@ class Keeper:
                     if h not in found or found[h]["id"] in named:
                         self.unnamed.pop(h, None)
 
-    def may_go(self, hashes) -> dict:
+    def may_go(self, hashes, sole=lambda going, near: {}) -> dict:
         """{hash: "" or why not} for torrents that another program is about to remove with their files. It asks anew, since
-        that program does not know what is guarded."""
+        that program does not know what is guarded. `sole` as in `kept`."""
         now = self._torrents(self._server())
         ids = {t["hash"]: i for i, t in now.items()}
         wanted = [str(h).upper() for h in hashes]
-        why = kept("remove", {"files": True}, [ids[h] for h in wanted if h in ids], now)
+        why = kept("remove", {"files": True}, list(dict.fromkeys(ids[h] for h in wanted if h in ids)), now, sole=sole)
         return {h: why.get(ids[h], "") if h in ids else "gone" for h in wanted}
 
     # ---- what may be asked for

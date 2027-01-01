@@ -44,6 +44,7 @@ class Control(test_stuck.Place):
 
     def fresh(self):
         self.shelf.queue(time.time(), 0)
+        self.desk.torrents.asked = 0   # where the reading before took long, the next one would have to wait
         self.desk.torrents.all(time.time(), 0)
 
 
@@ -78,6 +79,22 @@ class Downloads(Control):
         done = self.post("drop", {"rows": rows, "confirm": True})
         self.ended(done["work"])
         self.assertEqual(([k["n"] for k in done["kept"]], [name for name, _ in self.deleted()]), ([2], ["queue/1"]))
+
+    def test_the_only_copy_is_asked_about_once_more(self):
+        """The first answer is a question, and that is nothing for the book. Of many nobody can be asked, so there it is."""
+        self.came(3, "Great.Voyage.II.2013.1080p-GRP", 4, "Movie title mismatch", files=["film.mkv"])
+        self.fresh()
+        book, rows, wish = self.desk.records, [{"server": "radarr", "n": 3}], {"confirm": True, "block": True}
+        before = book.page("deeds")["count"]
+        self.assertEqual(self.get("examine?server=radarr&n=3")["copy"], "only")
+        for only in ({}, {"only": False}, {"only": 1}, {"only": "true"}):
+            self.assertEqual(self.post("drop", {"rows": rows, **wish, **only}), {"work": [], "kept": [{"server": "radarr", "n": 3, "title": "Great Voyage II", "why": "only_copy", "detail": ""}]})
+        self.assertEqual((self.deleted(), book.page("deeds")["count"]), ([], before))
+        done = self.post("drop", {"rows": rows + [{"server": "radarr", "n": 2}], **wish, "only": True})
+        self.assertEqual({k["n"]: k["why"] for k in done["kept"]}, {3: "only_copy", 2: "guarded"})
+        self.assertEqual((book.page("deeds")["count"], [r["code"] for r in book.page("deeds")["rows"][0]["rows"]]), (before + 1, ["only_copy", "guarded"]))
+        self.assertEqual(self.ended(self.post("drop", {"rows": rows, **wish, "only": True})["work"])[0]["state"], "done")
+        self.assertEqual([(name, query["blocklist"]) for name, query in self.deleted()], [("queue/3", "true")])
 
     def test_files_are_taken_in_only_as_they_were_shown(self):
         for files in (None, [], [{"path": "/x"}], [{"path": "/x", "ids": ["1"], "has": []}], [{"path": 5, "ids": [1], "has": []}]):
@@ -119,6 +136,23 @@ class Torrents(Control):
         self.assertEqual(self.post("torrents", {"what": "remove", "ids": [2], "value": {"files": True}}, 409)["error"], "confirm")
         for bad in ([], ["1"], ["03" * 19], None, [True], list(range(501))):
             self.post("torrents", {"what": "stop", "ids": bad}, 400)
+
+    def test_the_only_copy_is_asked_about_once_more(self):
+        name = "Great.Voyage.II.2013.1080p-GRP"
+        self.client.torrents |= {20: transmission.torrent(20, name), 21: transmission.torrent(21, name + ".2")}
+        self.desk.torrents.asked = 0   # it was read a moment ago
+        self.fresh()
+        self.assertEqual({r["id"]: r["known"] for r in self.get("torrents?state=all")["rows"]}, {**dict.fromkeys(range(1, 11), False), 20: True, 21: True})
+        self.assertEqual((self.get("torrent?id=20")["known"], self.get("torrent?id=2")["known"]), (True, False))
+        book, wish = self.desk.records, {"what": "remove", "value": {"files": True}, "confirm": True}
+        before, left = book.page("deeds")["count"], [{"id": 20, "name": name, "why": "only_copy"}]
+        for only in ({}, {"only": "yes"}):
+            self.assertEqual(self.post("torrents", {**wish, "ids": ["14" * 20], **only}), {"done": 0, "kept": left})
+        self.assertEqual(book.page("deeds")["count"], before)
+        self.assertEqual(self.post("torrents", {**wish, "ids": ["14" * 20, "02" * 20], "only": True}), {"done": 1, "kept": left})
+        self.assertEqual({k: book.page("deeds")["rows"][0][k] for k in ("what", "state", "code")}, {"what": "torrents_remove_files", "state": "part", "code": "only_copy"})
+        self.assertEqual(self.post("torrents", {**wish, "ids": ["14" * 20], "only": True}), {"done": 1, "kept": []})
+        self.assertEqual(self.post("torrents", {**wish, "ids": ["15" * 20], "value": {"files": False}}), {"done": 1, "kept": []})
 
     def test_one_is_added(self):
         self.post("torrent-add", {"link": "ftp://somewhere"}, 409)

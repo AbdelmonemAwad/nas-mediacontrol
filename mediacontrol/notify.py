@@ -24,10 +24,10 @@ class _Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def text(language, new, bad) -> str:
+def text(language, new, bad, threats=0) -> str:
     """Counts and names of tools only: the message may pass through a server that is not yours."""
     say = Words(language, HERE)
-    return "\n".join(([say("message_new", count=new)] if new else []) + ([say("message_bad", tools=say("list_comma").join(bad))] if bad else []))
+    return "\n".join(([say("message_new", count=new)] if new else []) + ([say("message_bad", tools=say("list_comma").join(bad))] if bad else []) + ([say("message_threats", count=threats)] if threats else []))
 
 
 def send(url, message) -> bool:

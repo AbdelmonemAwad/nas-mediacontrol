@@ -23,7 +23,7 @@ import unittest
 from unittest import mock
 
 from library_check.words import Words, available
-from mediacontrol import access, records, store, torrents, web, wire
+from mediacontrol import access, records, store, threats, torrents, web, wire
 from mediacontrol.desk import Desk, Refused
 from tests import standin
 from tests.test_desk import TOOL, result
@@ -473,14 +473,14 @@ class Scripts(unittest.TestCase):
 
     def piece(self, script, name):
         """One function or constant, as it stands in that script."""
-        return re.search(rf"^(?:const {name} = .*?;$|function {name}\(.*?^\}}$)", self.texts[script], re.M | re.S)[0]
+        return re.search(rf"^(?:const {name} = .*?;(?: +//[^\n]*)?$|(?:async )?function {name}\(.*?^\}}$)", self.texts[script], re.M | re.S)[0]
 
     def said(self, *lines):
         """What the last of these lines comes to. Node has no page, so this is for what needs none."""
         node = shutil.which("node")
         if not node:
             self.skipTest("Node is not installed")
-        script = "(() => {\n" + "\n".join(lines[:-1]) + f"\nconsole.log(JSON.stringify({lines[-1]}));\n}})();"
+        script = "(async () => {\n" + "\n".join(lines[:-1]) + f"\nconsole.log(JSON.stringify({lines[-1]}));\n}})();"
         done = subprocess.run([node, "-"], input=script, capture_output=True, encoding="utf-8", timeout=60)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         return json.loads(done.stdout)
@@ -529,12 +529,49 @@ class Scripts(unittest.TestCase):
         self.assertEqual(left('{"": 9, "films": 9, "series": 7}'), [["One Series", "sonarr"], ["One Album", "lidarr"], ["Two Albums", "lidarr"]])
         self.assertEqual(left("7"), every[:2])   # one number for all of them, from a version before
 
+    def test_a_name_is_shown_as_it_truly_is(self):
+        """What is meant to stay unseen in a name is written out, and the ending set apart is the one that the desk goes by."""
+        pieces = [self.piece("threats", name) for name in ("UNSEEN", "unseen", "spelled", "plainly", "threatParts")]
+        written = {"Film\u202evkm.exe": "Film\u27e8U+202E\u27e9vkm.exe", "Film.mkv" + " " * 12 + ".exe": "Film.mkv\u2423\u00d712.exe", "Film.mkv\u3164\u3164\u00a0 .exe": "Film.mkv\u2423\u00d74.exe", "Film.mkv" + "." * 20 + "exe": "Film.mkv.\u00d720exe",
+                   "a\u200bb\tc\u200f\u200f.exe": "a\u27e8U+200B\u27e9b\u27e8U+0009\u27e9c\u27e8U+200F\u27e9\u00d72.exe", "Film\U000e0041.exe": "Film\u27e8U+E0041\u27e9.exe", "A  Film... (2026).mkv": "A  Film... (2026).mkv",
+                   "\u0641\u064a\u0644\u0645 \u200c2026.mkv": "\u0641\u064a\u0644\u0645 \u200c2026.mkv", "\u96fb\u5f71\U0001f3ac.mkv": "\u96fb\u5f71\U0001f3ac.mkv"}
+        self.assertEqual(dict(zip(written, self.said(*pieces, f"{json.dumps(list(written))}.map(spelled)"))), written)
+        self.assertEqual(self.said(*pieces, f"{json.dumps(['a' + chr(0x202e) + 'b', chr(0x200f) + 'c'])}.map(plainly)"), ["a\u27e8U+202E\u27e9b", "\u200fc"])   # on the other pages a mark that turns nothing stays as it is
+        parts = {"Season 1/Film.mkv.exe": ["Season 1/", "Film.mkv", ".exe", ""], "a\\b.scr": ["a\\", "b", ".scr", ""], "setup.exe. .": ["", "setup", ".exe", ". ."], "setup.exe.part": ["", "setup", ".exe", ".part"], "setup.exe .!qB": ["", "setup", ".exe", " .!qB"], "setup.exe .": ["", "setup", ".exe", " ."],
+                 "film. exe": ["", "film", ". exe", ""], "README": ["", "README", "", ""], "": ["", "", "", ""], "www.site.\u0643\u0648\u0645": ["", "www.site.\u0643\u0648\u0645", "", ""], ".exe": ["", "", ".exe", ""], "x.y/noending": ["x.y/", "noending", "", ""]}
+        self.assertEqual(dict(zip(parts, self.said(*pieces, f"{json.dumps(list(parts))}.map(threatParts)"))), parts)
+        for name, (folder, _, ending, _) in parts.items():
+            self.assertEqual(ending[1:].strip().lower(), threats._parts(name[len(folder):])[1], name)
+
+    def test_what_may_be_the_only_copy_is_asked_about_twice(self):
+        """Nothing goes before both questions have a yes, and the second is for one alone. Another reason is no question."""
+        pieces = [self.piece("down", name) for name in ("askOnly", "onlyCopy", "drop")] + [self.piece("threats", name) for name in ("unseen", "plainly")] + [self.piece("torrents", name) for name in ("torrentAct", "torrentRemove")]
+        page = """const asked = [], sent = [], told = [], t = key => key, gap = () => ' ', many = (what, n) => `${n} ${what}`, measured = n => [String(n), 'B'], size = String, phrase = key => key, because = code => code, why = because, follow = () => {}, tell = words => told.push([words].flat(9).join(''));
+            const h = (tag, given, ...inside) => ({ tag, ...given, inside, checked: false, addEventListener() {}, toString() { return inside.flat(9).filter(Boolean).join(''); } }), ask = async text => { asked.push([text].flat(9).filter(Boolean).join('')); return answers.shift(); }, portions = rows => [rows];
+            const needs = [], tick = text => [text].flat(9).forEach(x => { if (x?.tag === 'label') needs.push(x.inside[0].required === true); }), post = async (path, body) => { sent.push([path, body.only === true]); return path === 'drop' ? { work: body.only ? ['w'] : [], kept: body.only ? [] : body.rows.map(r => ({ ...r, why: reason, detail: '' })) } : { done: body.only ? 1 : 0, kept: body.only ? [] : body.ids.map(id => ({ id, name: '', why: reason })) }; };"""
+
+        def went(act, answers, reason="only_copy"):
+            return self.said(f"const answers = {json.dumps(answers)}, reason = {json.dumps(reason)};", page, *pieces, f"await {act}.then(done => [!!done, sent.map(x => x[1]), asked.map(x => ['only_ask', 'only_unknown_some', 'only_unknown'].filter(key => x.includes(key))[0] || ''), told.length])")
+        one, two = "{server: 'radarr', n: 1, size: 5, title: 'A', release: 'A'}", "{server: 'radarr', n: 2, size: 5, title: '', release: 'B'}"
+        drop, take = (lambda *rows: f"drop([{', '.join(rows)}], async () => {{}})"), (lambda *ids: f"torrentAct('remove', {json.dumps([{'hash': i} for i in ids])}, {{ files: true }}, true)")
+        self.assertEqual(went(drop(one), [True, True]), [True, [False, True], ["", "only_ask"], 1])
+        self.assertEqual(went(drop(one), [True, False]), [False, [False], ["", "only_ask"], 0])
+        self.assertEqual(went(drop(one), [False]), [False, [], [""], 0])
+        self.assertEqual(went(drop(one), [True], "busy"), [True, [False], [""], 1])
+        self.assertEqual(went(drop(one, two), [True]), [True, [False], ["only_unknown_some"], 1])   # of several nothing is asked again: the answer says which were left
+        self.assertEqual(went(drop(two), [True, True])[2], ["only_unknown", "only_ask"])
+        self.assertEqual(went(drop(two.replace("title: ''", "title: '', copy: 'has'")), [True, True])[2], ["", "only_ask"])   # somebody has looked into it since
+        self.assertEqual(went(take("a"), [True]), [True, [False, True], ["only_ask"], 1])
+        self.assertEqual(went(take("a"), [False]), [False, [False], ["only_ask"], 0])
+        self.assertEqual(went(take("a", "b"), []), [False, [False], [], 1])
+        self.assertIn("required: true", self.piece("down", "askOnly"))   # the dialog does not take a yes without the tick
+
     def test_every_address_leads_to_a_page(self):
         sections = re.search(r"^const SECTIONS = \{(.*)\};$", self.texts["base"], re.M)[1]
         places = set(re.findall(r"\w+: \['(\w+)'", sections))
         pages = places | {""} | set(re.findall(r"(\w+): (?:\w+Page|\(mine)", re.search(r"^const PAGES = \{(.*?)\};$", self.texts["app"], re.M | re.S)[1]))
         self.assertEqual(places, {"films", "series", "music", "videos"})
-        self.assertLess({"down", "torrents", "space", "apps", "tools", "log", "settings", "more"}, pages)
+        self.assertLess({"down", "torrents", "space", "security", "apps", "tools", "log", "settings", "more"}, pages)
         self.assertEqual(sorted({where for text in self.texts.values() for where in re.findall(r"'#/(\w*)", text)} - pages), [])
         moved = re.search(r"^function moved\(.*?^\}$", self.texts["app"], re.M | re.S)[0]
         for where in ("fix", "sagas", "tonight"):   # pages of their own in versions before, and still in somebody's bookmarks
@@ -551,7 +588,7 @@ class Language(unittest.TestCase):
 
     def setUp(self):
         self.tables = {n: Words(n, web.WORDS).table for n in available(web.WORDS)}
-        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "sections", "down", "torrents", "apps", "tools", "log", "app"))
+        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "sections", "down", "torrents", "threats", "apps", "tools", "log", "app"))
 
     def test_the_languages_say_the_same_things(self):
         def shape(value):
@@ -590,14 +627,14 @@ class Language(unittest.TestCase):
         self.assertEqual(sorted(k for k in set(re.findall(r"\bmany\('(\w+)'", self.page)) if not any(name == k or k.endswith("_") and name.startswith(k) for name in table["counted"])), [])
 
     def test_every_error_and_state_has_its_sentence(self):
-        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "sections.py", "torrents.py", "apps.py"))
+        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "sections.py", "torrents.py", "apps.py", "threats.py"))
         codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\(|Packed\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
         codes |= set(re.findall(r'(?:_need|Wrong)\([^\n]*, "([a-z_]+)"\)(?: from None)?$', text_of(HERE, "addons.py"), re.M))
         self.assertIn("not_github", codes)
         self.assertEqual(sorted(codes - set(self.tables["en"]["errors"]) - set(self.tables["en"]["cannot"])), [])
         self.assertEqual(sorted(set(self.tables["en"]["app_silent"]) - set(re.findall(r'Silent\("([a-z_]+)"', source))), [])   # what a card can be silent for
         table, deeds = self.tables["en"], set(re.findall(r'(?:deed|begin)\("([a-z_]+)"', source + text_of(HERE, "records.py"))) - {"log_read"}
-        deeds |= web.PLAIN | set(web.TOOLS) - {"held"} | {"held_yes", "held_no", "logout", "logout_all", "server_set", "server_removed", "settings", "test", "app", "desk_updated", "desk_started", "held", "torrent_settings"}
+        deeds |= web.PLAIN | set(web.TOOLS) - {"held"} | {"held_yes", "held_no", "logout", "logout_all", "server_set", "server_removed", "settings", "test", "app", "desk_updated", "desk_started", "held", "torrent_settings", "threats_trust", "threats_trust_back", "threats_again", "threats_again_all"}
         deeds |= {f"torrents_{what}" for what in torrents.METHODS} | {"torrents_remove_files"} | {f"decide_{what}" for what in ("fine", "parts", "hidden", "back")} | {"torrent_port_test", "torrent_blocklist_update"} | set(records.OLDER.values())
         self.assertEqual(sorted(deeds ^ set(table["deeds"])), ["other"])
         faults = set(re.findall(r'\bfault\("([a-z_]+)"', source + text_of(HERE, "records.py"))) | set(records.AWAY) | {"server_said"}

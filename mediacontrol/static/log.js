@@ -47,7 +47,7 @@ function logSentence(r, names) {
   const name = logName(r, names), torrents = logTorrents(r);
   if (!r.what) return r.server && of('log_faults', r.code) !== r.code ? woven(of('log_faults', r.code), { name: bdi(name) }) : of('faults', r.code) === r.code ? of('faults', 'other') : of('faults', r.code);
   const about = ['server_set', 'server_removed', 'test'].includes(r.what) ? r.server && [name, r.title].filter(Boolean).join(t('comma')) : r.what === 'log_cleared' ? of('log_books', r.title) : r.tool && !['aside', 'back'].includes(r.what) ? name
-    : r.title || (r.count > 0 && (torrents ? many('log_torrents', r.count) : r.what === 'want' ? many('log_missing', r.count) : many('log_downloads', r.count)));
+    : r.title || (r.count > 0 && !r.what.startsWith('threat') && (torrents ? many('log_torrents', r.count) : r.what === 'want' ? many('log_missing', r.count) : many('log_downloads', r.count)));
   const [group, plain, key] = r.what === 'app' ? ['log_acts', 'app_acts', r.act] : ['log_did', 'deeds', r.what], whole = of(group, key);
   if (whole !== key && (about || !whole.includes('{title}'))) return woven(whole, { title: h('bdi', { dir: 'auto' }, about || '') });
   return of(plain, key) === key ? of('deeds', r.what === 'app' ? 'app' : 'other') : of(plain, key);
@@ -224,7 +224,7 @@ async function logPage(mine, book, one) {
     const code = logCode(r).code, server = r.server && own.servers?.[r.server]?.url && r.server, gone = LOG_GONE.includes(code) || code?.startsWith('test_'), go = (href, name, sign) => h('a', { class: 'btn small', href }, icon(sign), name), page = server && (own.servers[server].page || own.servers[server].url);
     return [server && (gone && data.servers[server]?.code || code?.startsWith('test_')) && tryIt(server, { class: 'btn small go' }), server && gone && go('#/app/' + server, t('log_wire'), 'gear'),
       page && [...LOG_GONE, 'server_said', 'command_failed', 'end_unknown', 'sent_unheard'].includes(code) && !r.over && h('a', { class: 'btn small', href: page, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, icon('open'), t('log_open_app', { name: logName(r, data.names) })),
-      data.tools.includes(r.tool) && go('#/tool/' + r.tool, t('log_tool', { name: logName(r, data.names) }), 'tools'), /guarded$/.test(code) ? go('#/torrents/settings', t('torrent_settings'), 'gear') : (logTorrents(r) || r.what === 'torrent_add') && go('#/torrents', t('torrents'), 'flow'), code === 'packed_room' && go('#/space', t('space'), 'disk'),
+      data.tools.includes(r.tool) && go('#/tool/' + r.tool, t('log_tool', { name: logName(r, data.names) }), 'tools'), /guarded$/.test(code) ? go('#/torrents/settings', t('torrent_settings'), 'gear') : (logTorrents(r) || r.what === 'torrent_add') && go('#/torrents', t('torrents'), 'flow'), /^threat/.test(r.what) && go('#/security', t('security'), 'watch'), code === 'packed_room' && go('#/space', t('space'), 'disk'),
       ['bring', 'unpack', 'take', 'drop', 'hide', 'grab'].includes(r.what) && go(downPlace(r.server), t('down'), 'down'), r.code === 'reading' && go('#/', t('home'), 'home'), ['wrong_password', 'no_right', 'packed_right', 'message_not_sent'].includes(code) && go('#/settings', t('settings'), 'gear')];
   };
   const record = r => {

@@ -265,6 +265,19 @@ class Zip(Folder):
                 archive.writestr(one, data)
         return os.path.join(self.place, name)
 
+    def test_a_size_that_is_a_lie(self):
+        """The one it has in the archive is told as well, when there is far more of it than the archive says."""
+        path = os.path.join(self.place, "film.zip")
+        with zipfile.ZipFile(path, "w") as box:
+            box.writestr("setup.exe", bytes(30_000))
+            box.writestr("small.exe", bytes(99))
+        with open(path, "rb") as file:
+            data = file.read()
+        with open(path, "wb") as file:   # in the list at the end, which is the one that is read
+            at = data.index(b"PK\1\2")
+            file.write(data[:at + 24] + (99).to_bytes(4, "little") + data[at + 28:])
+        self.assertEqual([(f["name"], f["size"], f.get("packed")) for f in self.one()["files"]], [("setup.exe", 99, 30_000), ("small.exe", 99, None)])
+
     def test_what_is_stored_or_deflated_comes_out(self):
         for how in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             path = self.zip(how=how)

@@ -101,7 +101,7 @@ class House:
             return {"result": "method name not recognized"}
 
     def _torrent_get(self, given):
-        return {"torrents": [{k: t[k] for k in given["fields"] if k in t} for t in self.meant(given)]}
+        return {"torrents": [{k: [int(f["wanted"]) for f in t["fileStats"]] if k == "wanted" else t[k] for k in given["fields"] if k in t or k == "wanted"} for t in self.meant(given)]}
 
     def _torrent_set(self, given):
         for t in self.meant(given):

@@ -29,6 +29,7 @@ from . import __version__, addons, engine, judge, notify, sections, store
 from .apps import Apps
 from .records import ENDS, Records
 from .shelf import Shelf
+from .threats import Watch
 from .torrents import Keeper
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -91,7 +92,7 @@ class Desk:
         self.children, self.readers, self.results = {}, {}, {}
         self.dirty = False
         self.records = Records(self.data, clock, self.shut, self.notes, self.has)
-        self.shelf, self.torrents, self.apps = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused)
+        self.shelf, self.torrents, self.apps, self.threats = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused), Watch(self, Refused)
         now = clock()
         for name in self.tools:
             self._fit(name)
@@ -290,7 +291,7 @@ class Desk:
                 for part, given in (("films", films), ("more", more), ("videos", videos)):
                     self.settings["servers"][server][part] = [str(f) for f in (old.get(part, ()) if given is None else given) if re.fullmatch(r"[0-9]{1,6}", str(f))][:40]
         self.save_settings()
-        for part in (self.shelf, self.apps, *([self.torrents] if server == "transmission" else [])):
+        for part in (self.shelf, self.apps, *([self.torrents, self.threats] if server == "transmission" else [])):
             part.anew()
         new = self.settings["servers"].get(server, {})
         if (new.get("url"), new.get("user"), self.key(server)) != before:   # with another address for the browser it is still the same server
@@ -626,6 +627,7 @@ class Desk:
                     self._finish(self.state["running"][name], "interrupted", now)
             self.children.clear()
             self.shelf.close()
+            self.threats.close()
             self.save_state()
             self.records.sleep()
 
@@ -1115,7 +1117,9 @@ class Desk:
             return   # a file that cannot be opened just now: it is tried again for a minute
         bad = [n for n in used if n in self.troubles() or n in self.unread]
         self.state["message_day"] = day
-        if new or bad:
-            text = notify.text(self.settings["language"], new, [self.tools[n]["name"] for n in bad])
+        threats, fresh = self.threats.morning()
+        if new or bad or fresh:   # the files that were there yesterday already are told of with something new, and are no reason to write again
+            text = notify.text(self.settings["language"], new, [self.tools[n]["name"] for n in bad], threats)
+            self.threats.said(now)
             threading.Thread(target=notify.send, args=(plan["url"], text), daemon=True).start()
         self.save_state()

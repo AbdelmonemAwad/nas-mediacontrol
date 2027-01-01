@@ -3,6 +3,28 @@
 The newest version is at the top. A version is `x.y.z`; the number after the dash in the name of the Synology package only rises, since
 DSM takes a package over another one by it. 0.7.1 is the first version with a release of its own.
 
+## 0.9.0 - 2027-01-01
+
+- **A page for security.** **Security** lists the files whose names are a sign of something harmful, such as a program that looks like a film or a
+  text that asks for a password. It says where each one lies, where it came from, what the sign means and when it is harmless, and what
+  can be done: leave the file out, delete the download, remove the torrent with its files, or trust it. Nothing is done by itself.
+- It goes by names alone, in an archive by the list of what is in it. So it finds signs and no viruses, and where it finds nothing it says just that,
+  and what was not looked at.
+- Looked at are the files of every torrent, a few torrents at a time with a pause after each question; of the downloads that hang, those by
+  Usenet and what lies in archives; and the names of films and episodes, as Radarr and Sonarr told them when the library was read last.
+  The names of the music library are not.
+- What is unusual and hardly ever does harm, such as a link beside a film or a player on a copy of a disc, has a tab of its own and is not
+  counted. What you trust is not counted any more either, and what has gone stands in the history.
+- The number of dangerous and suspicious files stands in the menu and in the message in the morning. A download or a torrent with one has a mark
+  on its row, and Home has a line as long as one of them is dangerous. Those of a section that is switched off are counted too,
+  and shown with the sign and the section but without any name.
+- On these pages a name is written as it truly is: signs that turn its letters round or that nobody sees are spelled out, and where something was
+  found the true ending stands apart.
+- **The only copy of a title is not deleted by mistake.** When the library knows a title and has no file for it, or not for all of it, a complete
+  download of it is deleted only after a second question, and so is a torrent together with its files. Of several at once these are left
+  alone. Radarr, Sonarr or Lidarr is asked right before, and Transmission once more after they answered. Where nobody knows which title it is, the question says so.
+- Torrents are not removed together with their files while Radarr, Sonarr or Lidarr does not tell what it waits for.
+
 ## 0.8.0 - 2027-01-01
 
 - **Films, series, music and other videos have a page each**, and the menu is made of them. Repairs, film series, tonight and the downloads
