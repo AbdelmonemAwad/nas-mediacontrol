@@ -14,6 +14,15 @@
 /** Where a download comes from. A site that keeps count of what its people share has a shield, and nothing of it goes from
  *  here; one that is only private has a lock. */
 const origin = s => !s ? '' : h('span', { class: 'tag' + (s.guarded ? ' held' : ''), title: s.guarded ? t('source_guarded') : s.private ? t('source_private') : s.kind === 'usenet' ? 'Usenet' : null }, s.guarded ? icon('shield') : s.private && icon('lock'), s.site ? latin(s.site) : t(s.kind === 'usenet' ? 'source_usenet' : 'source_unknown'));
+/** The same with all there is to say of it, in one line that reads alike wherever a file or a download stands: the site and
+ *  whether it is a private one, who made it, since when it is here, and the way to its page. Where nobody knows the site, it says
+ *  why. `server`: whose history tells it; `when` and `page`: 0 or another one where those stand elsewhere. */
+function cameFrom(s, server = '', { when = s?.when, page = s?.page } = {}) {
+  if (!s) return '';
+  const why = !s.site && s.why && of('source_why', s.why);
+  return h('span', { class: 'from' }, (!why || s.kind === 'usenet') && origin(s), why && h('span', {}, woven(why, { name: server && (() => bdi(titled(server))) })), s.private && h('span', {}, t(s.guarded ? 'source_counts' : 'source_private')),
+    s.group && h('span', {}, sentence('source_group', { group: plainly(s.group) })), when > 0 && h('time', { title: moment(when) }, sentence('source_since', { when: daySaid(when) })), page && h('a', { class: 'link', href: page, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, t('down_its_page')));
+}
 /** A choice at the start of a row, for what is done with several at once. */
 const choose = (chosen, key, value, draw, name) => h('label', { class: 'pickbox' }, h('input', { type: 'checkbox', class: 'box', 'aria-label': name, checked: chosen.has(key), onchange: e => { if (e.target.checked) chosen.set(key, value); else chosen.delete(key); draw(); } }));
 /** The series somebody named for a download that nobody recognised stays named when it is looked into again. */
@@ -86,7 +95,7 @@ function undone(works, book, read) {
 async function downPage(mine, section = '', common = false) {
   if (section && !shownSections().includes(section)) { put(mine, sectionOff(section)); return; }
   const own = section && SECTIONS[section][2], parted = shownSections().filter(s => PARTS[s].includes('down'));
-  let before = '', data, site = '', allSites = false, undoneAll = false, moreNow = 0, last = null, book = [], asked = 0, ticks = 0;
+  let before = '', data, { site } = ledWith(), allSites = false, undoneAll = false, moreNow = 0, last = null, book = [], asked = 0, ticks = 0;
   const open = new Set(['better']), taught = {}, chosen = new Map(), looked = new Map(), unfolded = new Set(), shown = {}, painted = {}, read = readSoFar();
   const top = h('div'), faults = h('div'), stuck = h('div'), active = h('div'), bar = h('div');
   const keyOf = r => r.server + r.n, films = r => r.server === 'radarr', FEW = 8, STEP = 40;
@@ -200,7 +209,7 @@ async function downPage(mine, section = '', common = false) {
   const known = (r, d) => {
     const facts = [], torrent = d.torrent, media = d.media, path = d.path && d.path.endsWith('/' + r.release) ? d.path.slice(0, -r.release.length - 1) || '/' : d.path;
     const fact = (name, value) => value !== '' && value !== null && value !== undefined && facts.push(h('div', {}, h('dt', {}, name), h('dd', {}, value)));
-    fact(t('fact_source'), [origin(d.source), d.source.page && h('a', { class: 'link', href: d.source.page, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, t('down_its_page'))]);
+    fact(t('fact_source'), cameFrom(d.source, r.server, { when: torrent ? 0 : d.source.when }));   // when the torrent was added stands below
     if (torrent) {
       fact(t('fact_state'), [of('torrent_states', torrent.state), torrent.part < 100 ? [' ', bdi(percent(torrent.part))] : torrent.secs > 3600 ? [t('comma'), t('for_time', { time: long(torrent.secs) })] : '']);
       fact(t('fact_ratio'), bdi(digits(Number(torrent.ratio || 0), 2)));

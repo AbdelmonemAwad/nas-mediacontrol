@@ -55,6 +55,7 @@ class Site(unittest.TestCase):
         connection.request(method, path, json.dumps(body) if body is not None else raw, headers)
         answer = connection.getresponse()
         data = answer.read()
+        connection.close()   # one visitor may hold only so many, and some tests ask more often than that
         self.headers = answer.headers
         return answer.status, json.loads(data) if answer.headers["Content-Type"].startswith("application/json") else data.decode("utf-8", "replace")
 
@@ -509,10 +510,27 @@ class Scripts(unittest.TestCase):
             return self.said(f"const about = {{ sections: {json.dumps(dict.fromkeys(shown, True))} }};", *pieces, f"{json.dumps(wheres)}.map(where => moved(where.split('/').slice(1)))")
         table = {"#/fix": "#/films/fix", "#/fix/short": "#/films/fix/short", "#/fix/all/library-check.film_files.12": "#/films/fix/all/library-check.film_files.12", "#/fix/all/library-check.films.12/search": "#/films/fix/all/library-check.films.12/search",
                  "#/fix/all/library-check.files.7": "#/series/fix/all/library-check.files.7", "#/fix/all/library-check.gaps.7-2": "#/series/fix/all/library-check.gaps.7-2", "#/fix/all/another.things.1": "#/films/fix/all/another.things.1", "#/fix/poor/12": "#/films/fix/poor/12",
-                 "#/sagas": "#/films/sagas", "#/sagas/more": "#/films/sagas/more", "#/tonight": "#/films/tonight", "": "", "#/": "", "#/down": "", "#/films/fix": "", "#/series/all": "", "#/log/faults": ""}
+                 "#/sagas": "#/films/sagas", "#/sagas/more": "#/films/sagas/more", "#/tonight": "#/films/tonight", "": "", "#/": "", "#/down": "", "#/films/fix": "", "#/series/all": "", "#/log/faults": "", "#/films/copies": "", "#/films/12": "", "#/sources": ""}
         self.assertEqual(dict(zip(table, leads(("films", "series"), *table))), table)
         self.assertEqual(leads(("series", "music"), "#/fix", "#/fix/all/another.things.1", "#/fix/all/library-check.films.12", "#/sagas"), ["#/series/fix", "#/series/fix/all/another.things.1", "#/films/fix/all/library-check.films.12", "#/films/sagas"])
         self.assertEqual(leads(("music",), "#/fix"), ["#/films/fix"])   # which says that it is switched off
+
+    def test_the_way_to_a_title(self):
+        """By the number its server gives it, or by the name of its picture. An album, a clip and nothing at all have no such page."""
+        pieces = [self.piece("base", name) for name in ("SECTIONS", "sectionPlace", "titlePlace", "titleOf")]
+        self.assertEqual(self.said(*pieces, "['r12', 's3', 'l7', 'x', '', undefined, 'r', 'r1/../x'].map(titleOf).concat(titlePlace('sonarr', 3, 2, 60), titlePlace('lidarr', 3), titlePlace('radarr', 0))"),
+                         ["#/films/12", "#/series/3", "", "", "", "", "", "", "#/series/3/2/60", "", ""])
+
+    def test_a_name_may_stand_twice_in_a_sentence(self):
+        """An element stands only in one place, so that one made for both would be missing from the first."""
+        self.assertEqual(self.said(self.piece("base", "woven"), "const made = []", "[woven('{name} and {name}, {else}', { name: () => { made.push(made.length); return made.length; } }), woven('a {b}', { b: 'c' })]"), [["", 1, " and ", 2, ", ", "{else}", ""], ["a ", "c", ""]])
+
+    def test_nothing_is_taken_away_from_the_pages_about_copies(self):
+        """They show and they remember. What takes a copy away comes in another version, with its own rules."""
+        asked = {name: set(re.findall(r"\b(?:post|api)\('([^']+)'", self.texts[name])) for name in ("copies", "title", "origins")}
+        self.assertEqual(asked, {"copies": {"copies/decided", "look"}, "title": set(), "origins": set()})
+        for name in asked:
+            self.assertEqual(re.findall(r"btn[^']*\b(?:bad|away)\b", self.texts[name]), [], name)
 
     def test_what_was_not_done_is_read_in_its_own_section(self):
         """Somebody who closes the line above the films has not seen what failed for a series."""
@@ -571,7 +589,7 @@ class Scripts(unittest.TestCase):
         places = set(re.findall(r"\w+: \['(\w+)'", sections))
         pages = places | {""} | set(re.findall(r"(\w+): (?:\w+Page|\(mine)", re.search(r"^const PAGES = \{(.*?)\};$", self.texts["app"], re.M | re.S)[1]))
         self.assertEqual(places, {"films", "series", "music", "videos"})
-        self.assertLess({"down", "torrents", "space", "security", "apps", "tools", "log", "settings", "more"}, pages)
+        self.assertLess({"down", "torrents", "space", "sources", "security", "apps", "tools", "log", "settings", "more"}, pages)
         self.assertEqual(sorted({where for text in self.texts.values() for where in re.findall(r"'#/(\w*)", text)} - pages), [])
         moved = re.search(r"^function moved\(.*?^\}$", self.texts["app"], re.M | re.S)[0]
         for where in ("fix", "sagas", "tonight"):   # pages of their own in versions before, and still in somebody's bookmarks
@@ -588,7 +606,7 @@ class Language(unittest.TestCase):
 
     def setUp(self):
         self.tables = {n: Words(n, web.WORDS).table for n in available(web.WORDS)}
-        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "sections", "down", "torrents", "threats", "apps", "tools", "log", "app"))
+        self.page = "".join(text_of(HERE, "static", f"{n}.js") for n in ("base", "library", "sections", "down", "torrents", "threats", "copies", "title", "origins", "apps", "tools", "log", "app"))
 
     def test_the_languages_say_the_same_things(self):
         def shape(value):
@@ -627,14 +645,14 @@ class Language(unittest.TestCase):
         self.assertEqual(sorted(k for k in set(re.findall(r"\bmany\('(\w+)'", self.page)) if not any(name == k or k.endswith("_") and name.startswith(k) for name in table["counted"])), [])
 
     def test_every_error_and_state_has_its_sentence(self):
-        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "sections.py", "torrents.py", "apps.py", "threats.py"))
+        source = "".join(text_of(HERE, n) for n in ("web.py", "desk.py", "access.py", "views.py", "shelf.py", "arr.py", "wire.py", "stuck.py", "crates.py", "sections.py", "torrents.py", "apps.py", "threats.py", "origins.py", "title.py"))
         codes = set(re.findall(r'(?:Answer\(\d+, |[Rr]efused\(|ValueError\(|Silent\(|Packed\()"([a-z_]+)"', source)) - {"tool_refused"}   # that one goes to a tool
         codes |= set(re.findall(r'(?:_need|Wrong)\([^\n]*, "([a-z_]+)"\)(?: from None)?$', text_of(HERE, "addons.py"), re.M))
         self.assertIn("not_github", codes)
         self.assertEqual(sorted(codes - set(self.tables["en"]["errors"]) - set(self.tables["en"]["cannot"])), [])
         self.assertEqual(sorted(set(self.tables["en"]["app_silent"]) - set(re.findall(r'Silent\("([a-z_]+)"', source))), [])   # what a card can be silent for
         table, deeds = self.tables["en"], set(re.findall(r'(?:deed|begin)\("([a-z_]+)"', source + text_of(HERE, "records.py"))) - {"log_read"}
-        deeds |= web.PLAIN | set(web.TOOLS) - {"held"} | {"held_yes", "held_no", "logout", "logout_all", "server_set", "server_removed", "settings", "test", "app", "desk_updated", "desk_started", "held", "torrent_settings", "threats_trust", "threats_trust_back", "threats_again", "threats_again_all"}
+        deeds |= web.PLAIN | set(web.TOOLS) - {"held"} | {"held_yes", "held_no", "logout", "logout_all", "server_set", "server_removed", "settings", "test", "app", "desk_updated", "desk_started", "held", "torrent_settings", "threats_trust", "threats_trust_back", "threats_again", "threats_again_all", "copies_both", "copies_later", "copies_back"}
         deeds |= {f"torrents_{what}" for what in torrents.METHODS} | {"torrents_remove_files"} | {f"decide_{what}" for what in ("fine", "parts", "hidden", "back")} | {"torrent_port_test", "torrent_blocklist_update"} | set(records.OLDER.values())
         self.assertEqual(sorted(deeds ^ set(table["deeds"])), ["other"])
         faults = set(re.findall(r'\bfault\("([a-z_]+)"', source + text_of(HERE, "records.py"))) | set(records.AWAY) | {"server_said"}

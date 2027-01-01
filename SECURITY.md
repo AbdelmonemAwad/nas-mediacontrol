@@ -57,6 +57,19 @@ The newest release, and the newest version on `main`.
   you trust it. The last 300 that have gone stay there as history. Beside that it holds the hashes of the torrents and the numbers of the
   downloads that were looked at. Names of a section that is switched off are in it as well. It is sent nowhere; look through it before you
   share it.
+- **The page Copies compares and removes nothing.** No address of the app deletes, moves or changes a file because of what that page says; what can be sent
+  from it is only that copies are kept or looked at later. A way to make it do more is a vulnerability. A copy that is called superfluous and has
+  something the others lack is a mistake and belongs in an issue.
+- **The histories of Radarr and Sonarr can hold the key of an account at a tracker**: in the address a download was loaded from, in the number its site
+  gave it, or behind the address of its page. The app takes the fields it needs by their names and never looks at the first two. Of the address of a page it
+  keeps neither a sign-in nor what follows a `?` or a `#`, and it keeps no address at all when a key may stand in the path or before the name of the site. An error says only of what kind it
+  is. Such a key in a file, an answer, a log or an error of the app is a vulnerability.
+- Four files in the data folder are kept for the copies and the sources. `copies.json` has the films and episodes with more than one file: the full path and size of
+  each, picture, sound, subtitles and length, and the address and the number of the Plex server, never its token. `torrent-files.json` has the hashes of the torrents
+  and the sizes of their larger files. `origins.json` has for each file and each download its release, the site or indexer, the address of its page, the group, the
+  program that loaded it, its number there, the labels of its torrent and the folder it lies in, when it came and what it replaced, the counts for each site, and the addresses of Radarr and Sonarr;
+  during the first reading parts of it lie in the folder `origins`. `decided.json`, which has the other decisions as well, has the titles you keep or look at
+  later. Names of a section that is switched off are in them too. They are sent nowhere; look through them before you share them.
 - Posters come through the app, from an address that holds a secret word only the page is told. It is another one
   after *Sign out every device*, after a new password, and after a section was switched on or off.
 - **A section that is switched off is hidden, not locked.** The app leaves it out of its own pages and answers, for everybody alike, and whoever
@@ -80,6 +93,6 @@ The newest release, and the newest version on `main`.
 - The app and the check send the keys to the addresses that were entered for them and to no other: a redirect is refused.
   A tool inside the app does with the keys it is given what its authors wrote.
   They go over plain HTTP when the address says `http`; keep that on a network you trust.
-- The page lists titles and file names of your library. `report.json` also has the full paths of the files it
-  names, and what `--save` keeps has those of the whole library. They are written where you say and sent
-  nowhere; look through them before you share them.
+- The page lists titles and file names of your library, and the page of a title and that of its copies have full paths.
+  `report.json` also has the full paths of the files it names, and what `--save` keeps has those of the whole library. They are
+  written where you say and sent nowhere; look through them before you share them.

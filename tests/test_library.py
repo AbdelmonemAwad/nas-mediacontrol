@@ -120,7 +120,7 @@ class Reading(Place):
         self.house.films[1]["movieFile"].update(path="/films/Night/Night\u202e.mkv", releaseGroup="GRP")
         self.house.films[3]["movieFile"]["path"] = None
         table = look.look(self.desk.surroundings(("radarr", "sonarr")), lambda line: None)
-        self.assertEqual(table["names"]["found"], [{"server": "radarr", "title": self.house.films[1]["title"], "file": "Night\u202e.mkv", "size": self.house.films[1]["movieFile"]["size"], "sign": "turned", "levels": {"media": "danger", "open": "danger"}, "group": "GRP", "added": 1767607200}])
+        self.assertEqual(table["names"]["found"], [{"server": "radarr", "title": self.house.films[1]["title"], "file": "Night\u202e.mkv", "size": self.house.films[1]["movieFile"]["size"], "sign": "turned", "levels": {"media": "danger", "open": "danger"}, "group": "GRP", "id": 10, "added": 1767607200}])
         self.assertEqual(table["names"]["count"], sum(f["hasFile"] for f in self.house.films.values()) - 1)
         self.assertEqual(look.names("sonarr", "A", [{}, {"relativePath": "Season 1/a.mkv.exe", "size": 9, "dateAdded": "soon"}, {"path": "C:\\x\\b.mkv"}])[0], 2)
         self.assertEqual([(f["file"], f["added"]) for f in look.names("sonarr", "A", [{"relativePath": "Season 1/a.mkv.exe", "size": 9, "dateAdded": "soon"}])[1]], [("Season 1/a.mkv.exe", 0)])
@@ -573,12 +573,12 @@ class Pages(Site):
         store.write_json(self.desk.shelf.path, look.look(self.desk.surroundings(("radarr", "sonarr")), lambda line: None))
 
     def test_every_page_before_anything_is_set_up_and_after(self):
-        for path in ("frame", "today", "repair", "sagas", "downloads", "tonight", "space", "work", "titles?section=films", "videos"):
+        for path in ("frame", "today", "repair", "sagas", "downloads", "tonight", "space", "work", "titles?section=films", "videos", "origins", "copies", "copies/0123456789ab", "title?server=radarr&n=1"):
             self.assertEqual(self.ask("GET", f"/api/{path}")[0], 401, path)
         self.sign_in()
         for _ in range(2):
             self.assertEqual(self.ask("POST", "/api/plan-more", {})[0], 200)
-            for path in ("frame", "today?l=ar", "today?l=en", "repair?l=ar", "repair?l=en&levels=medium", "repair?aside=1", "repair?poor=1", "sagas?kind=one", "sagas?kind=x", "downloads", "tonight?minutes=130&mood=any", "tonight?minutes=x&mood=y", "space", "work"):
+            for path in ("frame", "today?l=ar", "today?l=en", "repair?l=ar", "repair?l=en&levels=medium", "repair?aside=1", "repair?poor=1", "sagas?kind=one", "sagas?kind=x", "downloads", "tonight?minutes=130&mood=any", "tonight?minutes=x&mood=y", "space", "work", "origins", "copies", "copies?verdict=decided&page=3"):
                 status, answer = self.ask("GET", f"/api/{path}")
                 self.assertEqual(status, 200, f"{path}: {answer}")
                 self.assertNotIn(library.KEY, json.dumps(answer))
@@ -589,11 +589,14 @@ class Pages(Site):
         self.sign_in()
         for count in (0, 1):
             for name in ("films", "series"):
-                for path in ("today?", "repair?", "repair?aside=1&", "downloads?", "space?", "titles?", "titles?sort=newest&quality=4K&"):
+                for path in ("today?", "repair?", "repair?aside=1&", "downloads?", "space?", "titles?", "titles?sort=newest&quality=4K&", "origins?", "copies?", "copies?verdict=doubt&"):
                     status, answer = self.ask("GET", f"/api/{path}section={name}")
                     self.assertEqual(status, 200, f"{path}{name}: {answer}")
                     self.assertNotIn(library.KEY, json.dumps(answer))
                 self.assertEqual(bool(self.ask("GET", f"/api/titles?section={name}")[1]["rows"]), bool(count), name)
+            for server, n, title in (("radarr", 1, "The Dubbed One"), ("sonarr", 3, "A Show")):
+                status, answer = self.ask("GET", f"/api/title?server={server}&n={n}")
+                self.assertEqual((status, answer.get("error", answer.get("title"))), (200, title) if count else (409, "setup"), server)
             if not count:
                 self.fill()
         self.assertEqual(self.ask("GET", "/api/today?section=music")[1]["error"], "section_off")   # music is not shown as long as nobody asks for it

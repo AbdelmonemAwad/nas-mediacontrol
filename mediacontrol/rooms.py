@@ -11,14 +11,18 @@ evening and the space. Calculated in insights.py from what shelf.py keeps, and p
 to a section that is switched off is left out here and nowhere before: whatever protects the library has to know all of it."""
 from __future__ import annotations
 
+import re
 from itertools import zip_longest
 
 from . import arr, insights, judge, sections, views
+from .copies import VERDICTS, data, heard, lines, sharp, speaks
+from .origins import LEAST, OPEN, SERVERS
 
 # The shelf asks the desk for addresses and keys while others wait for it, so nothing here asks the shelf while it holds
 # the lock of the desk: each would wait for the other for ever.
 LISTED = 200   # so many rows of one group of downloads are sent
 PAGE = 60      # films or series of one answer
+BESIDE = 30    # and so many that there is more than one copy of
 DOUBTED = {"short", "unreadable", "before_release"}   # a film with such a finding may break off, or be another one
 
 
@@ -48,17 +52,15 @@ def _down(desk, now):
     shelf = desk.shelf
     shelf.queue(now)
     shelf.torrents(now)   # both are asked for first: how often they changed is a part of the version
-    library, begun, keeper, vain = shelf.books(), shelf.under_way(), shelf.keeper, shelf.in_vain()
+    library, begun, keeper, vain, origins = shelf.books(), shelf.under_way(), shelf.keeper, shelf.in_vain(), desk.origins.book()
     of = [library.of(r["link"]) for r in _rows(desk, now) if r["level"] == "high"]
     faulty = {one["id"] for server, one in of if one and server == "radarr"}
-    return shelf.once("down", lambda: insights.downloads(shelf.books(), shelf.rows, shelf.without("hidden"), begun, faulty, shelf.torrents(now), set(shelf.unpacked), vain), keeper and keeper.seen, *begun.items(), *sorted(faulty), *sorted(shelf.unpacked), *sorted(vain))
+    return shelf.once("down", lambda: insights.downloads(shelf.books(), shelf.rows, shelf.without("hidden"), begun, faulty, shelf.torrents(now), set(shelf.unpacked), vain, origins), desk.origins.version(), keeper and keeper.seen, *begun.items(), *sorted(faulty), *sorted(shelf.unpacked), *sorted(vain))
 
 
 def _seen(desk, now, of) -> dict:
     """The downloads as a page may show them: those of these sections, without those whose torrent somebody chose to leave out."""
-    found, keeper = _down(desk, now), desk.shelf.keeper
-    veiled = keeper.veiled(now) if keeper else ()
-    return insights.only(found, lambda server, key: sections.OF.get(server, "") in of and key.partition(":")[2].upper() not in veiled)
+    return insights.only(_down(desk, now), lambda server, key: sections.OF.get(server, "") in of and not desk.origins.veiled(server, [key.partition(":")[2].upper()]))
 
 
 def _spare(desk) -> str:
@@ -96,10 +98,38 @@ def _words(desk, row, language) -> dict:
 
 def about(desk, now) -> dict:
     """What every page of the library says of itself: from when it is, whether it is being read and how far that is, who is
-    silent, and which sections are switched off although there is something in them."""
-    shelf = desk.shelf
-    return {"taken": shelf.books().taken or None, "reading": bool(shelf.process), "far": shelf.far if shelf.process else {}, "said": shelf.said, "silent": {s: code for s, code in shelf.silent.items() if sections.holds(desk, s)}, "unheard": [s for s in arr.NAMES if desk.has(s) and sections.holds(desk, s) and s not in shelf.heard], "servers": [s for s in ("radarr", "sonarr", "lidarr", "plex") if desk.has(s)],
+    silent, and which sections are switched off although there is something in them. How many series there are, or how many
+    titles with more than one copy, is not told while one of the sections they are counted in is switched off."""
+    shelf, off = desk.shelf, sections.off(desk)
+    far = {k: v for k, v in shelf.far.items() if k == "at" or not off & {"series": {"series"}, "plex": {"films", "series"}}.get(shelf.far.get("at"), set())}
+    return {"taken": shelf.books().taken or None, "reading": bool(shelf.process), "far": far if shelf.process else {}, "said": shelf.said, "silent": {s: code for s, code in shelf.silent.items() if sections.holds(desk, s)}, "unheard": [s for s in arr.NAMES if desk.has(s) and sections.holds(desk, s) and s not in shelf.heard], "servers": [s for s in ("radarr", "sonarr", "lidarr", "plex") if desk.has(s)],
             "bin": shelf.books().table.get("bin", True), "hidden": sections.hidden(desk)}
+
+
+def _copies(desk, now, of) -> list:
+    """What there is more than one copy of in these sections, each with its verdict. A torrent has to be known for that, and
+    what the last check could not read counts as damaged."""
+    if not desk.has("plex") or not {"films", "series"} & of:
+        return []
+    faulty = frozenset((server, int(r["id"])) for r in _rows(desk, now) if r["group"] in ("film_files", "files") and str(r["id"]).isdigit() and "unreadable" in [n["code"] for n in r["notes"]] and (server := (r["link"] or {}).get("server")))
+    return [g for g in desk.copies.judged(faulty) if g["section"] in of]
+
+
+def _open(desk, groups) -> list:
+    """Those that wait for a look: not what somebody decided about already, and not one file with two names."""
+    decided = desk.shelf.decided["copies"]
+    return [g for g in groups if g["verdict"] != "same" and g["key"] not in decided]
+
+
+def _spare_copies(groups) -> dict:
+    """What would be free without the superfluous ones, and of how many of them nobody knows that. A file with two episodes
+    stands with each of them, and is one file; and while one of the two needs it, it is not counted at all."""
+    marks = [((v["path"], v["size"]), v["mark"], v["frees"]) for g in groups for v in g["rows"]]
+    extra = {file: frees for file, mark, frees in marks if mark == "extra"}
+    for file, mark, _ in marks:
+        if mark not in ("extra", "same"):
+            extra.pop(file, None)
+    return {"count": len(extra), "size": sum(filter(None, extra.values())), "unknown": sum(x is None for x in extra.values())}
 
 
 def frame(desk, now) -> dict:
@@ -108,7 +138,8 @@ def frame(desk, now) -> dict:
     disk = next(iter(shelf.books().table.get("disks") or ()), None)
     of, off, series = sections.choice(desk), sections.off(desk), _sagas(desk)
     fix, down = [part for part in (_part(desk, r) for r in _rows(desk, now) if r["level"] == "high") if part in of], [sections.OF[r["server"]] for g in _seen(desk, now, of)["stuck"] for r in g["rows"]]
-    return {"fix": len(fix), "fix_of": {s: fix.count(s) for s in ("films", "series") if s in of and (s in fix or desk.has(sections.SERVER[s]))}, "sagas": len(series["one"]) + len(series["more"]) if "films" in of else 0, "down": len(down), "down_of": {s: down.count(s) for s in ("films", "series", "music") if s in of},
+    twice = [g["section"] for g in _open(desk, _copies(desk, now, of))]
+    return {"copies_of": {s: twice.count(s) for s in ("films", "series") if s in of and desk.has("plex")}, "fix": len(fix), "fix_of": {s: fix.count(s) for s in ("films", "series") if s in of and (s in fix or desk.has(sections.SERVER[s]))}, "sagas": len(series["one"]) + len(series["more"]) if "films" in of else 0, "down": len(down), "down_of": {s: down.count(s) for s in ("films", "series", "music") if s in of},
             **desk.threats.numbers(), "disk": disk, "limit": desk.settings["limit"], "log": desk.records.ongoing(), "log_new": desk.records.unread(off), "sections": sections.chosen(desk), "hidden": sections.hidden(desk)}
 
 
@@ -125,7 +156,8 @@ def today(desk, language, now, section="") -> dict:
                      "faces": _faces({"art": r["art"], "title": r["about"]["title"], "kind": r["kind"], "part": round(100 * r["length"] / r["about"]["min"]) if r["kind"] == "short" and r["length"] and r["about"].get("min") else None} for r in fixes if r["about"] and not (r["come"] or {}).get("here"))},
              "part": {"count": len(series), "faces": _gap(series)}, "poor": {"count": len(poor), "faces": _faces({"art": f"r{f['id']}", "title": f["title"], "sharp": insights.sharp(f["file"])} for f in poor)},
              "stuck": {"count": sum(g["count"] for g in down["stuck"]), "better": sum(g["count"] for g in down["stuck"] if g["cause"] == "better"), "faces": _faces({"art": r["art"], "title": r["title"], "cause": g["cause"]} for turn in zip_longest(*(g["rows"] for g in down["stuck"])) for g, r in zip(down["stuck"], turn) if r)}}   # of each cause one, before there are two of any
-    out = {**about(desk, now), **frame(desk, now)}
+    out, twice = {**about(desk, now), **frame(desk, now)}, _open(desk, _copies(desk, now, of))
+    out["copies"] = {"open": len(twice), **_spare_copies(twice)} if twice else None   # one quiet line in the block about the space
     with desk.lock:
         return {**out, "plan": plan, "lanes": lanes, "recent": insights.newest(library) if "films" in of else [], "night": night(desk, language, now), "kinds": space["kinds"], **({"music": space["music"]} if "music" in space else {}), "other": (space["disk"] or {}).get("other", 0), "made": made, "clock": desk.local(now).strftime("%H:%M"),
                 "troubles": [{"id": n, "name": views.addons.say(desk.tools[n], desk.tools[n]["name"], language), "state": desk.state["runs"][n][0]["state"]} for n in desk.troubles()], "notes": desk.notes + list(desk.unread.values())}
@@ -257,6 +289,43 @@ def downloads(desk, now, site="", section="") -> dict:
     return {**out, "silent": {**out["silent"], "transmission": keeper.silent}} if keeper and keeper.silent else out
 
 
+def origins(desk, now, section="") -> dict:
+    """What each site brought: what came into the library and is still there, what hangs, and what was dangerous. Only the
+    histories of films and series are read, so the music is in none of these numbers. What is known of fewer than `LEAST`
+    downloads says nothing about a site, and only how many such sites there are is told."""
+    of = sections.choice(desk, section)
+    if section not in ("", *(sections.OF[s] for s in SERVERS)):
+        raise desk.shelf.refused("no_page")
+    servers, library = [s for s in SERVERS if desk.has(s) and sections.OF[s] in of], desk.shelf.books()
+    down, known = _seen(desk, now, {sections.OF[s] for s in servers}), desk.origins.book()
+    rows, lacks = known.tally(servers, set().union(*map(desk.origins.veiled, servers)))
+    more = {}   # {download that is in no history, as one that another program handed over and that was not taken in: its site}
+
+    def met(one, number, source):
+        if number and not any(known.load(s, number) for s in servers):
+            more.setdefault(number, one)
+        one.update(private=one["private"] or source["private"], guarded=one["guarded"] or source["guarded"], kind=one["kind"] or source["kind"], last=max(one["last"], source["when"]))
+    for group in down["stuck"]:
+        for r in group["rows"]:
+            one = known.row(rows, r["source"]["site"])
+            one["hangs"][group["cause"]] += 1
+            met(one, r["key"].partition(":")[2].upper(), r["source"])
+    for f in desk.threats.brought({sections.OF[s] for s in servers} | ({""} if "" in of and servers else set())):
+        one = known.row(rows, f["site"])
+        one[f["level"]] += 1
+        met(one, f["number"] if not f["gone"] or now - f["gone"] < OPEN else "", f["source"])   # one that left long ago may be among those that are only counted
+    for one in more.values():
+        one["all"] += 1
+    for one in rows.values():
+        one["all"] = max(one["all"], one["danger"] + one["suspect"])
+    nameless, sites = rows.pop("", None), sorted(rows.values(), key=lambda r: (-r["all"], r["site"]))
+    files = {"films": len(library.films), "series": sum(s["files"] for s in library.series.values())}
+    every, read = sum(files[sections.OF[s]] for s in servers), [s for s in servers if s in known.servers]
+    old = sum(max(0, files[sections.OF[s]] - known.holds(s)) for s in read)
+    return {**about(desk, now), "section": section, "rows": [r for r in sites if r["all"] >= LEAST], "few": sum(r["all"] < LEAST for r in sites), "nameless": nameless, "least": LEAST,
+            "files": {"all": every, "known": sum(r["has"] for r in sites), "no_site": lacks["no_site"], "by_hand": lacks["by_hand"], "before": old, "unread": sum(files[sections.OF[s]] for s in servers if s not in read)}, "histories": desk.origins.state(servers)}
+
+
 def tonight(desk, now, minutes, mood, family, unseen) -> dict:
     if not sections.shown(desk, "films"):
         return {**about(desk, now), "count": 0, "plex": False, "clock": desk.local(now).strftime("%H:%M"), "rows": []}
@@ -307,6 +376,83 @@ def titles(desk, now, section="", words="", sort="title", quality="", start=0) -
         return {**insights.small(one), "files": one["files"], "size": size, "large": one["large"], "large_size": one["large_size"], "share": round(100 * one["large"] / one["files"]) if one["files"] else 0, "last": r["came"],
                 "link": views._address(desk, {"server": "sonarr", "path": f"/series/{one['slug']}"})}
     return {**about(desk, now), "section": section, "all": len(every), "count": len(fits), "size": sum(r["size"] for r in fits), "start": start, "qualities": counts, "sizes": sizes, "rows": [told(r) for r in fits[start:start + PAGE]]}
+
+
+def copies(desk, now, section="", verdict="", number=0) -> dict:
+    """What there is more than one copy of, thirty at a time: what is superfluous first, and of that the largest. `verdict` is
+    one of `VERDICTS`, "decided" for what somebody decided about, or "" for all that waits for a look."""
+    of, shelf = sections.choice(desk, section), desk.shelf
+    if section not in ("", "films", "series") or verdict not in ("", "decided", *VERDICTS):   # of music and other videos nobody compares anything
+        raise shelf.refused("no_page")
+    shelf.torrents(now)   # asked first, since each verdict depends on them
+    lacks, every, decided = desk.copies.book().get("lacks", ()), _copies(desk, now, of), shelf.decided["copies"]
+    opened = _open(desk, every)
+    found = opened if not verdict else [g for g in every if g["key"] in decided] if verdict == "decided" else [g for g in every if g["verdict"] == verdict and g["key"] not in decided]
+    found = sorted(found, key=lambda g: (-decided[g["key"]]["at"] if verdict == "decided" else VERDICTS.index(g["verdict"]), -g["frees"], insights.plain(g["title"]), g["season"] or 0, g["episode"] or 0))
+    number = number if 0 <= number * BESIDE < len(found) else 0
+    counts = {"open": len(opened), **{v: sum(g["verdict"] == v and g["key"] not in decided for g in every) for v in VERDICTS}, "decided": sum(g["key"] in decided for g in every)}
+    return {**_read(desk, now), "section": section, "verdict": verdict, "counts": counts, "frees": _spare_copies(opened), "count": len(found), "page": number, "pages": max(1, -(-len(found) // BESIDE)), "rows": [_copy(desk, g) for g in found[number * BESIDE:(number + 1) * BESIDE]],
+            "left": sum(not all(v["told"] for v in g["rows"]) for g in every), "lacks": [s for s in lacks if s in of]}
+
+
+def copy(desk, key, now) -> dict:
+    """One of them, by its key. One that is gone, or that has another file by now, is not there any more."""
+    desk.shelf.torrents(now)
+    return {**_read(desk, now), "copy": _copy(desk, group_of(desk, key, now))}
+
+
+def group_of(desk, key, now) -> dict:
+    found = next((g for g in _copies(desk, now, {"films", "series"}) if g["key"] == key), None)
+    if not found:
+        raise desk.shelf.refused("gone")
+    sections.choice(desk, found["section"])
+    return found
+
+
+def decide_copy(desk, key, what, now) -> dict:
+    """What somebody thinks of it: that both stay, that it waits, or "" to take that back. It counts for these very files: with
+    another one it is another group and open again."""
+    found = group_of(desk, key, now)
+    desk.records.note(title=_called(found), section=found["section"])
+    desk.shelf.decide("copies", key, found["title"], now, not what, {"what": what})
+    return {"key": key, "what": what}
+
+
+def _called(g) -> str:
+    return f"{g['title']} S{g['season'] or 0:02}E{g['episode'] or 0:02}" if g["section"] == "series" else g["title"]
+
+
+def _read(desk, now) -> dict:
+    """What a page about the copies says of itself: whether Plex is there, from when it is what it told, and who is silent."""
+    out, keeper, book = about(desk, now), desk.shelf.keeper, desk.copies.book()
+    return {**out, "plex": desk.has("plex"), "compared": book.get("taken"), "transmission": bool(keeper), "unread": desk.copies.unread(), "silent": {**out["silent"], **({"transmission": keeper.silent} if keeper and keeper.silent else {})}}
+
+
+def _copy(desk, g) -> dict:
+    """A film or an episode with its versions as a page shows them. Of a torrent that is not to be told of it only says that
+    it is the reason."""
+    films, shelf, keeper = g["section"] == "films", desk.shelf, desk.shelf.keeper
+    server, library = "radarr" if films else "sonarr", shelf.books()
+    one = (library.all if films else library.shows).get(g["of"]) or {}
+    path, made = (f"/movie/{one.get('tmdb')}" if films else f"/series/{one.get('slug')}"), shelf.decided["copies"].get(g["key"]) or {}
+    there = {h: row for v in g["rows"] for h in v["torrents"] if keeper and (row := keeper.rows.get(h))}
+    shown = {row["hash"] for row in keeper._shown(list(there.values()))} if there else set()
+    return {**{k: g[k] for k in ("key", "section", "of", "title", "year", "season", "episode", "name", "language", "min", "verdict", "why", "advice", "better", "frees", "unknown")}, "server": server, "art": f"{server[0]}{g['of']}" if one else "", "decided": made.get("what", ""), "at": made.get("at"),
+            "plex": insights.plex_page(desk.copies.book().get("machine", ""), g["plex"]), "link": views._address(desk, {"server": server, "path": path}) if one else "", "versions": [_version(desk, g, v, server, there, shown) for v in g["rows"]]}
+
+
+def _version(desk, g, v, server, there, shown) -> dict:
+    """One version. Where it came from is told by a torrent only when it is certain that it has this file, and of two of them
+    by the one that is guarded: a name that is alike says nothing about that."""
+    mine = [there[h] for h in v["torrents"] if h in shown]
+    sure = sorted((row for row in mine if row["hash"] in v["sure"]), key=lambda r: (not r["guarded"], r["added"]))
+    source = desk.origins.of_file(server, v["file"], g["of"], v["size"]) if v["file"] else {**desk.origins.book().of_file("", 0), "why": "stranger"}
+    secret = v["guarded"] and not set(v["whose"]) & shown and ("" not in v["whose"] or source["why"] == "veiled")   # only one that is not told of keeps it
+    if not source["site"] and sure and source["why"] != "veiled":   # its server does not know where it is from, and its torrent does
+        source = {**source, **desk.origins.book().line("", sure[0]["hash"], sure[0], release=sure[0]["name"])}
+    return {"mark": v["mark"], "why": [{**w, "code": "veiled_keeps"} if secret and w["code"] in ("private_keeps", "private_once") else w for w in v["why"]], "path": v["path"], "name": re.split(r"[/\\]", v["path"])[-1], "size": v["size"], "minutes": round(v["seconds"] / 60, 1) or None, "picture": sharp(v), "lines": lines(v), "width": v["width"], "height": v["height"],
+            "video": v["video"], "hdr": v["hdr"], "data": data(v)["rate"] or None, "whole": data(v)["whole"], "sound": [dict(zip(("language", "codec", "channels", "lossless"), s)) for s in v["sound"]], "heard": heard(v, g["language"]), "subtitles": v["subs"], "told": v["told"], "original": speaks(v, g["language"]), "several": v["several"],
+            "known": v["known"], "file": v["file"] or None, "guarded": None if secret else v["guarded"], "held": None if v["held"] and not mine and v["torrents"] else v["held"], "damaged": v["damaged"], "torrents": [{k: row[k] for k in ("id", "name", "site", "private", "guarded", "state")} for row in mine], "source": source, "frees": v["frees"], "beside": v["beside"]}
 
 
 def holds(desk) -> dict:

@@ -78,7 +78,7 @@ async function securityPage(mine, part = '') {
     if (mine !== turn) return;
     if (led) { state = tabOf(led); open.set(wanted, led); }
   }
-  if (!led || threatView.state !== state) Object.assign(threatView, { state, section: '', site: '', page: 0 });
+  if (!led || threatView.state !== state) Object.assign(threatView, { state, page: 0, ...ledWith() });
   const top = h('div'), scope = h('div'), tabs = h('nav', { class: 'tabs in', 'aria-label': t('security') }), which = h('div', { class: 'which', role: 'group', 'aria-label': t('which_section') }), from = h('div', { class: 'th-site' }), about_ = h('p', { class: 'th-about' }), whole = h('div', { class: 'th-whole' }),
     list = h('ul', { class: 'th-list' + (state === 'gone' ? ' th-past' : '') }), none = h('div'), foot = h('div', { class: 'tor-foot' }), whence = h('div'), left = h('div'), bar = h('div');
 
@@ -176,8 +176,7 @@ async function securityPage(mine, part = '') {
     fact(t('threat_lies'), [of('threat_places', d.place), (d.in || folder) && h('bdi', { class: 'th-name faint', dir: 'ltr' }, threatPieces([d.in, folder.slice(0, -1)].filter(Boolean).join('/')))]);
     fact(t('row_size'), d.size !== null && size(d.size));
     fact(t(d.place === 'library' ? 'threat_title' : 'threat_release'), d.release && h('span', { class: 'wraps', dir: d.place === 'library' ? 'auto' : 'ltr' }, plainly(d.release)));
-    fact(t('fact_source'), d.place !== 'library' && [origin(d.source), torrent?.page && h('a', { class: 'link', href: torrent.page, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, t('down_its_page'))]);
-    fact(t('threat_group'), d.group && latin(plainly(d.group)));
+    fact(t('fact_source'), cameFrom({ ...d.source, group: d.source.group || d.group }, d.download?.server || SECTIONS[d.section]?.[2], { when: 0, page: torrent?.page || d.source.page }));
     fact(t('which_section'), d.section ? of('sections', d.section) : t('unsorted'));
     fact(t('threat_torrent'), torrent && [of('torrent_states', torrent.state), torrent.part < 100 && [' ', bdi(percent(torrent.part))], t('comma'), t('torrent_ratio', { ratio: digits(Number(torrent.ratio || 0), 2) })]);
     fact(t('fact_added'), d.added > 0 && moment(d.added));
@@ -191,7 +190,7 @@ async function securityPage(mine, part = '') {
     if (!d) return h('p', { class: 'th-waits', role: 'status' }, sign('runs'), t('loading'));
     const gone = d.state === 'gone', keeper = d.torrent?.id && data.looked.transmission;
     return h('div', { class: 'th-case' }, h('div', { class: 'th-main' }, h('h4', {}, t('threat_means_head')), h('p', { class: 'th-means' }, of('threat_means', d.sign), gap(), of('threat_harmless', d.sign)), d.silent.length > 0 && h('div', {}, d.silent.map(x => h('p', { class: 'sm warn' }, because(x.code, x.detail)))),
-      !gone && [h('h4', {}, t('log_do')), acts(d), h('div', { class: 'row' }, d.place !== 'library' && button([icon('again'), t('look_again')], again(d), { class: 'btn small quiet' }), keeper && h('a', { class: 'btn small quiet', href: '#/torrents/' + d.torrent.id }, icon('flow'), t('in_transmission')), d.download && h('a', { class: 'btn small quiet', href: downPlace(d.download.server) }, icon('down'), t('threat_to_downloads')))], files(d)),
+      !gone && [h('h4', {}, t('log_do')), acts(d), h('div', { class: 'row' }, d.place !== 'library' && button([icon('again'), t('look_again')], again(d), { class: 'btn small quiet' }), keeper && h('a', { class: 'btn small quiet', href: '#/torrents/' + d.torrent.id }, icon('flow'), t('in_transmission')), d.download && h('a', { class: 'btn small quiet', href: downPlace(d.download.server) }, icon('down'), t('threat_to_downloads')), d.title && h('a', { class: 'btn small quiet', href: titlePlace(d.title.server, d.title.n) }, icon(d.title.server === 'radarr' ? 'film' : 'series'), t('title_all')))], files(d)),
       h('div', { class: 'th-side' }, facts(d), h('h4', {}, t('threat_history')), h('ol', { class: 'th-line-of-time' }, h('li', {}, h('time', {}, moment(d.first)), t('threat_found')), d.done.map(x => h('li', {}, h('time', {}, moment(x.at)), of('threat_done', x.what)))), d.more > 0 && h('p', { class: 'sm dim' }, many('threat_more', d.more))));
   };
 
@@ -205,7 +204,7 @@ async function securityPage(mine, part = '') {
     const is = open.has(r.key), at = state === 'gone' ? r.gone : r.first;
     return h('li', { 'data-row': r.key, class: `th-${r.level}${is ? ' open' : ''}` }, h('div', { class: 'th-line' + (chosen.has(r.key) ? ' chosen' : '') }, box && choose(chosen, r.key, r, () => { drawList(); drawBar(); }, spelled(r.file)), level(r),
       h('div', { class: 'th-what' }, h('h3', { class: 'th-called' }, h('button', { type: 'button', 'aria-expanded': String(is), onclick: doing(() => turned(r)) }, threatName(r.file, !is))), h('p', {}, of('threat_signs', r.sign), r.place !== 'download' && [t('comma'), of('threat_in', r.place)]), r.release && !is && h('p', { class: 'th-of cut', dir: r.place === 'library' ? 'auto' : 'ltr', title: plainly(r.release) }, plainly(r.release)), state === 'gone' && r.done.length > 0 && !is && h('p', { class: 'th-ended' }, of('threat_done', r.done.at(-1).what))),
-      h('div', { class: 'th-from' }, r.place !== 'library' && origin(r.source), h('span', {}, r.section ? of('sections', r.section) : t('unsorted'))), h('time', { title: moment(at) }, h('span', { class: 'vh' }, t(state === 'gone' ? 'threat_left' : 'threat_found'), ' '), daySaid(at)), icon('unfold')), is && panel(open.get(r.key)));
+      h('div', { class: 'th-from' }, (r.place !== 'library' || r.source.site) && origin(r.source), h('span', {}, r.section ? of('sections', r.section) : t('unsorted'))), h('time', { title: moment(at) }, h('span', { class: 'vh' }, t(state === 'gone' ? 'threat_left' : 'threat_found'), ' '), daySaid(at)), icon('unfold')), is && panel(open.get(r.key)));
   };
   const drawTop = () => {
     const { danger, suspect } = data.counts.open, { torrents, downloads, unseen, library, library_at, transmission, not } = data.looked, blind = !torrents.looked && downloads <= unseen && !(library !== null && library_at), settled = Object.values(data.counts.trusted).some(Boolean);
@@ -229,7 +228,7 @@ async function securityPage(mine, part = '') {
     drawnAnew(which, [kinds, data.sections, threatView.section], () => [['', Object.values(data.sections).reduce((all, n) => all + n, 0)], ...kinds].map(([s, count]) => h('button', { type: 'button', 'aria-pressed': String(threatView.section === s), title: s === '-' && t('unsorted_help'), onclick: doing(change({ section: s })) }, !s ? t('tab_all') : s === '-' ? t('unsorted') : of('sections', s), h('span', { class: 'n' }, number(count)))));
     const sites = [...new Set([...data.sites.map(s => s.site), ...(threatView.site ? [threatView.site] : [])])];
     from.hidden = sites.length < 2 && !threatView.site;
-    drawnAnew(from, [sites, threatView.site], () => opens(h('select', { class: 'inp small', name: 'site', 'aria-label': t('fact_source'), onchange: e => change({ site: e.target.value })().catch(error => { if (!(error instanceof Wrong)) throw error; tell(error.message); }) }, ['', ...sites].map(s => h('option', { value: s, selected: s === threatView.site }, s || t('all_sources'))))));
+    drawnAnew(from, [sites, threatView.site], () => opens(h('select', { class: 'inp small', name: 'site', 'aria-label': t('fact_source'), onchange: e => change({ site: e.target.value })().catch(error => { if (!(error instanceof Wrong)) throw error; tell(error.message); }) }, ['', ...sites].map(s => h('option', { value: s, selected: s === threatView.site }, s === '-' ? t('source_unknown') : s || t('all_sources'))))));
   };
   const drawList = () => {
     const rows = [...(led ? [led] : []), ...data.rows], named = data.rows.filter(r => r.named), all = named.length > 0 && named.every(r => chosen.has(r.key));
@@ -249,7 +248,7 @@ async function securityPage(mine, part = '') {
     drawnAnew(none, [data.count, led?.key, sifted], () => !data.count && !led && h('p', { class: 'th-none' }, sifted ? t('clean') : of('threat_empty', state), sifted && button(t('torrents_all'), change({ section: '', site: '' }), { class: 'btn small' })));
     drawnAnew(foot, [data.count, data.page, data.rows.length], () => data.pages > 1 && [h('span', { class: 'n' }, t('from_to', { from: number(first), to: number(first + data.rows.length - 1), all: number(data.count) })), h('span', { class: 'row' }, data.page > 0 && button(t('before_these'), turn_(-1), { class: 'btn small' }), data.page + 1 < data.pages && button(t('after_these'), turn_(1), { class: 'btn small' }))]);
     const table = (name, rows, called) => rows.length > 0 && h('table', { class: 'th-table' }, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, name), h('th', { scope: 'col' }, t('threat_grave')), h('th', { scope: 'col' }, of('threat_levels', 'odd')))), h('tbody', {}, rows.map(x => h('tr', {}, h('th', { scope: 'row' }, called(x)), h('td', { class: x.count ? '' : 'faint' }, number(x.count)), h('td', { class: 'faint' }, number(x.odd))))));
-    drawnAnew(whence, [data.sites, data.groups], () => data.sites.length + data.groups.length > 0 && h('section', { class: 'sec th-whence' }, h('header', {}, h('h2', {}, t('threat_whence'))), h('p', { class: 'sm dim' }, t('threat_whence_text')), h('div', { class: 'two' }, table(t('threat_site'), data.sites, x => origin({ site: x.site, private: x.private })), table(t('threat_group'), data.groups, x => latin(plainly(x.group))))));
+    drawnAnew(whence, [data.sites, data.groups], () => data.sites.length + data.groups.length > 0 && h('section', { class: 'sec th-whence' }, h('header', {}, h('h2', {}, t('threat_whence')), h('a', { class: 'link sm end', href: '#/sources' }, t('origins'))), h('p', { class: 'sm dim' }, t('threat_whence_text')), h('div', { class: 'two' }, table(t('threat_site'), data.sites, x => origin({ site: x.site, private: x.private })), table(t('threat_group'), data.groups, x => latin(plainly(x.group))))));
     drawnAnew(left, data.hidden, () => offLine(data.hidden));
   };
   const drawBar = () => {

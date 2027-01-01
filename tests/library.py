@@ -60,8 +60,13 @@ def track(number, file=0):
     return {"id": number, "trackFileId": file, "hasFile": bool(file), "trackNumber": str(number - 60), "mediumNumber": 1, "title": f"Song {number - 60}"}
 
 
-def file_of(number, quality="WEBDL-1080p", resolution=1080, size=3 * GB, took="50:00", spoken="eng"):
-    return {"id": number, "size": size, "dateAdded": "2026-01-02T00:00:00Z", "quality": {"quality": {"name": quality, "resolution": resolution}}, "mediaInfo": {"runTime": took, "audioLanguages": spoken, "audioStreamCount": 1}}
+def file_of(number, quality="WEBDL-1080p", resolution=1080, size=3 * GB, took="50:00", spoken="eng", **more):
+    return {**more, "id": number, "size": size, "dateAdded": "2026-01-02T00:00:00Z", "quality": {"quality": {"name": quality, "resolution": resolution}}, "mediaInfo": {"runTime": took, "audioLanguages": spoken, "audioStreamCount": 1}}
+
+
+def line(**more):
+    """Where something came from, as every page tells it."""
+    return {"site": "", "private": False, "guarded": False, "kind": "", "known": False, "group": "", "when": 0, "page": "", "why": "", **more}
 
 
 SERIES = [{"id": 3, "title": "A Show", "year": 2020, "titleSlug": "a-show", "originalLanguage": {"id": 1, "name": "English"}, "ratings": {"value": 8.0, "votes": 90_000}, "statistics": {"episodeFileCount": 1}},
@@ -96,6 +101,14 @@ class House:
             self.asked.append((method, name, query if method == "DELETE" else body))
         if name.split("/")[0] in self.quiet:
             return ...
+        if name == "history" and "sortKey" in query:   # the newest first, a part at a time, as its pages are numbered at this moment
+            page, many, rows = int(query["page"]), int(query["pageSize"]), sorted(self.history, key=lambda e: (e["date"], e["id"]), reverse=True)
+            return {"page": page, "pageSize": many, "totalRecords": len(rows), "records": rows[(page - 1) * many:page * many]}
+        if name in ("history/movie", "history/series"):   # of one film or series, and without pages
+            word = "movieId" if name == "history/movie" else "seriesId"
+            return [e for e in self.history if str(e.get(word)) == query[word]]
+        if name == "history/since":
+            return sorted((e for e in self.history if e["date"][:19] >= query["date"][:19]), key=lambda e: e["date"])
         if found := re.fullmatch(r"queue/(\d+)", name):
             return self.delete(int(found[1]), query)
         if name == "manualimport":

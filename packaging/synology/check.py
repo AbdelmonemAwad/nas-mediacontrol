@@ -9,7 +9,7 @@
 #
 """Looks through a finished package as DSM would, and starts what is in it. On Linux:
 
-    packaging/synology/check.py dist/NAS-MediaControl-0.9.0-0009-x86_64.spk
+    packaging/synology/check.py dist/NAS-MediaControl-0.10.0-0010-x86_64.spk
 
 It does what DSM does with the scripts, in a folder of its own and as whoever calls it: not as root. What only DSM
 can show - the notice about an unknown publisher, the icon on its desktop, the firewall - is not seen here."""

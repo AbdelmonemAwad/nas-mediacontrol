@@ -23,7 +23,7 @@ const detailed = (code, detail) => code !== 'odd_language' || !detail ? detail |
 /** Between two sentences, and after a word that a value follows: not every language has a space there. */
 const gap = () => t('gap'), colon = () => t('colon');
 /** Words with elements in the places of the names in brackets. */
-const woven = (text, parts) => text.split(/(\{\w+\})/).map(x => x[0] === '{' && parts[x.slice(1, -1)] ? parts[x.slice(1, -1)] : x);
+const woven = (text, parts) => text.split(/(\{\w+\})/).map(x => { const part = x[0] === '{' && parts[x.slice(1, -1)]; return typeof part === 'function' ? part() : part || x; });   // a function where a language may need it twice: an element stands only in one place
 const phrase = (key, parts) => woven(t(key), parts);
 /** A number with its noun: Arabic has six forms of it, English two. `values`: what else stands in the words. */
 function many(what, count, values = {}) {
@@ -151,6 +151,18 @@ const out = (href, text) => h('a', { href, target: '_blank', rel: 'noopener nore
 const SECTIONS = { films: ['films', 'film', 'radarr'], series: ['series', 'series', 'sonarr'], music: ['music', 'music', 'lidarr'], other: ['videos', 'video', 'plex'] };
 const shownSections = () => Object.keys(SECTIONS).filter(s => about.sections?.[s]);
 const sectionPlace = (name, ...rest) => ['#', SECTIONS[name][0], ...rest].join('/');
+/** The page of one film or one series, by the number that Radarr or Sonarr gives it, or by the name of its picture, "r12" or "s3". */
+const titlePlace = (server, n, ...rest) => { const name = ['films', 'series'].find(s => SECTIONS[s][2] === server); return name && n ? sectionPlace(name, n, ...rest) : ''; };
+const titleOf = art => /^[rs]\d+$/.test(art || '') ? titlePlace(art[0] === 'r' ? 'radarr' : 'sonarr', art.slice(1)) : '';
+/** Something that leads to the page of its title, where it has one. */
+const toTitle = (art, given, ...inside) => { const href = titleOf(art); return href ? h('a', { href, ...given }, inside) : h('span', given, inside); };
+/** What a link is about besides its address: the page that it leads to begins with the downloads or findings of that site alone.
+ *  It asks for that once, and whoever opens it later sees all of them. */
+const linkWish = { site: '', section: '' };
+const leadsWith = (site, section) => e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) Object.assign(linkWish, { site, section }); };
+const ledWith = () => { const now = { ...linkWish }; Object.assign(linkWish, { site: '', section: '' }); return now; };
+/** Several things on one line. What is missing leaves no comma behind. */
+const strung = list => list.filter(x => x || x === 0).flatMap((x, i) => i ? [t('comma'), x] : [x]);
 /** One quiet line where something is left out since its section is switched off, with the way to switch it on. `apart`: on a
  *  page that would know nothing of the other videos in any case, as no program loads them and the disk does not tell them from the rest. */
 function offLine(hidden, apart) {

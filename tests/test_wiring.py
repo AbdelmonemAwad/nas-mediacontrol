@@ -31,8 +31,8 @@ from tests.test_library import NOW, Pages as Doors, Place
 class Beat(unittest.TestCase):
     def test_the_servers_are_asked_also_while_nobody_looks(self):
         desk, stop, said, enough = mock.Mock(up={}), threading.Event(), [], threading.Event()
-        desk.torrents.sample.side_effect = ValueError("odd")
-        desk.apps.rounds.side_effect = lambda: enough.set() if desk.apps.rounds.call_count > 2 else None
+        desk.torrents.sample.side_effect = desk.threats.round.side_effect = ValueError("odd")
+        desk.apps.rounds.side_effect = lambda: enough.set() if desk.apps.rounds.call_count > 2 and desk.origins.round.call_count else None
         wait = stop.wait
         with mock.patch.object(stop, "wait", lambda seconds: wait(.01)):
             thread = threading.Thread(target=web.beat, args=(desk, stop, said.append), daemon=True)

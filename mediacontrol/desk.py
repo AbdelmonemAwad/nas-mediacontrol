@@ -10,6 +10,7 @@
 week of nights can be tried in a moment."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -25,8 +26,10 @@ from datetime import datetime, timedelta
 
 from library_check.__main__ import GROUPS
 
-from . import __version__, addons, engine, judge, notify, sections, store
+from . import __version__, addons, engine, judge, notify, origins, sections, store
 from .apps import Apps
+from .copies import Copies
+from .origins import Origins
 from .records import ENDS, Records
 from .shelf import Shelf
 from .threats import Watch
@@ -92,7 +95,7 @@ class Desk:
         self.children, self.readers, self.results = {}, {}, {}
         self.dirty = False
         self.records = Records(self.data, clock, self.shut, self.notes, self.has)
-        self.shelf, self.torrents, self.apps, self.threats = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused), Watch(self, Refused)
+        self.shelf, self.torrents, self.apps, self.threats, self.origins, self.copies = Shelf(self, Refused), Keeper(self, Refused), Apps(self, Refused), Watch(self, Refused), Origins(self, Refused), Copies(self, Refused)
         now = clock()
         for name in self.tools:
             self._fit(name)
@@ -243,11 +246,8 @@ class Desk:
         return server in self.settings["servers"] and (SERVERS.get(server) == "login" or bool(self.key(server)))
 
     def here(self, path) -> str:
-        """Where a folder that another program speaks of lies for the desk: one in a container has names of its own."""
-        for there, here in self.settings["folders"]:
-            if path == there or path.startswith(there.rstrip("/") + "/"):
-                return here.rstrip("/") + path[len(there.rstrip("/")):]
-        return path
+        """Where a folder that another program speaks of lies for the desk."""
+        return store.here(path, self.settings["folders"])
 
     def surroundings(self, uses=()) -> dict:
         """What a program of the desk is given to see, with the addresses of the servers it reads and the files their
@@ -260,6 +260,7 @@ class Desk:
         if "PLEX_URL" in env:
             plex = self.settings["servers"]["plex"]
             env["PLEX_FILMS"] = ",".join(f for f in plex.get("films", ()) if f not in plex.get("videos", ()))
+            env["PLEX_MORE"], env["PLEX_FOLDERS"] = ",".join(plex.get("more", ())), json.dumps(self.settings["folders"])
         return env
 
     def other_art(self):
@@ -291,7 +292,7 @@ class Desk:
                 for part, given in (("films", films), ("more", more), ("videos", videos)):
                     self.settings["servers"][server][part] = [str(f) for f in (old.get(part, ()) if given is None else given) if re.fullmatch(r"[0-9]{1,6}", str(f))][:40]
         self.save_settings()
-        for part in (self.shelf, self.apps, *([self.torrents, self.threats] if server == "transmission" else [])):
+        for part in (self.shelf, self.apps, *([self.torrents, self.threats] if server == "transmission" else []), *([self.origins] if server in origins.SERVERS else [])):
             part.anew()
         new = self.settings["servers"].get(server, {})
         if (new.get("url"), new.get("user"), self.key(server)) != before:   # with another address for the browser it is still the same server
@@ -628,6 +629,8 @@ class Desk:
             self.children.clear()
             self.shelf.close()
             self.threats.close()
+            self.origins.close()
+            self.copies.close()
             self.save_state()
             self.records.sleep()
 

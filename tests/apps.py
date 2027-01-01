@@ -49,6 +49,23 @@ def video(number, title, minutes=10, size=GB, added=1_767_000_000, **more):
             "Media": [{"duration": minutes * 60_000, "width": 1920, "height": 1080, "videoResolution": "1080", "videoCodec": "h264", "Part": [{"size": size, "file": "/videos/HIDDEN-LOGIN.mkv"}]}], **more}
 
 
+def copied(number, path, size=8 * GB, minutes=110, width=1920, height=800, video="h264", sound=("eng",), subs=("eng",), exists=True, channels=6, codec="ac3", **picture):
+    """One version of a film or an episode, as the page of its title in Plex tells it. Lists leave `Stream` and `exists` out."""
+    paths = [path] if isinstance(path, str) else path
+    streams = [{"streamType": 1, "codec": video, "height": height, "width": width, **picture}, *({"streamType": 2, "codec": codec, "channels": channels, **({"languageCode": s} if s else {})} for s in sound), *({"streamType": 3, "codec": "srt", "languageCode": s} for s in subs)]
+    return {"id": number, "duration": minutes * 60_000, "width": width, "height": height, "videoResolution": "1080", "videoCodec": video, "Part": [{"id": number * 10 + n, "file": p, "size": size, "exists": exists, "Stream": streams} for n, p in enumerate(paths)]}
+
+
+def titled(number, title, year, *media, tmdb=0, **more):
+    """A film in a library of Plex with its versions, or with `grandparentTitle` in `more` an episode."""
+    return {"ratingKey": str(number), "type": "episode" if "grandparentTitle" in more else "movie", "title": title, "year": year, "Guid": [{"id": f"tmdb://{tmdb}"}] if tmdb else [], "Media": list(media), **more}
+
+
+def listed(row):
+    """The same in the list of a whole library."""
+    return {**row, "Media": [{**m, "Part": [{k: v for k, v in p.items() if k not in ("Stream", "exists")} for p in m["Part"]]} for m in row["Media"]]}
+
+
 HOME_VIDEOS = {"key": "5", "title": "Home Videos", "type": "movie", "agent": "tv.plex.agents.none", "scanner": "Plex Video Files", "scannedAt": 1_767_600_000, "refreshing": False}
 
 
@@ -57,6 +74,7 @@ class House:
 
     def __init__(self):
         self.ends, self.shelves = {"status": "completed"}, []   # how a command ends, and further libraries of Plex
+        self.movies, self.episodes = [], []   # what is in its libraries 1 and 3, as `titled` makes it
         self.asked, self.fails, self.hold = [], {}, None   # `fails`: {(program, start of the call): (status, body)}, with status 0 it hangs up; `hold`: a call to a program in it waits for its event
         self.artists = [{"id": n, "artistName": f"Band {n:03d}", "monitored": bool(n % 2), "statistics": {"albumCount": 3, "trackFileCount": 20, "sizeOnDisk": GB, "percentOfTracks": 66.666}} for n in range(1, 131)]
         self.albums = [{"id": n, "title": f"Album {n}", "releaseDate": "2001-02-03T00:00:00Z", "artist": {"artistName": f"Band {n:03d}", "path": "/music/HIDDEN-LOGIN"}} for n in range(1, 71)]
@@ -216,6 +234,11 @@ class House:
             rows.sort(key=lambda v: {"titleSort": v["title"], "mediaSize": v["Media"][0]["Part"][0]["size"]}.get(name) or v.get(name, 0), reverse=down == "desc")
             start, size = int(query.get("X-Plex-Container-Start", 0)), int(query.get("X-Plex-Container-Size", len(rows)))
             return {"MediaContainer": {"size": len(rows[start:start + size]), "totalSize": len(rows), "Metadata": rows[start:start + size]}}
+        rows = {("/library/sections/1/all", "1"): self.movies, ("/library/sections/3/all", "4"): self.episodes}.get((path, query.get("type")))
+        if rows and "X-Plex-Container-Size" not in query:
+            return {"MediaContainer": {"size": len(rows), "Metadata": [listed(r) for r in rows]}}
+        if found := re.fullmatch(r"/library/metadata/(\d+)", path):
+            return next(({"MediaContainer": {"size": 1, "Metadata": [r]}} for r in (*self.movies, *self.episodes) if r["ratingKey"] == found[1]), (404, b"<html>404</html>"))
         if path == "/photo/:/transcode" and self.small or re.fullmatch(r"/library/metadata/\d+/thumb/\d+", path):
             return b"\xff\xd8" + (b"small " if path.startswith("/photo") else b"large ") + (query.get("url") or path).encode()
         return {"/identity": {"MediaContainer": {"version": "1.43.0-abc", "machineIdentifier": self.machine}},

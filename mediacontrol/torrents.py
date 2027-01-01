@@ -786,6 +786,17 @@ class Keeper:
                     out[t["hashString"].upper()] = [(str(f.get("name") or "").removeprefix(f"{t.get('name')}/"), f.get("length") or 0) for f in t["files"] if t.get("status") in (1, 2) or (f.get("bytesCompleted") or 0) >= (f.get("length") or 0)]
         return out
 
+    def sizes(self, hashes, least) -> dict:
+        """{hash: the sizes of its files of at least so many bytes}, whether they are there already or not. One that does not
+        know its files is left out."""
+        found = self._server().call("torrent-get", {"ids": [h.lower() for h in hashes], "fields": ["hashString", "files"]}, LONG).get("torrents") or ()
+        return {str(t.get("hashString")).upper(): [n for f in t["files"] if (n := f.get("length") or 0) >= least] for t in found if t.get("files")}
+
+    def pages_of(self, hashes) -> dict:
+        """{hash: the page that its comment names, or ""}. Nothing else of a comment goes any further."""
+        found = self._server().call("torrent-get", {"ids": [h.lower() for h in hashes], "fields": ["hashString", "comment"]}, SHORT).get("torrents") or ()
+        return {str(t.get("hashString")).upper(): page_in(t.get("comment")) for t in found}
+
     def _watch(self, torrents):
         """A link learns the names of its files only while it runs. They are looked at as soon as it does."""
         new = {t["hashString"]: time.monotonic() + LEARNS for t in torrents if t.get("metadataPercentComplete", 1) < 1}

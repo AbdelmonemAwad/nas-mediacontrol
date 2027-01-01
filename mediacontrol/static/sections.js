@@ -12,7 +12,7 @@
 // The sections of the library: films, series, music and other videos. Each has one page with its parts in a row of tabs. Some
 // of these parts are pages of their own, which show here only what belongs to the section.
 
-const PARTS = { films: ['', 'all', 'fix', 'sagas', 'tonight', 'down'], series: ['', 'all', 'fix', 'down'], music: ['', 'artists', 'missing', 'down'], other: [''] };
+const PARTS = { films: ['', 'all', 'fix', 'copies', 'sagas', 'tonight', 'down'], series: ['', 'all', 'fix', 'copies', 'down'], music: ['', 'artists', 'missing', 'down'], other: [''] };
 const COUNTED = { films: 'films', series: 'series', music: 'artists', other: 'videos' };
 
 async function sectionPage(mine, name, part = '', ...rest) {
@@ -20,7 +20,8 @@ async function sectionPage(mine, name, part = '', ...rest) {
   try {
     if (name === 'other') { await videosPage(mine, part, ...rest); return; }
     if (!(await sectionKnows(name)).space.servers.includes(SECTIONS[name][2])) { put(mine, h('div', { class: 'wrap' }, sectionHead(name), sectionNeeds(name))); return; }
-    const pages = { all: titlesPage, fix: fixPage, sagas: sagasPage, tonight: tonightPage, down: downPage, artists: musicPage, missing: musicPage }, open = PARTS[name].includes(part) ? part : '';
+    if (/^\d{1,9}$/.test(part) && PARTS[name].includes('copies')) { await titlePage(mine, name, part, ...rest); return; }   // the number of one of its titles
+    const pages = { all: titlesPage, fix: fixPage, copies: copiesPage, sagas: sagasPage, tonight: tonightPage, down: downPage, artists: musicPage, missing: musicPage }, open = PARTS[name].includes(part) ? part : '';
     await (pages[open] || sectionFirst)(mine, name, ...(pages[open] === musicPage ? [open] : rest));
   } catch (error) {
     if (error.code !== 'section_off' || mine !== turn) throw error;
@@ -66,9 +67,9 @@ const sectionHead = (name, ...more) => h('div', { class: 'head of' }, h('div', {
 
 /** The parts of a section, each with the number that stood beside its name when it was a page of its own. */
 const sectionTabs = (name, open) => h('nav', { class: 'tabs edged', 'aria-label': of('sections', name), 'data-of': name }, PARTS[name].map(part => h('a', { href: sectionPlace(name, ...(part ? [part] : [])), 'aria-current': part === open && 'page' },
-  part === '' ? t('section_first') : part === 'all' ? of('section_all', name) : ['artists', 'missing'].includes(part) ? of('app_lists', part) : t(part), h('span', { class: 'n', 'data-n': part }, sectionTally(name, part)))));
+  part === '' ? t('section_first') : part === 'all' ? of('section_all', name) : part === 'copies' ? t('twice_tab') : ['artists', 'missing'].includes(part) ? of('app_lists', part) : t(part), h('span', { class: 'n', 'data-n': part }, sectionTally(name, part)))));
 function sectionTally(name, part) {
-  const count = { fix: counts.fix_of?.[name], sagas: counts.sagas, down: name ? counts.down_of?.[name] : counts.down }[part];
+  const count = { fix: counts.fix_of?.[name], copies: counts.copies_of?.[name], sagas: counts.sagas, down: name ? counts.down_of?.[name] : counts.down }[part];
   return count > 0 ? number(count) : '';
 }
 /** The numbers above a section change together with those beside the pages. */
@@ -110,7 +111,7 @@ async function sectionFirst(mine, name) {
   /** The few that take the most room. */
   const most = () => {
     const films = name === 'films', large = (films ? has.space.largest : rows[1].rows).slice(0, 5);
-    return large.length > 0 && h('section', {}, h('header', {}, h('h2', {}, t(films ? 'largest_heavy' : 'largest_large')), link(t('show_them'), 'all', 'any', 'largest')), h('ol', { class: 'tops' }, large.map(f => h('li', {}, poster(f.art, f.title), h('div', {}, h('b', { class: 'name', dir: 'auto', title: f.title }, f.title), h('span', { class: 'sub' }, films ? [f.year, t('comma'), latin(f.sharp)] : [many('episodes', f.files), f.share > 0 && [t('comma'), sentence('share_4K', { part: percent(f.share) })]])), sized(f.size)))));
+    return large.length > 0 && h('section', {}, h('header', {}, h('h2', {}, t(films ? 'largest_heavy' : 'largest_large')), link(t('show_them'), 'all', 'any', 'largest')), h('ol', { class: 'tops' }, large.map(f => h('li', {}, silentPoster(f), h('div', {}, h('b', { class: 'name', dir: 'auto', title: f.title }, toTitle(f.art, { class: 'row-link' }, f.title)), h('span', { class: 'sub' }, films ? [f.year, t('comma'), latin(f.sharp)] : [many('episodes', f.files), f.share > 0 && [t('comma'), sentence('share_4K', { part: percent(f.share) })]])), sized(f.size)))));
   };
   const musicFirst = () => {
     const m = has.space.music, missing = albums();
@@ -166,13 +167,14 @@ function seeking(name, change) {
   return field;
 }
 
-/** One title: its poster leads to where it can be played, or else to the program that looks after it, which has a link of its own then. */
+/** Which title somebody opened from a long list, from where, and how many were there: whoever comes back from its page finds the list at that place. */
+const titleLeft = { list: '', to: '', art: '', rows: 0 };
+/** One title: its poster leads to its page, and a word on it to where it can be played, or else to the program that looks after it. */
 function titleCard(f, name, sort) {
-  const films = name === 'films', ways = [f.plex && [f.plex, 'Plex'], f.link && [f.link, titled(SECTIONS[name][2])]].filter(Boolean), face = poster(f.art, f.title);
-  if (face.alt) face.alt = '';   // the title stands below it
-  const inside = [face, h('b', { dir: 'auto', title: f.title }, f.title), h('span', { class: 'sub' }, films ? [h('b', { class: ['4K', '1080p'].includes(f.sharp) ? '' : 'warn' }, latin(f.sharp)), t('comma'), size(f.size)] : [many('episodes', f.files), t('comma'), size(f.size)]),
+  const films = name === 'films', way = f.plex ? [f.plex, t('play_in_plex'), 'Plex'] : f.link && [f.link, t('open_in', { name: titled(SECTIONS[name][2]) }), titled(SECTIONS[name][2])];
+  const inside = [silentPoster(f), h('b', { dir: 'auto', title: f.title }, f.title), h('span', { class: 'sub' }, films ? [h('b', { class: ['4K', '1080p'].includes(f.sharp) ? '' : 'warn' }, latin(f.sharp)), t('comma'), size(f.size)] : [many('episodes', f.files), t('comma'), size(f.size)]),
     h('span', { class: 'when' }, sort === 'newest' && (films ? f.added : f.last) ? daySaid(Date.parse(films ? f.added : f.last + 'T12:00') / 1000) : [f.year || '', sort === 'rating' && f.rating ? [t('comma'), t('rated', { rating: number(f.rating) })] : !films && f.share > 0 && [t('comma'), sentence('share_4K', { part: percent(f.share) })]])];
-  return h('li', { class: 'film' }, ways[0] ? h('a', { href: ways[0][0], target: '_blank', rel: 'noopener noreferrer', title: t('open_in', { name: ways[0][1] }) }, inside) : inside, ways[1] && h('a', { class: 'to', href: ways[1][0], target: '_blank', rel: 'noopener noreferrer', title: t('open_in', { name: ways[1][1] }), 'aria-label': `${f.title}${colon()}${t('open_in', { name: ways[1][1] })}` }, ways[1][1]));
+  return h('li', { class: 'film', 'data-art': f.art }, toTitle(f.art, { onclick: e => Object.assign(titleLeft, { list: location.hash, to: titleOf(f.art), art: f.art, rows: e.currentTarget.closest('ul').children.length }) }, inside), way && h('a', { class: 'to', href: way[0], target: '_blank', rel: 'noopener noreferrer', title: way[1], 'aria-label': `${f.title}${colon()}${way[1]}` }, way[2]));
 }
 
 async function titlesPage(mine, name, kind = '', sort = '') {
@@ -209,8 +211,11 @@ async function titlesPage(mine, name, kind = '', sort = '') {
     swap(top, noted(space), newer && h('p', { class: 'notice' }, sign('ask', 'small'), h('span', {}, t('titles_newer'), gap(), button(t('titles_renew'), look, { class: 'btn small' }))), sectionHead(name));
   };
   await look();
+  const back = titleLeft.list === location.hash && (leftPlace === titleLeft.to || leftPlace.startsWith(titleLeft.to + '/')) && titleLeft.art, there = () => back && all.list.querySelector(`[data-art="${back}"]`);
+  for (let n = 0; back && !there() && all.list.children.length < titleLeft.rows && n < 40 && mine === turn && all.foot.hasChildNodes(); n++) await all.read(true);   // as far down as somebody was, and no further when it is not there any more
   put(mine, top, tabs, h('div', { class: 'wrap' }, sieve, said, none, all.list, all.foot));
   inView(tabs);
+  if (there() && mine === turn) { there().scrollIntoView({ block: 'center', behavior: 'instant' }); there().querySelector('a').focus({ preventScroll: true }); }
   renewing(mine, stand);
   every(5, mine, async () => { if (!now.taken || now.reading || ++ticks % 12 === 0) await stand(); });
 }
