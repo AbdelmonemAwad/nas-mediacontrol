@@ -44,6 +44,7 @@ class Control(test_stuck.Place):
 
     def fresh(self):
         self.shelf.queue(time.time(), 0)
+        self.desk.torrents.asked = 0   # where the reading before took long, the next one would have to wait
         self.desk.torrents.all(time.time(), 0)
 
 
