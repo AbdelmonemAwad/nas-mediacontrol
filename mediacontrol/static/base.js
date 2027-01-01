@@ -308,7 +308,7 @@ const genres = list => listed((list || []).map(g => of('genres', g)));
 const TONGUES = { 'Portuguese (Brazil)': 'pt-BR', 'Spanish (Latino)': 'es-419', Flemish: 'nl-BE', Tagalog: 'tl' };
 /** Radarr names a language in English; the page says it in its own. */
 function tongue(name) {
-  if (!TONGUES.English) for (const code of 'ar bg bn bs ca cs da de el en es et fa fi fr he hi hr hu id is it ja ka kn ko lt lv mk ml mr ms nl no pl pt ro ru sk sl sq sr sv ta te th tl tr uk ur vi zh'.split(' ')) TONGUES[new Intl.DisplayNames('en', { type: 'language' }).of(code)] = code;
+  if (!TONGUES.English) for (const code of 'ar bg bn bs ca cs da de el en es et fa fi fr he hi hr hu id is it ja ka kn ko lt lv mk ml mr ms nl no pl pt ro ru sk sl sq sr sv ta te th tl tr uk ur vi yue nan zh'.split(' ')) TONGUES[new Intl.DisplayNames('en', { type: 'language' }).of(code)] = code;
   return TONGUES[name] ? new Intl.DisplayNames(place(), { type: 'language' }).of(TONGUES[name]) : name;
 }
 /** As a word that stands alone, and not inside a sentence. */

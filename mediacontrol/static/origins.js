@@ -30,9 +30,10 @@ async function sourcesPage(mine, part = '') {
 function sourcesRead(histories) {
   const line = x => {
     const name = titled(x.server);
-    if (x.reading) return [sign('runs', 'small'), x.all ? sentence('origins_reads', { name, done: number(x.done), all: number(x.all) }) : sentence('origins_begins', { name })];
+    const known = x.read && sentence(x.since ? 'origins_read' : 'origins_read_all', { name, since: x.since && daySaid(x.since), when: moment(x.at) });
+    if (x.reading) return [sign('runs', 'small'), x.all ? sentence('origins_reads', { name, done: number(x.done), all: number(x.all) }) : known || sentence('origins_begins', { name })];
     if (x.said) return [sign('ask', 'small'), [sentence('origins_failed', { name }), gap(), latin(x.said)]];
-    return x.read ? [sign('ok', 'small'), sentence(x.since ? 'origins_read' : 'origins_read_all', { name, since: x.since && daySaid(x.since), when: moment(x.at) })] : [sign('wait', 'small'), sentence('origins_unread', { name })];
+    return known ? [sign('ok', 'small'), known] : [sign('wait', 'small'), sentence('origins_unread', { name })];
   };
   return h('ul', { class: 'so-read' }, histories.map(x => { const [mark, text] = line(x); return h('li', {}, mark, h('div', {}, h('p', {}, text), x.reading && x.all > 0 && filled(100 * x.done / x.all))); }));
 }
@@ -58,8 +59,8 @@ function drawSources(data, section, own) {
 function sourcesTable(rows, section) {
   const names = of('origins_cols', 'site'), cols = ['all', 'has', 'replaced', 'last'], cell = (key, value, more = '') => h('div', { role: 'cell', class: `so-${key} ${more}`.trim() }, h('span', { class: 'so-name', 'aria-hidden': 'true' }, of('origins_cols', key)), value);
   const row = r => {
-    const press = leadsWith(r.site || '-', section), hangs = Object.entries(r.hangs).sort((a, b) => b[1] - a[1]), waits = hangs.reduce((n, [, count]) => n + count, 0), count = (key, n) => sentence(key, { count: number(n), all: number(r.all) });
-    const notes = [r.danger > 0 && [sign('no', 'small'), h('a', { class: 'link', href: '#/security', onclick: press }, count('origins_danger', r.danger))], r.suspect > 0 && [sign('ask', 'small'), h('a', { class: 'link', href: '#/security', onclick: press }, count('origins_suspect', r.suspect))],
+    const press = leadsWith(r.site || '-', section), hangs = Object.entries(r.hangs).sort((a, b) => b[1] - a[1]), waits = hangs.reduce((n, [, count]) => n + count, 0), count = (key, n) => sentence(key, { count: number(n), all: number(r.all) }), found = open => '#/security' + (open ? '' : '/gone');   // what left already stands under its own tab
+    const notes = [r.danger > 0 && [sign('no', 'small'), h('a', { class: 'link', href: found(r.danger_open), onclick: press }, count('origins_danger', r.danger))], r.suspect > 0 && [sign('ask', 'small'), h('a', { class: 'link', href: found(r.suspect_open), onclick: press }, count('origins_suspect', r.suspect))],
       waits > 0 && [sign('odd', 'small th-quiet'), h('a', { class: 'link', href: section ? sectionPlace(section, 'down') : '#/down', onclick: press }, count('origins_waits', waits)), h('span', { class: 'faint' }, strung(hangs.slice(0, 3).map(([cause, n]) => [of('stuck', cause), ' ', h('span', { class: 'n' }, number(n))])))], r.failed > 0 && [sign('off', 'small'), h('span', {}, count('origins_broke', r.failed))]].filter(Boolean);
     return h('div', { role: 'row', class: 'so-row', 'data-row': 'site' + (r.site || '') }, h('div', { role: 'rowheader', class: 'so-site' }, r.site ? [origin(r), h('span', { class: 'faint' }, r.private ? t(r.guarded ? 'source_counts' : 'source_private') : r.kind === 'usenet' ? t('source_usenet') : '')] : h('span', {}, t('source_unknown'))),
       cell('all', [h('span', { class: 'n' }, sentence('has_parts', { have: number(r.came), all: number(r.all) })), filled(r.all ? 100 * r.came / r.all : 0, 'done')]), cell('has', number(r.has), 'n'), cell('replaced', number(r.replaced), r.replaced ? 'n' : 'n faint'), cell('last', r.last > 0 ? daySaid(r.last) : '\u2013'),

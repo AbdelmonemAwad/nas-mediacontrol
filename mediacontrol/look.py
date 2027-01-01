@@ -148,14 +148,14 @@ class Twice:
     def closer(self, before, say):
         """What only the page of each title tells. It is asked for one after the other, those first of which nothing is known
         yet; what was told of the others before is still true as long as their files are the same."""
-        old, folders, now, began, asked = {g["key"]: g for g in (before or {}).get("groups", ())}, json.loads(self.env.get("PLEX_FOLDERS") or "[]"), round(time.time()), time.monotonic(), 0
+        old, folders, now, began, asked = {g.get("listed", g["key"]): g for g in (before or {}).get("groups", ())}, json.loads(self.env.get("PLEX_FOLDERS") or "[]"), round(time.time()), time.monotonic(), 0
         for g in self.groups:
             kept = old.get(g["key"], {})
             there = {v["path"]: v for v in kept.get("versions", ())}
             g["seen"] = kept.get("seen", 0)
             for v in g["versions"]:
                 v["holds"] = sorted(set().union(*(self.held.get(path, ()) for path, _ in v["files"])))
-                v.update({k: there[v["path"]][k] for k in ("told", "hdr", "rate", "sound", "talk", "subs", "forced") if v["path"] in there})
+                v.update({k: there[v["path"]][k] for k in ("told", "hdr", "rate", "sound", "talk", "described", "subs", "forced", "uneven") if v["path"] in there})
                 copies.look_at(v, folders)
         order = [g for g in sorted(self.groups, key=lambda g: g["seen"]) if g["plex"].isdigit() and not (0 <= now - g["seen"] < STILL and all(v["spot"] and v["told"] for v in g["versions"]))][:CLOSER]
         for g in order:
@@ -178,6 +178,8 @@ class Twice:
         for g in self.groups:
             g["versions"] = [v for v in g["versions"] if v["there"] is not False]
         groups = [g for g in self.groups if len(g["versions"]) > 1]
+        for g in groups:   # Plex may list one that is gone for a long time, and without it this is another group: what was decided about them counts no more
+            g["listed"], g["key"] = g["key"], copies.key_of(g["section"], g["season"], g["episode"], g["versions"])
         copies.assign(groups, self.index, {s for s in ("radarr", "sonarr") if env.get(f"{s.upper()}_URL")})
         for v in (v for g in groups for v in g["versions"]):
             del v["media"]

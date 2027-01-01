@@ -31,9 +31,8 @@ This page says what was run and with what. What is not named here was not tried.
 
 On DSM 7.2.1, with a library of several thousand films:
 
-- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0, 0.7.1 and 0.8.0 were installed through **Manual Install**, each over the one before. The
+- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0, 0.7.1, 0.8.0, 0.9.0, 0.9.1 and 0.9.2 were installed through **Manual Install**, each over the one before. The
   sign-in, the servers, the schedule, what was found and what was left out all stayed.
-- Version 0.9.0 was installed on 2027-01-01, as package 0.9.0-0009. Its checks on GitHub were green before.
 - The nightly check ran by its schedule and took about 30 seconds.
 - Films were taken into the library from the page, and Radarr had them in it afterwards. A search for a better copy listed what
   Radarr's indexers have.
@@ -51,6 +50,8 @@ Everything here ran against the stand-ins, on Python 3.11, one part of the tests
   tracker, the original language, another cut, a length that does not fit, a sound that does not say its language, two codecs, two films that Plex took
   for one, two names of one file, files with several episodes, and data of which nobody told how much is sound. Nine thousand made-up films and thirteen thousand episodes were read with no more questions than are
   allowed. Plex was silent, slow and answered in another shape, and the library was still read.
+- After a second reading of the code more was tried: parts that are not alike, Cantonese beside Mandarin, commentaries in ten languages, a name without a
+  year that is that of another film, and one file under two names of which only one says what is in it. Each was a case that was judged too boldly before.
 - A file that stands in two groups was counted once. Of files that nobody could see the app did not say how much would be free.
 - A decision counted for exactly the files it was made for. Torrents were asked for their files once, also with a start in between, and nobody was asked where there are no copies.
   While Transmission was silent, what nobody knew stayed a doubt.
@@ -68,8 +69,13 @@ Everything here ran against the stand-ins, on Python 3.11, one part of the tests
 - Measured once with 22,000 made-up files: `origins.json` had 7.4 MB, was read in 0.3 seconds, and took about 19 MB of memory.
 - The scripts of the pages ran in Node with a small stand-in for the browser, with answers of the test servers and with some written by hand. That shows
   what they say and do, and nothing of how they look. That stand-in is not in the repository.
+- The pages were looked at in Chrome with an invented library, dark and light, in Arabic and English, on a desktop, on narrower windows and at the width of
+  a phone: films with two, three and five copies, episodes, a film and a series with its seasons, and the sources. A script went through them in all
+  twelve languages at three widths and looked for texts that are cut or stand outside the page.
+- A torrent whose files or comment Transmission could not tell did not keep the others from being read. While it gave no answer for a whole day, it was asked
+  about thirty times, with pauses that doubled up to an hour.
 
-**Not done yet:** nobody has looked at these pages in a browser. They were not used with the keyboard alone or a screen reader. Nothing of it was run against a
+**Not done yet:** the pages were not used with the keyboard alone or a screen reader. Nothing of it was run against a
 real Plex, Radarr, Sonarr or Transmission, so how long the first reading takes on a NAS is not known.
 
 ## New in 0.9.0

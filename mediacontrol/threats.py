@@ -771,10 +771,11 @@ class Watch:
         One that says nothing in a download of this kind is left out."""
         shelf, keeper, off = self.desk.shelf, self.desk.torrents, sections.off(self.desk)
         sure, of, known, out, veil = shelf.sorter(True), shelf.sorter(), keeper.rows, [], bool(self.desk.settings["veil"])
+        origins = self.desk.origins.book()
         for f in rows:
             row = known.get(f["hash"]) if f["hash"] else None
             spot = row or {"hash": f["hash"], "labels": f["labels"] or [], "folder": f["folder"], "name": f["release"]}
-            whose = sections.OF.get(f["server"], "")
+            whose = sections.OF.get(f["server"] or origins.asked_by(f["download"]), "")   # one that has left the queue is still one of this server
             level = f["levels"]["media" if whose or sure(spot) else "open"]
             if level:
                 section = whose or of(spot)
@@ -782,7 +783,6 @@ class Watch:
         if veil:   # what nobody knows the label of is treated like one that was left out
             bare = {id(spot) for spot in keeper._bare([f["spot"] for f in out])}
             out = [f if f["hidden"] or id(f["spot"]) in bare else {**f, "hidden": "veil"} for f in out]
-        origins = self.desk.origins.book()
         return [self._from(f, known.get(f["hash"]), origins) for f in out]
 
     def _from(self, f, row, origins) -> dict:
@@ -801,7 +801,7 @@ class Watch:
         with self.lock:
             rows = [dict(f) for f in (*self.book["found"].values(), *self.book["gone"]) if not f["trusted"] and _gravity(f["levels"]) < LEVELS.index("odd")]
         out = {}
-        for f in sorted(self._sorted(rows), key=lambda f: LEVELS.index(f["level"])):
+        for f in sorted(self._sorted(rows), key=lambda f: (LEVELS.index(f["level"]), f.get("gone") is not None)):
             if f["level"] != "odd" and not f["hidden"] and f["section"] in of:
                 number = f["source"].get("download", "") if f["place"] == "library" else f["download"].upper()
                 out.setdefault(number or f["key"], {"site": f["site"], "number": number, "level": f["level"], "source": f["source"], "gone": f.get("gone")})

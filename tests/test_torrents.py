@@ -149,7 +149,8 @@ class Small(unittest.TestCase):
 
     def test_the_page_of_a_torrent(self):
         for comment, page in (("https://example.org/torrents/12", "https://example.org/torrents/12"), ("From http://example.org/a-long-name-of-a-film-2010. Enjoy", "http://example.org/a-long-name-of-a-film-2010"), (f"https://example.org/{KEY}/12", ""),
-                              ("https://example.org/t?id=1", ""), ("https://user:word@example.org/1", ""), ("javascript:alert(1)", ""), ("", ""), (None, "")):
+                              ("https://example.org/t?id=1", ""), ("https://user:word@example.org/1", ""), ("javascript:alert(1)", ""), ("", ""), (None, ""),
+                              ("https://example.org/t/aB3dE9_xY-", ""), ("https://example.org/t/%2561%2562x", ""), ("http://nas.local/1", ""), ("https://example.org/rss/short or https://example.org/torrents/3", "https://example.org/torrents/3")):
             self.assertEqual(torrents.page_in(comment), page)
 
     def test_the_address(self):

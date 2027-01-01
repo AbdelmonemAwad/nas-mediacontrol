@@ -324,13 +324,11 @@ def limited(value, t) -> dict:
 
 def page_in(comment) -> str:
     """The page of a torrent, when its comment has one that says nothing of whoever downloaded it: some sites put a key there."""
+    from .origins import page_of   # it builds on this module
     for link in re.findall(r"https?://[^\s<>\"']+", str(comment or ""), re.I):
         link = link.rstrip(".,;:)]")
-        try:
-            if not re.search(r"[?#;]|[A-Za-z0-9_]{25,}", link):
-                return judge.web_address(link)
-        except ValueError:
-            pass
+        if not re.search(r"[?#;@]|[A-Za-z0-9_]{25,}", link) and (page := page_of(link)):
+            return page
     return ""
 
 
@@ -794,7 +792,7 @@ class Keeper:
 
     def pages_of(self, hashes) -> dict:
         """{hash: the page that its comment names, or ""}. Nothing else of a comment goes any further."""
-        found = self._server().call("torrent-get", {"ids": [h.lower() for h in hashes], "fields": ["hashString", "comment"]}, SHORT).get("torrents") or ()
+        found = self._server().call("torrent-get", {"ids": [h.lower() for h in hashes], "fields": ["hashString", "comment"]}, LONG).get("torrents") or ()   # whoever waits behind it shall know that it is busy
         return {str(t.get("hashString")).upper(): page_in(t.get("comment")) for t in found}
 
     def _watch(self, torrents):

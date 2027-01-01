@@ -13,7 +13,7 @@
 // what happened with it. Radarr or Sonarr is asked when the page is opened, and Plex and both of them are one press away.
 
 /** Why a server did not answer, in the words for a question: those of an order would speak of what it began. */
-const quietly = ({ code, detail }) => { const says = of('log_faults', code); return says === code ? because(code, detail) : says.replace('{name}', detail) + t('full_stop'); };
+const quietly = ({ code, detail }) => { const says = of('log_faults', code); return says === code || code === 'server_said' ? because(code, detail) : says.replace('{name}', detail) + t('full_stop'); };
 const HAPPENED = { came: ['ok'], replaced: ['', 'again'], deleted: ['', 'bin'], missing: ['ask'], gone: ['off'] };   // a sign, or a drawing where it is neither good nor bad
 const TITLE_LINES = 7, TITLE_EPISODES = 60;   // of the history so many stand there at first, and so many episodes the desk tells at once
 
@@ -95,7 +95,7 @@ async function titlePage(mine, section, n, season = '', start = '') {
     if (!f) return h('li', { class: 'none' + (e.wanted && knows('files') && !(air > Date.now()) ? ' lacks' : ''), 'data-row': e.n }, no, name, h('span', {}, knows('files') ? t(air > Date.now() ? 'part_soon' : 'part_missing') : t('unknown'), air > 0 && [t('comma'), daySaid(air / 1000)]));
     const same = before?.file?.file === f.file, odd = f.original === false ? of('title_original', 'no') : f.length === 'short' ? lengthOdd(f) : '';
     return h('li', { 'data-row': e.n, class: is ? 'open' : '' }, h('button', { type: 'button', 'aria-expanded': String(is), onclick: () => { if (!unfolded.delete(e.n)) unfolded.add(e.n); drawMain(); } }, no, name,
-      h('span', { class: 'ti-what' }, odd && sign('ask', 'small', odd), strung([h('b', {}, latin(f.sharp)), fileTongues(f, 2).length > 0 && capital(fileTongues(f, 2).join(t('list_comma')))]), key && h('span', { title: t('twice_title') }, icon('copy'), h('span', { class: 'vh' }, t('twice_title')))),
+      h('span', { class: 'ti-what' }, odd && sign('ask', 'small', odd), h('span', {}, strung([h('b', {}, latin(f.sharp)), fileTongues(f, 2).length > 0 && capital(fileTongues(f, 2).join(t('list_comma')))])), key && h('span', { title: t('twice_title') }, icon('copy'), h('span', { class: 'vh' }, t('twice_title')))),
       same ? h('span', { class: 'ti-same' }, t('title_same_file')) : sized(f.size), h('span', { class: 'ti-from' }, f.source.site && origin(f.source)), icon('unfold')),
       is && h('div', { class: 'ti-case' }, fileFacts(f, server), key && h('a', { class: 'link sm', href: sectionPlace(section, 'copies', key) }, t('title_compare'))));
   };

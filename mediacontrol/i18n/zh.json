@@ -1007,13 +1007,15 @@
   "dub": "没有原声（{language}）。", "language_unsure": "它的音轨没有标明语言，而另一个确定有原声（{language}）。", "lacks_sound": "没有以下语言的音轨：{languages}。", "poorer_sound": "音质较差：{has}，另一个是 {other}。", "lower": "清晰度较低：{has}，另一个是 {other}。",
   "thinner": "视频码率较低：{has}，另一个是 {other}。", "no_hdr": "没有 {hdr}。", "lacks_subtitles": "没有以下语言的字幕：{languages}。", "short": "短了 {minutes}。", "fewer": "它不包含：{episodes}。", "larger": "比大小适中的 1080p 版本大 {bytes}。", "damaged": "已损坏。", "equal": "它们之间没有重要的差别。",
   "torrent_unsure": "尚不清楚私有 Tracker 是否在统计这个文件。", "unseen": "无法查看另一个是否还在。", "maybe_original": "可能只有它有原声（{language}）。", "sound_unsure": "它的声音没有标明语言，而原始语言未知。", "unnamed_sound": "它有一条音轨没有标明语言。", "unnamed_subtitles": "它的部分字幕没有标明语言。", "codec_unsure": "画面的编码方式不同（{has} 和 {other}），无法判断哪个更好。", "data_unsure": "Plex 没有说明其中有多少是声音（{has} 和 {other}），因此不知道哪个画面的数据更多。",
+ "parts_differ": "它的各个部分的音轨或字幕并不完全相同。",
   "lengths": "时长相差 {minutes}。", "server_knows": "它是 {name} 记录的版本，而另一个并没有明显更好。", "server_unsure": "无法得知它是不是 {name} 记录的版本。", "same": "它和另一个是同一个文件，只是名称不同。", "held": "还有种子在使用同一个文件，因此去掉它可能不会腾出空间。", "linked": "同一个文件在磁盘上还有一个名称，因此去掉它不会腾出空间。", "both_names": "这个文件在这里有两个名称，两个都去掉才会腾出空间。"
  },
  "copy_doubt": {
   "other_year": "其中一个名称里的年份不同：{year}。可能是两部不同的电影。", "other_title": "其中一个名称里的标题不同：{title}。可能是两种不同的内容。", "other_episode": "其中一个名称指向另一集：{episode}。", "nameless": "从其中一个文件的名称看不出它是什么，{name} 也没有它的记录。",
   "no_length": "Plex 不知道其中一个的时长。", "untold": "Plex 还没有提供其中一个的详细信息。", "one_place": "它们的大小完全相同，一个字节都不差。可能是同一个文件的两个名称，但从这里无法确认。", "changed": "{name} 现在的文件已经不是当时比较的那个。", "other_file": "其中一个文件在 Plex 读取之后被替换了，因此已知的信息属于旧文件。",
   "lengths": "时长相差 {minutes}。要么其中一个不完整，要么是两种不同的内容。", "torrent_unsure": "尚不清楚私有 Tracker 是否在统计其中一个。", "unseen": "无法查看其中一个是否还在。", "maybe_original": "其中一个没有标明语言，可能就是原声（{language}）。", "sound_unsure": "其中一个没有标明语言，而原始语言未知。",
-  "unnamed_sound": "其中一个有一条音轨没有标明语言。", "unnamed_subtitles": "其中一个有字幕没有标明语言。", "codec_unsure": "画面的编码方式不同，无法判断哪个更好。", "data_unsure": "Plex 没有说明数据中有多少是声音，因此无法判断哪个画面更好。", "server_knows": "{name} 记录的是较差的那个，而另一个并没有明显更好。", "server_unsure": "无法得知 {name} 记录的是哪一个。"
+  "unnamed_sound": "其中一个有一条音轨没有标明语言。", "unnamed_subtitles": "其中一个有字幕没有标明语言。", "codec_unsure": "画面的编码方式不同，无法判断哪个更好。", "data_unsure": "Plex 没有说明数据中有多少是声音，因此无法判断哪个画面更好。",
+ "parts_differ": "其中一个由几部分组成，各部分的音轨或字幕并不完全相同。", "server_knows": "{name} 记录的是较差的那个，而另一个并没有明显更好。", "server_unsure": "无法得知 {name} 记录的是哪一个。"
  },
  "copy_advice": {
   "split": "如果是两种不同的内容，就在 Plex 中把它们拆开：在那里打开这个标题，再从菜单中选择拆分（英文为“Split Apart”）。", "compare": "在 Plex 中播放两个版本的结尾。中途结束的不算完整版本；如果是两部不同的电影，可以在那里拆开。", "wait": "无需操作。之后读取媒体库时也许就清楚了。", "look": "决定之前，先在 Plex 中看看这两个版本。"
@@ -1030,7 +1032,8 @@
  "copy_frees_unknown": "无法得知去掉这里多余的版本能否腾出空间。",
  "copy_gone": "这些版本已不存在。",
  "copy_cut": {
-  "extended": "加长版", "director": "导演剪辑版", "theatrical": "院线版", "unrated": "未删减版", "final": "最终剪辑版", "ultimate": "终极版", "special": "特别版", "imax": "IMAX", "open": "全画幅版", "3d": "3D", "fan": "影迷剪辑版", "colour": "不同色彩"
+  "extended": "加长版", "director": "导演剪辑版", "theatrical": "院线版", "unrated": "未删减版", "final": "最终剪辑版", "ultimate": "终极版", "special": "特别版", "imax": "IMAX", "open": "全画幅版", "3d": "3D", "fan": "影迷剪辑版", "colour": "不同色彩",
+ "other": "其他剪辑版"
  },
  "copy_decide": {"both": "两个都保留", "all": "全部保留", "later": "稍后", "back": "撤销决定"},
  "copy_decided": {"both": "两个版本都保留。", "all": "所有版本都保留。", "back": "已撤销，它重新回到“待查看”中。", "later": "稍后再看。"},

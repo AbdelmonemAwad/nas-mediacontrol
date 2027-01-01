@@ -34,7 +34,7 @@ ENGLISH, RUSSIAN, FRENCH, NAMELESS = ["English", "ac3", 6, False], ["Russian", "
 
 def made(number, name="Great.Voyage.2010.1080p.BluRay-GRP", folder="Great Voyage (2010)", **more) -> dict:
     """One version, as the book has it and with what is found out about it: a good one, of which everything is known."""
-    one = {"path": f"/films{number}/{folder}/{name}.mkv", "size": 8 * GB, "seconds": 6600, "width": 1920, "height": 800, "video": "h264", "frames": "24p", "hdr": [], "rate": 0, "sound": [ENGLISH], "talk": 0, "subs": ["English"], "forced": [], "told": True, "there": True, "other": False, "spot": f"1:{number}", "since": 1000 * number, "names": 1, "holds": [], "known": False, "file": 0,
+    one = {"path": f"/films{number}/{folder}/{name}.mkv", "size": 8 * GB, "seconds": 6600, "width": 1920, "height": 800, "video": "h264", "frames": "24p", "hdr": [], "rate": 0, "sound": [ENGLISH], "talk": 0, "described": 0, "subs": ["English"], "forced": [], "uneven": False, "told": True, "there": True, "other": False, "spot": f"1:{number}", "since": 1000 * number, "real": "", "names": 1, "holds": [], "known": False, "file": 0,
            "guarded": False, "held": False, "damaged": False, **more}
     return {"files": [[one["path"], one["size"]]], **one}
 
@@ -103,8 +103,17 @@ class Verdicts(unittest.TestCase):
             ("the same two colours that few devices know", ({**LARGE, "hdr": ["dv"]}, {"hdr": ["dv"]}), "one", ["best", "extra"]),
             ("somebody talks about the film", (LARGE, {"talk": 1}), "both", ["best", "stays"], "", "+commentary"),
             ("and in the good one too", ({**LARGE, "talk": 2}, {"talk": 1}), "one", ["best", "extra"]),
+            ("more of them than in the good one", ({**LARGE, "talk": 1}, {"talk": 2}), "both", ["best", "stays"], "", "+commentary"),
+            ("somebody tells what is to be seen, and in the good one somebody talks about the film", ({**LARGE, "talk": 1}, {"described": 1}), "both", ["best", "stays"], "", "+commentary"),
+            ("its parts are not alike", (LARGE, {"uneven": True}), "doubt", ["best", "doubt"], "", "?parts_differ"),
+            ("those of the good one are not, and what all of them have is enough", ({**LARGE, "uneven": True}, {}), "one", ["best", "extra"]),
+            ("two channels are no more than one", ({**LARGE, "sound": [["English", "aac", 1, False]]}, {"sound": [["English", "aac", 2, False]]}), "both", ["best", "stays"], "", "+better_sound"),
+            ("six of them are as good as seven", ({**LARGE, "sound": [["English", "dca", 6, False]]}, {"sound": [["English", "dca", 7, False]]}), "one", ["best", "extra"]),
+            ("nobody told how the picture is made", ({}, {**SMALL, "video": ""}), "doubt", ["doubt", "doubt"]),
+            ("nor how many channels it has", ({}, {**SMALL, "sound": [["English", "ac3", 0, False]]}), "doubt", ["doubt", "doubt"]),
             ("subtitles for the signs in a language that the other one has not", (LARGE, {"forced": ["French"]}), "both", ["best", "stays"], "", "+forced"),
             ("for these the other ones do as well", (LARGE, {"forced": ["English"]}), "one", ["best", "extra"]),
+            ("and when nobody knows their language", (LARGE, {"forced": [""]}), "doubt", ["best", "doubt"], "", "?unnamed_subtitles"),
             ("a picture with more lines by the same name", ({}, {"width": 2560, "height": 1440, "size": 5 * GB}), "both", ["best", "stays"], "+denser", "+sharper"),
             ("a picture that is cut at the edges is no smaller one", ({}, {"height": 1080, "size": 5 * GB}), "one", ["best", "extra"]),
             ("HDR that the good one has too", ({**LARGE, "hdr": ["dv", "hdr10"]}, {"hdr": ["hdr10"]}), "one", ["best", "extra"]),
@@ -139,17 +148,52 @@ class Verdicts(unittest.TestCase):
         self.table((
             ("it may be the only original", ({**LARGE, "sound": [RUSSIAN]}, {"sound": [NAMELESS]}), "both", ["stays", "best"], "+sharper +more_sound", "?maybe_original"),
             ("both are nameless", (LARGE | {"sound": [NAMELESS]}, {"sound": [NAMELESS]}), "doubt", ["best", "doubt"]),
-            ("the other one has the original", (LARGE, {"sound": [NAMELESS]}), "one", ["best", "extra"]),
+            ("the other one has the original, and this one can be a dub", (LARGE, {"sound": [NAMELESS]}), "doubt", ["best", "doubt"], "", "?unnamed_sound"),
+            ("the same file in two places", ({"sound": [NAMELESS], "subs": [""]}, {"sound": [NAMELESS], "subs": [""]}), "one", ["best", "extra"]),
+            ("the same file in two places, and subtitles beside one of them", ({"sound": [NAMELESS], "subs": [""]}, {"sound": [NAMELESS], "subs": ["", "Arabic"]}), "both", ["best", "stays"], "", "+subtitles"),
             ("one more track than the other one has", (LARGE, {"sound": [ENGLISH, NAMELESS]}), "doubt", ["best", "doubt"]),
             ("as many tracks, and one of them has no name", ({**LARGE, "sound": [ENGLISH, FRENCH]}, {"sound": [ENGLISH, NAMELESS]}), "doubt", ["best", "doubt"], "", "?unnamed_sound"),
             ("subtitles without a language beside others", (LARGE, {"subs": ["English", ""]}), "doubt", ["best", "doubt"], "", "?unnamed_subtitles"),
-            ("and the other one has such as well", ({**LARGE, "subs": ["English", ""]}, {"subs": ["English", ""]}), "one", ["best", "extra"]),
+            ("and the other one has such as well", ({**LARGE, "subs": ["English", ""]}, {"subs": ["English", ""]}), "doubt", ["best", "doubt"], "", "?unnamed_subtitles"),
             ("the original, beside one that may have it", ({**LARGE, "sound": [NAMELESS]}, {}), "both", ["stays", "best"], "-language_unsure", "+original"),
             ("no sound at all was told", ({**LARGE, "sound": [NAMELESS]}, {"sound": []}), "doubt", ["best", "doubt"]),
             ("nobody looked into it yet", ({}, {**SMALL, "told": False}), "doubt", ["doubt", "doubt"])))
         nowhere = {**FILM, "language": ""}
         self.table((("nobody knows the original, and both speak the same", ({}, SMALL), "one", ["best", "extra"]), ("and they speak differently", ({}, {**SMALL, "sound": [RUSSIAN]}), "both", ["best", "stays"], "+more_sound", "+more_sound"), ("and one does not say what", ({}, {**SMALL, "sound": [NAMELESS]}), "doubt", ["best", "doubt"], "", "?sound_unsure")), nowhere)
         self.assertEqual(self.judge({}, {**SMALL, "sound": [NAMELESS]}, about=nowhere)[0]["why"], [{"code": "sound_unsure"}])   # no sentence has a hole where the language should be
+
+    def test_languages_that_go_by_the_name_of_another_one(self):
+        """Cantonese is no dub that can be done without where the other one speaks Mandarin, and the same the other way round."""
+        about, here = {**FILM, "language": "Chinese"}, lambda name: [[name, "ac3", 6, False]]   # noqa: E731
+        self.assertEqual([copies.tongue(s) for s in ({"languageCode": "yue"}, {"languageTag": "yue-HK"}, {"languageCode": "chi", "title": "Cantonese 5.1"}, {"languageCode": "zho", "title": "\u7ca4\u8bed"}, {"languageCode": "chi", "title": "Mandarin"}, {"languageTag": "zh-Hant"}, {"languageCode": "nan"}, {"languageCode": "bos"}, {"languageTag": "pt-BR"}, {"languageCode": "und", "title": "Cantonese"})],
+                         ["Cantonese", "Cantonese", "Cantonese", "Cantonese", "Chinese", "Chinese", "Min Nan Chinese", "Bosnian", "Portuguese", ""])
+        self.table((
+            ("Cantonese beside Mandarin", ({**LARGE, "sound": here("Chinese")}, {"sound": here("Cantonese")}), "both", ["best", "stays"], "", "+more_sound"),
+            ("Mandarin beside Cantonese", ({**LARGE, "sound": here("Cantonese")}, {"sound": here("Chinese")}), "both", ["stays", "best"], "-lacks_sound", "+original"),
+            ("both of them have both", ({**LARGE, "sound": here("Chinese") + here("Cantonese")}, {"sound": here("Cantonese") + here("Chinese")}), "one", ["best", "extra"])), about)
+
+    def test_who_talks_about_a_film(self):
+        """In whatever language that is written, and no track that is called otherwise."""
+        for title, talk in (("Commentary with the director", 1), ("Kommentar", 1), ("Audiokommentar", 1), ("Commentaire audio", 1), ("Comentario del director", 1), ("Commento", 1), ("Komentarz", 1), ("\u041a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u0438", 1), ("\u30b3\u30e1\u30f3\u30bf\u30ea\u30fc", 1), ("Isolated Score", 1),
+                            ("Audio Description", 2), ("Audiodeskription", 2), ("H\u00f6rfilmfassung", 2), ("Descriptive Video Service", 2), ("English for the visually impaired", 2), ("Surround 5.1", 0), ("DTS-HD MA 7.1", 0), ("Original", 0)):
+            found = copies.versions(voyage(FIRST))[0]
+            copies.detailed(found, {"Media": [{"id": 1, "Part": [{"Stream": [{"streamType": 1}, {"streamType": 2, "languageCode": "eng", "codec": "ac3", "channels": 6, "title": title}]}]}]})
+            self.assertEqual((found["talk"], found["described"], len(found["sound"])), (talk == 1, talk == 2, not talk), title)
+
+    def test_the_parts_of_one_version(self):
+        """Only what each of them has is said of the whole, and that they differ is said as well."""
+        picture = {"streamType": 1, "bitrate": 2000, "colorTrc": "smpte2084"}
+
+        def told(*parts):
+            found = copies.versions(voyage(FIRST))[0]
+            copies.detailed(found, {"Media": [{"id": 1, "Part": [{"exists": True, "Stream": [{**picture, **more}, *({"streamType": 2, "codec": "ac3", "channels": n, "languageCode": s} for s, n in sound), *({"streamType": 3, "languageCode": s} for s in subs)]} if sound is not None else {"exists": True} for more, sound, subs in parts]}]})
+            return [found[k] for k in ("told", "uneven", "hdr", "rate", "sound", "subs")]
+        good = ({}, [("eng", 6), ("fre", 2)], ["eng", "ara"])
+        self.assertEqual(told(good), [True, False, ["hdr10"], 2_000_000, [ENGLISH, ["French", "ac3", 2, False]], ["English", "Arabic"]])
+        self.assertEqual(told(good, good), told(good))
+        self.assertEqual(told(good, ({}, [("rus", 6)], ["eng"])), [True, True, ["hdr10"], 2_000_000, [], ["English"]])
+        self.assertEqual(told(good, ({"colorTrc": "bt709", "bitrate": 900}, [("fre", 6), ("eng", 2)], ["ara", "eng"])), [True, True, [], 900_000, [["English", "ac3", 2, False], ["French", "ac3", 2, False]], ["English", "Arabic"]])
+        self.assertEqual(told(good, ({}, None, []))[0], False)   # one of them was not looked into
 
     def test_the_best_track_is_one_that_exists(self):
         """Each track is held against those in its own language, and not two of them together against one."""
@@ -214,6 +258,8 @@ class Verdicts(unittest.TestCase):
         self.table((
             ("the name says so", ({}, {**SMALL, "name": "Great.Voyage.2010.Extended.720p-GRP"}), "both", ["best", "stays"], "", "+edition"),
             ("both names say so", ({"name": "Great.Voyage.2010.EXTENDED.1080p-GRP"}, {**SMALL, "name": "Great.Voyage.2010.Extended.720p-GRP"}), "one", ["best", "extra"]),
+            ("in two letters", ({"name": "Great.Voyage.2010.Directors.Cut.1080p-GRP"}, {**SMALL, "name": "Great.Voyage.2010.DC.720p-GRP"}), "one", ["best", "extra"]),
+            ("one that nobody here has heard of", ({}, {**SMALL, "name": "Great.Voyage.2010.Rogue.Cut.720p-GRP"}), "both", ["best", "stays"], "", "+edition"),
             ("a picture with depth is another one", ({}, {**LARGE, "name": "Great.Voyage.2010.3D.SBS-GRP"}), "both", ["stays", "best"], "+edition", "+edition")))
         about = {**FILM, "titles": ["The Final Cut"], "year": 2004}
         self.table((("a word of the title is no cut", ({"name": "The.Final.Cut.2004.1080p-GRP"}, {**SMALL, "name": "Cut.720p", "folder": "The Final Cut (2004)"}), "one", ["best", "extra"]),), about)
@@ -228,6 +274,10 @@ class Verdicts(unittest.TestCase):
             ("an article", ({}, {**SMALL, "name": "The.Great.Voyage.2010.720p-GRP"}), "one", ["best", "extra"]),
             ("a word about the cut in both", ({"name": "Great.Voyage.Remastered.2010.1080p-GRP"}, {**SMALL}), "one", ["best", "extra"]),
             ("only the folder says it", ({}, {**SMALL, "name": "film"}), "one", ["best", "extra"]),
+            ("a short name that a group made up", ({}, {**SMALL, "name": "grp-greatvoyage"}), "one", ["best", "extra"]),
+            ("the same without a year", ({}, {**SMALL, "name": "Great Voyage 720p"}), "one", ["best", "extra"]),
+            ("the second part in the folder of the first, without a year", ({}, {**SMALL, "name": "Great Voyage 2 720p"}), "doubt", ["doubt", "doubt"]),
+            ("another film in this folder, without a year", ({}, {**SMALL, "name": "Night.Fear.German.DL.720p-GRP"}), "doubt", ["doubt", "doubt"]),
             ("nothing says it", ({}, {**SMALL, "name": "00001", "folder": "stream"}), "doubt", ["doubt", "doubt"]),
             ("nothing says it, but the server knows it", ({}, {**SMALL, "name": "00001", "folder": "stream", "known": True}), "one", ["best", "extra"])))
         strange = {"name": "Die.Grosse.Reise.2010.1080p-GRP", "folder": "Die grosse Reise (2010)"}
@@ -251,6 +301,13 @@ class Verdicts(unittest.TestCase):
         self.assertEqual(self.judge(one, {**one, "guarded": True})[0]["rows"][0]["guarded"], True)   # it is, by whichever of its names
         found, marks, _ = self.judge(LARGE, one, {**one, "guarded": True, "known": None})
         self.assertEqual((found["verdict"], sorted(marks)), ("both", ["best", "same", "stays"]))
+        for more, code in (({"subs": ["English", "Arabic"]}, "+subtitles"), ({"name": "Great.Voyage.2010.Extended.1080p-GRP"}, "+edition")):   # what only one of its names says is true of the file
+            for names in ((one, {**one, **more}), ({**one, **more}, one)):
+                found, marks, said = self.judge(LARGE, *names)
+                self.assertEqual((found["verdict"], sorted(marks)), ("both", ["best", "same", "stays"]))
+                self.assertIn(code, said[marks.index("stays")])
+        one = {**SMALL, "spot": "1:7", "names": 2}
+        self.assertEqual([self.judge({}, {**one, "real": "/a/x.mkv"}, {**one, "real": other})[0]["frees"] for other in ("/b/x.mkv", "/a/x.mkv")], [2 * GB, 0])   # one way to it through two folders is one name, and then another one is somewhere else
 
     def test_what_would_be_free(self):
         for what, more, frees, unknown in (("nothing else has it", {}, 2 * GB, 0), ("a torrent has it", {"held": True}, 0, 0), ("nobody knows whether one has", {"held": None}, 0, 1), ("it has another name somewhere", {"names": 2}, 0, 0), ("nobody saw how many names it has", {"names": 0, "spot": ""}, 0, 1), ("nobody saw it, and a torrent has it", {"names": 0, "held": True}, 0, 0)):
@@ -318,7 +375,7 @@ class Verdicts(unittest.TestCase):
 
     def test_every_pair_from_both_sides(self):
         """Whatever two or three of them are: one always stays that is there, and for each that is superfluous one that stays has
-        its language, its length and its picture, and none of them is guarded or was not looked into."""
+        its language or is the very same file, its length and its picture, and none of them is guarded or was not looked into."""
         changes = [{}, SMALL, LARGE, {"sound": [RUSSIAN]}, {"sound": [NAMELESS]}, {"guarded": True}, {"guarded": None}, {"seconds": 3300}, {"known": True}, {"known": None}, {"damaged": True}, {"there": None}, {"told": False}, {"subs": []}, {"video": "hevc", "size": 5 * GB}, {"held": None}, {"name": "Great.Voyage.2.2010-GRP"}]
         both = [{**a, **b} for a in changes for b in (changes[0], SMALL, LARGE)]
         for a in both:
@@ -328,7 +385,7 @@ class Verdicts(unittest.TestCase):
                 self.assertTrue(left)
                 for v in (v for v in found["rows"] if v["mark"] == "extra"):
                     self.assertTrue(v["guarded"] is False and v["told"] and found["verdict"] == "one" and not found["why"])
-                    self.assertTrue(any(o["there"] and (o["sound"] == [ENGLISH] or v["sound"] == [RUSSIAN] == o["sound"]) and o["seconds"] >= v["seconds"] and not (o["damaged"] and not v["damaged"]) and copies.lines(o) >= copies.lines(v) for o in left), (a, b))
+                    self.assertTrue(any(o["there"] and (o["sound"] == [ENGLISH] or v["sound"] == [RUSSIAN] == o["sound"] or o["sound"] == v["sound"] and o["size"] == v["size"]) and o["seconds"] >= v["seconds"] and not (o["damaged"] and not v["damaged"]) and copies.lines(o) >= copies.lines(v) for o in left), (a, b))
                     self.assertTrue(v["known"] is False or any(o["sound"] == [ENGLISH] and (copies.lines(o) > copies.lines(v) or o["size"] > 1.2 * v["size"] or v["damaged"] or v["seconds"] < 6000 or o["video"] == "hevc" or v["sound"] == [RUSSIAN]) for o in left), (a, b))
                 self.assertEqual(sum(v["frees"] or 0 for v in found["rows"]), found["frees"])
 
@@ -509,7 +566,7 @@ class Reading(Plexed, unittest.TestCase):
             self.rest.movies[0] = voyage(*(copied(n, f"/data/films/Great Voyage/{name}", size, exists=exists) for n, name in enumerate(names, 1)))
             return [g["versions"] for g in self.seek()["groups"] if g["section"] == "films"]
         (a, b), = found("a.mkv", "b.mkv")
-        self.assertEqual((a["spot"] == b["spot"], bool(a["spot"]), a["names"]), (True, True, 2))
+        self.assertEqual((a["spot"] == b["spot"], bool(a["spot"]), a["names"], a["real"] == b["real"]), (True, True, 2, False))
         (a, c), = found("a.mkv", "c.mkv")
         self.assertEqual((a["spot"] == c["spot"], c["names"], a["there"]), (False, 1, True))
         self.assertEqual(found("a.mkv", "gone.mkv", exists=None), [])
@@ -601,7 +658,7 @@ class Reading(Plexed, unittest.TestCase):
         twice.env, twice.ask, twice.machine = {"PLEX_URL": "x"}, ask, "m"
         book = twice.table(None, lambda line: None)
         self.assertEqual((len(asked), left(book)), (look.CLOSER, 1160 - look.CLOSER))
-        self.assertLess(len(json.dumps(book)), 1200 * 1160)
+        self.assertLess(len(json.dumps(book)), 1300 * 1160)
         began = time.perf_counter()
         copies.sound(book)
         self.assertLess(time.perf_counter() - began, 30)   # a tenth of a second on a fast machine, and nobody waits for it on a slow one
@@ -784,12 +841,38 @@ class Pages(Plexed, test_control.Control):
                 raise Silent("server_silent", "Transmission")
             return sizes(hashes, least)
         with mock.patch.object(keeper, "sizes", side_effect=ask), mock.patch.object(self.desk, "clock", side_effect=lambda: now[0]), mock.patch.object(keeper, "rest", 0):
-            for _ in range(200):
+            for _ in range(900):
                 self.desk.copies.round()
-                now[0] += copies.PAUSE
+                now[0] += 60
         self.assertEqual((self.desk.copies.unread(), set(keeper.rows) - set(self.desk.copies.sizes)), (1, {bad}))
         self.assertEqual(tried[-1], [bad])   # in the end it stands alone
-        self.assertLess(len(tried), 50)   # one for each of those that came back, and few for the others
+        self.assertLess(len(tried), 20)   # those that came back are halved again and again, and it is not asked every few minutes for the one that is left
+
+    def test_it_is_left_alone_while_it_is_silent(self):
+        """Each question that nobody answers keeps it busy for minutes, and doubles the time until the next one."""
+        for n in range(1, 91):
+            self.client.torrents[n] = torrent(n, f"T{n}", size=GB)
+        self.fresh()
+        keeper, now, tried = self.desk.torrents, [time.time()], []
+
+        def ask(hashes, least):
+            now[0] += 150
+            tried.append((now[0], len(hashes)))
+            raise Silent("server_slow", "Transmission")
+        with mock.patch.object(keeper, "sizes", side_effect=ask), mock.patch.object(self.desk, "clock", side_effect=lambda: now[0]), mock.patch.object(keeper, "rest", 0):
+            end = now[0] + 86400
+            while now[0] < end:
+                self.desk.copies.round()
+                now[0] += 5
+        waits = [round(b - a - 150) for (a, _), (b, _) in itertools.pairwise(tried)]
+        self.assertEqual([w // 60 for w in waits[:6]], [1, 2, 4, 8, 16, 32])
+        self.assertTrue(all(3600 <= w < 3610 for w in waits[6:]), waits)
+        self.assertLess(len(tried), 32)
+        self.desk.copies.next = self.desk.torrents.rest = 0
+        now[0] += 86400 * 3
+        with mock.patch.object(self.desk, "clock", side_effect=lambda: now[0]):
+            self.desk.copies.round()
+            self.assertEqual(self.desk.copies.failed, 0)   # and the first answer ends that
 
     def test_what_the_torrents_told_outlives_a_start(self):
         """With hundreds of them it takes hours until all were asked, and a start in between does not begin anew."""

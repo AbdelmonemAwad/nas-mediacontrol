@@ -23,7 +23,7 @@ import os
 import re
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from library_check.rules import LANGUAGE_OF, LANGUAGES, track_language
 
@@ -46,6 +46,7 @@ SLIM = 2             # an episode that needs less than half of the space is wort
 LOUD, FAINT = 1.2e6, 1e5   # bits a second of sound without loss, for each channel, at most and at least
 NOISY, QUIET = 1.6e6, 3e4  # and of any other track as a whole at most, and for each channel at least
 LEAST = 20 * 2**20   # bytes; smaller files of a torrent are no films
+HOUR, DAY = 3600, 86400
 SAVED = 300          # seconds after which what the torrents told is written down again: a start in between shall not ask for all of it once more
 # How far the same data goes beside H.264, at least and at most. Nobody knows it better than that, and where it matters which
 # of the two is true, nobody can say which picture is the better one.
@@ -56,16 +57,24 @@ HEARD = {"truehd": "TrueHD", "dca": "DTS", "opus": "Opus", "vorbis": "Vorbis"}  
 VERDICTS = ("one", "doubt", "both", "same")
 MADE = "/plex versions/"   # copies that Plex made for small devices, in a folder of its own. It looks after them itself
 # What a name says of the cut that is in the file. A copy with another cut is another film to whoever loves it.
-CUTS = {"extended": r"extended", "director": r"director'?s?[ ._-]*(?:cut|edition)", "theatrical": r"theatrical", "unrated": r"unrated|uncut|uncensored", "final": r"final[ ._-]*cut", "ultimate": r"ultimate", "special": r"special[ ._-]*edition", "imax": r"imax", "open": r"open[ ._-]*matte",
-        "3d": r"3d|h?-?sbs|h-?ou", "fan": r"fan[ ._-]*edit", "colour": r"black[ ._-]*(?:and|&)[ ._-]*(?:white|chrome)|colou?ri[sz]ed"}
+CUTS = {"extended": r"extended", "director": r"director'?s?[ ._-]*(?:cut|edition)|dc", "theatrical": r"theatrical", "unrated": r"unrated|uncut|uncensored", "final": r"final[ ._-]*cut", "ultimate": r"ultimate", "special": r"special[ ._-]*edition", "imax": r"imax", "open": r"open[ ._-]*matte",
+        "3d": r"3d|h?-?sbs|h-?ou", "fan": r"fan[ ._-]*edit", "colour": r"black[ ._-]*(?:and|&)[ ._-]*(?:white|chrome)|colou?ri[sz]ed", "other": r"[a-z]+[ ._-]+cut"}
 CUT = re.compile("|".join(rf"(?P<c{n}>(?<![^\W_])(?:{pattern})(?![^\W_]))" for n, pattern in enumerate(CUTS.values())), re.I)
 # What stands behind a title that has no year: what a file is made of, and no word of a title.
 MADE_OF = re.compile(r"\d{3,4}[pi]|4k|uhd|hdr\w*|dv|sdr|blu|bluray|bdrip|brrip|bdremux|remux|web|webdl|webrip|hdtv|hdrip|dvd\w*|xvid|divx|[xh]26[45]|hevc|avc|av1|aac|ac3|dts|multi|dual|proper|repack|cd\d?|part")
 # Words that can stand between a title and its year, and make no other title of it.
-MEANT = {"extended", "directors", "director", "s", "cut", "edition", "theatrical", "unrated", "uncut", "uncensored", "final", "ultimate", "special", "imax", "open", "matte", "3d", "remastered", "restored", "remaster", "criterion", "anniversary", "limited", "the", "in", "4k", "uhd", "version"}
+MEANT = {"extended", "directors", "director", "s", "cut", "edition", "theatrical", "unrated", "uncut", "uncensored", "final", "ultimate", "special", "imax", "open", "matte", "3d", "remastered", "restored", "remaster", "criterion", "anniversary", "limited", "the", "in", "4k", "uhd", "version", "dc", "international", "producers", "alternate"}
+# In a name without a year a title ends at the latest where one of these stands, or the name of a language.
+ENDS = re.compile(r"internal|dubbed|subbed|dl|complete|retail|hybrid|10bit|ddp?\d*|nf|amzn|dsnp|hmax|itunes|season|sample|ts|cam|hdcam|\w*rip|ws|fs|pal|ntsc|vostfr|truefrench|ita|eng|ger|fre|spa|rus|\w*subs?")
+NOTHING = {"film", "movie", "video", "feature", "main", "title", "disc", "disk", "stream"}   # names that say nothing
 EPISODE = re.compile(r"(?<![^\W_])s(\d{1,4})[ ._-]*e(\d{1,4})((?:[ ._]?-?[ ._]?e\d{1,4}|-\d{1,3}(?![\dpi]))*)|(?<![^\W_])(\d{1,2})x(\d{2,3})(?![^\W_])", re.I)
 SEASON = re.compile(r"(?:season|series|staffel|saison|temporada|s)[ ._-]*\d+|specials?", re.I)
-SPOKEN = re.compile(r"comment|descri", re.I)   # somebody who talks about the film, or who tells what is to be seen, is not its sound
+# Somebody who talks about the film, or who tells what is to be seen, is not its sound, and neither is the music alone.
+DESCRIBED = re.compile(r"descri|deskri|beschreib|h\u00f6rfilm|impaired|\u043e\u043f\u0438\u0441\u0430\u043d|\u0442\u0438\u0444\u043b\u043e|\u89e3\u8bf4|\u89e3\u8aaa|\u0648\u0635\u0641", re.I)
+SPOKEN = re.compile(r"com+ent|kom+ent|\bscore\b|isolated|music only|yorum|\u043a\u043e\u043c\u043c\u0435\u043d\u0442|\u8bc4\u8bba|\u8a55\u8ad6|\u89e3\u8aac|\u30b3\u30e1\u30f3\u30bf\u30ea\u30fc|\u062a\u0639\u0644\u064a\u0642|" + DESCRIBED.pattern, re.I)
+# Languages that go by the name of a larger one in most tables, and are another one to whoever listens; and such as no table here has.
+OWN = {"yue": "Cantonese", "nan": "Min Nan Chinese", "bos": "Bosnian", "bs": "Bosnian", "kan": "Kannada", "kn": "Kannada", "may": "Malay", "msa": "Malay", "ms": "Malay", "geo": "Georgian", "kat": "Georgian", "ka": "Georgian", "alb": "Albanian", "sqi": "Albanian", "sq": "Albanian"}
+CANTON = re.compile(r"canton|\u7ca4|\u7cb5|\u5ee3\u6771|\u5e7f\u4e1c", re.I)
 
 
 # ---- out of the answers of Plex and of the servers
@@ -78,7 +87,10 @@ def tail(path) -> str:
 def tongue(stream) -> str:
     """The language of a track by its name, its code when it has none here, or "" when it tells none."""
     tag = str(stream.get("languageCode") or stream.get("languageTag") or stream.get("language") or "").strip().lower()
-    return "" if tag in ("", "und", "unknown", "zxx", "mis", "mul", "qaa") else LANGUAGE_OF.get(track_language(tag) or "") or words(tag, 20)
+    if tag in ("", "und", "unknown", "zxx", "mis", "mul", "qaa"):
+        return ""
+    name = OWN.get(re.split(r"[-_ (]", tag, maxsplit=1)[0]) or LANGUAGE_OF.get(track_language(tag) or "") or words(tag, 20)
+    return OWN["yue"] if name == "Chinese" and CANTON.search(f"{stream.get('title') or ''} {stream.get('languageTag') or ''}".replace("yue", "canton")) else name
 
 
 def _numbered(name) -> tuple:
@@ -106,7 +118,7 @@ def versions(entry) -> list:
             continue
         length = m.get("duration") or sum(p.get("duration") or 0 for p in parts)
         one = {"path": parts[0]["file"], "files": [[p["file"], p.get("size") or 0] for p in parts], "size": sum(p.get("size") or 0 for p in parts), "seconds": round(length / 1000), "width": m.get("width") or 0, "height": m.get("height") or 0, "video": str(m.get("videoCodec") or "").lower()[:20], "frames": str(m.get("videoFrameRate") or "").lower()[:10],
-               "media": [m.get("id")], "hdr": [], "rate": 0, "sound": [], "talk": 0, "subs": [], "forced": [], "told": False, "there": None, "other": False, "spot": "", "since": 0, "names": 0, "holds": []}
+               "media": [m.get("id")], "hdr": [], "rate": 0, "sound": [], "talk": 0, "described": 0, "subs": [], "forced": [], "uneven": False, "told": False, "there": None, "other": False, "spot": "", "real": "", "since": 0, "names": 0, "holds": []}
         rest, numbers = _numbered(re.sub(r"\.\w+$", "", tail(one["path"])))
         if numbers:
             rest = re.split(r"[/\\]+", one["path"])[:-2], rest, len(numbers)
@@ -124,21 +136,37 @@ def versions(entry) -> list:
 
 def detailed(version, entry):
     """Puts in what only the page of one title in Plex tells: the picture, the sound and the subtitles of each file, and
-    whether the file is still there."""
-    mine = [m.get("Part") or [{}] for m in entry.get("Media") or () if m.get("id") in version["media"]]
-    there, streams = [p.get("exists") for parts in mine for p in parts], [s for parts in mine for s in parts[0].get("Stream") or ()]
+    whether the file is still there. One that lies in several files has only what each of them has."""
+    parts = [p for m in entry.get("Media") or () if m.get("id") in version["media"] for p in m.get("Part") or [{}]]
+    there = [p.get("exists") for p in parts]
     version["there"] = False if any(x in (False, 0, "0") for x in there if x is not None) else True if there and None not in there else None
+    told = [_told(p) for p in parts]
+    if not told or None in told:
+        return
+    first, every = told[0], version["size"] * 8 / version["seconds"] if version["seconds"] else 0
+    uneven = any({*map(str, t[k])} != {*map(str, first[k])} for t in told for k in ("hdr", "subs", "forced")) or any((t["talk"], t["described"], {s[0] for s in t["sound"]}) != (first["talk"], first["described"], {s[0] for s in first["sound"]}) for t in told)
+    if len(told) > 1:   # of each language the best track in the file that has the poorest one
+        names = dict.fromkeys(s[0] for s in first["sound"] if all(any(s[0] == o[0] for o in t["sound"]) for t in told))
+        first = {**first, **{k: [x for x in first[k] if all(x in t[k] for t in told)] for k in ("hdr", "subs", "forced")}, **{k: min(t[k] for t in told) for k in ("talk", "described")}, "rate": min(t["rate"] for t in told),
+                 "sound": [min((max((s for s in t["sound"] if s[0] == name), key=_good) for t in told), key=_good) for name in names]}
+    version.update(first, told=True, uneven=uneven, rate=first["rate"] if 0 < first["rate"] <= 1.05 * every else 0)
+
+
+def _told(part) -> dict | None:
+    """What is in one file, or None when Plex did not look into it."""
+    streams = part.get("Stream") or ()
     picture = next((s for s in streams if s.get("streamType") == 1), None)
     if not picture:
-        return
+        return None
     bright = {"smpte2084": ["hdr10"], "arib-std-b67": ["hlg"]}.get(str(picture.get("colorTrc")), [])
-    if picture.get("DOVIPresent"):   # some of these show wrong colours on a device that does not know them, and some are HDR10 as well
-        bright = ["dv", *(bright if picture.get("DOVIBLCompatID") not in (0, "0") else [])]
+    if picture.get("DOVIPresent"):   # some of these show wrong colours on a device that does not know them, and some are HDR10 as well. Where nobody told which, it is none
+        bright = ["dv", *(bright if picture.get("DOVIBLCompatID") not in (None, 0, "0") else [])]
     sound, subs = ([s for s in streams if s.get("streamType") == n] for n in (2, 3))
-    told = [s for s in sound if not SPOKEN.search(f"{s.get('title') or ''} {s.get('extendedDisplayTitle') or ''}")]
-    rate, every = int(picture.get("bitrate") or 0) * 1000, version["size"] * 8 / version["seconds"] if version["seconds"] else 0
-    version.update(told=True, hdr=bright, rate=rate if 0 < rate <= 1.05 * every else 0, sound=[[tongue(s), str(s.get("codec") or "").lower()[:20], s.get("channels") or 0, _lossless(s)] for s in told], talk=len(sound) - len(told),
-                   subs=list(dict.fromkeys(tongue(s) for s in subs if not s.get("forced"))), forced=list(dict.fromkeys(tongue(s) for s in subs if s.get("forced"))))
+    called = {id(s): f"{s.get('title') or ''} {s.get('extendedDisplayTitle') or ''}" for s in sound}
+    spoken = [s for s in sound if SPOKEN.search(called[id(s)])]
+    seen = sum(bool(DESCRIBED.search(called[id(s)])) for s in spoken)
+    return {"hdr": bright, "rate": int(picture.get("bitrate") or 0) * 1000, "sound": [[tongue(s), str(s.get("codec") or "").lower()[:20], s.get("channels") or 0, _lossless(s)] for s in sound if s not in spoken], "talk": len(spoken) - seen, "described": seen,
+            "subs": list(dict.fromkeys(tongue(s) for s in subs if not s.get("forced"))), "forced": list(dict.fromkeys(tongue(s) for s in subs if s.get("forced")))}
 
 
 def _lossless(stream) -> bool:
@@ -154,7 +182,7 @@ def key_of(kind, season, episode, rows) -> str:
 
 def look_at(version, folders):
     """Whether the files are still there, and which place on the disk they have: two names of one place are one file."""
-    spots, ties, since = [], 0, 0
+    spots, real, ties, since = [], [], 0, 0
     for path, size in version["files"]:
         here = store.here(path, folders)
         try:
@@ -169,8 +197,9 @@ def look_at(version, folders):
             version.update(there=None, other=True)
             return
         spots.append(f"{about.st_dev}:{about.st_ino}" if about.st_ino else "")   # some shares number nothing
+        real.append(os.path.realpath(here))
         ties, since = max(ties, about.st_nlink), max(since, round(about.st_ctime))
-    version.update(there=True, spot=" ".join(spots) if all(spots) else "", since=since, names=ties)
+    version.update(there=True, spot=" ".join(spots) if all(spots) else "", real="\n".join(real), since=since, names=ties)
 
 
 class Index:
@@ -274,12 +303,30 @@ def episodes_in(name):
     return int(found[1]), frozenset(out)
 
 
+def _loose(name, known) -> str:
+    """The title in the name of a file that has no year, when it is another one than that of the film: the second part can lie
+    in the folder of the first. Short names, which groups make up for their files, say nothing."""
+    out, end = [], 0
+    for m in re.finditer(r"[^\W_]+", name):
+        low = m[0].casefold()
+        if MADE_OF.fullmatch(low) or ENDS.fullmatch(low) or m[0].title() in LANGUAGES:
+            break
+        out.append(m[0])
+        end = m.end()
+    title, words_ = _plain(" ".join(out)), {w for k in known for w in k.split()}
+    if not title or _fits(title, known) or title in NOTHING or title.isdigit() or re.fullmatch(r"[^\s._-]+(?:-[^\s._-]+)+", name[:end]):
+        return ""
+    return "" if len(out) == 1 and (title in words_ or not out[0][0].isupper()) else title
+
+
 def _named(version, about, known) -> tuple:
     """(what its name calls it, the year in it or 0, the season and the episodes in it or None). The name of the file goes
     before that of its folder."""
     name, folder = _bare(version["path"])
     if about["season"] is None:
         title, year = next((found for text in (name, folder) if (found := insights.named(text))[0]), ("", 0))
+        if title and not insights.named(name)[0] and (other := _loose(name, known)):
+            return other, year, None
         if not title and any(text == k or text.startswith(k + " ") and ((word := text[len(k):].split()[0]) in MEANT or MADE_OF.fullmatch(word)) for k in known for text in (_plain(name), _plain(folder))):
             title = known[0]
         return _plain(title), year, None
@@ -344,7 +391,7 @@ def flow(v) -> tuple:
     of everything together is known, and what its sound needs of that is between what such tracks have at least and at most."""
     if v["rate"]:
         return v["rate"], v["rate"]
-    loud, faint = (sum(n) for n in zip((0, 0), *((LOUD * max(s[2], 1), FAINT * s[2]) if s[3] else (NOISY, QUIET * s[2]) for s in v["sound"]), (NOISY * v["talk"], 0)))
+    loud, faint = (sum(n) for n in zip((0, 0), *((LOUD * max(s[2], 1), FAINT * s[2]) if s[3] else (NOISY, QUIET * s[2]) for s in v["sound"]), (NOISY * (v["talk"] + v["described"]), 0)))
     return max(0, _every(v) - loud), max(0, _every(v) - faint)
 
 
@@ -358,7 +405,7 @@ def richer(a, b) -> tuple:
     same way. With the same sound in both the whole files say it."""
     if not a["seconds"] or not b["seconds"] or not b["size"]:
         return 0, float("inf")
-    alike = not (a["rate"] and b["rate"]) and a["talk"] == b["talk"] and sorted(s[1:] for s in a["sound"]) == sorted(s[1:] for s in b["sound"])
+    alike = not (a["rate"] and b["rate"]) and a["talk"] + a["described"] == b["talk"] + b["described"] and sorted(s[1:] for s in a["sound"]) == sorted(s[1:] for s in b["sound"])
     (least, most), (fewest, highest) = [(_every(v), _every(v)) if alike else flow(v) for v in (a, b)]
     (low, high), (few, many) = [WEIGHT.get(v["video"], (1, 1)) if a["video"] != b["video"] else (1, 1) for v in (a, b)]
     return least * low / (highest * many) if highest else 0, most * high / (fewest * few) if fewest else float("inf")
@@ -425,10 +472,11 @@ def heard(v, language) -> str:
 
 def _unmatched(b, a):
     """(a track of `b` that no track of `a` in the same language is as good as, the best of those), or None. A language that `a`
-    has not at all is another matter, and one that is not named can be any of them."""
+    has not at all is another matter, and one that is not named can be any of them. Of a sound that comes from all sides one
+    channel more or less makes no better one."""
     for track in sorted(b["sound"], key=_good, reverse=True):
         beside = [s for s in a["sound"] if not track[0] or _alike(s[0], track[0])]
-        if beside and not any(s[2] + 1 >= track[2] and (s[3] or not track[3]) for s in beside):
+        if beside and not any((s[2] >= track[2] or track[2] > 5 and s[2] + 1 >= track[2]) and (s[3] or not track[3]) for s in beside):
             return track, max(beside, key=_good)
     return None
 
@@ -463,10 +511,13 @@ def beyond(b, a, about) -> tuple:
         sure["alone"] = {"episodes": _places(b["holds"])}
     original, other = speaks(b, language), speaks(a, language)
     mine, theirs = [list(dict.fromkeys(filter(None, (s[0] for s in v["sound"])))) for v in (b, a)]
-    unnamed = any(not s[0] for s in b["sound"])
+    twins = _twins(a, b)
+    unnamed = any(not s[0] for s in b["sound"]) and not twins
+    if b["uneven"]:
+        maybe["parts_differ"] = {}
     if original and not other:
         sure["original"] = {"language": language}
-    elif original is None and not other and (unnamed or not b["sound"] or language and not set(mine) <= set(theirs)):
+    elif original is None and not other and not twins and (unnamed or not b["sound"] or language and not set(mine) <= set(theirs)):
         if language:
             maybe["maybe_original"] = {"language": language}
         else:
@@ -474,11 +525,11 @@ def beyond(b, a, about) -> tuple:
     more = [name for name in mine if name not in theirs and not (original and LANGUAGES.get(name, frozenset()) & LANGUAGES[language])]
     if more:
         sure["more_sound"] = {"languages": more}
-    elif unnamed and not maybe.keys() & {"maybe_original", "sound_unsure"} and not (other and len(a["sound"]) == len(b["sound"]) == 1):   # the only track of a film is its sound in the original language or a dub, and the other one has the original
+    elif unnamed and not maybe.keys() & {"maybe_original", "sound_unsure"}:   # also the only one: it can be a dub, and that is a language of its own
         maybe["unnamed_sound"] = {}
     if found := _unmatched(b, a):
         sure["better_sound"] = {"has": _called(found[0]), "other": _called(found[1])}
-    if b["talk"] and not a["talk"]:
+    if b["talk"] > a["talk"] or b["described"] > a["described"]:
         sure["commentary"] = {}
     if lines(b) > lines(a):
         sure["sharper"] = {"has": sharp(b), "other": sharp(a)}
@@ -499,13 +550,15 @@ def beyond(b, a, about) -> tuple:
             sure["slim"] = {"bytes": a["size"] - b["size"]}
         elif lines(a) > 1080:
             sure["wished"] = {}
-    read = [name for name in b["subs"] if name and name not in a["subs"]]
-    if read or b["subs"] and not a["subs"]:
+    read = [name for name in b["reads"] if name and name not in a["reads"]]
+    if read or b["reads"] and not a["reads"]:
         sure["subtitles"] = {"languages": read}
-    elif "" in b["subs"] and "" not in a["subs"]:
+    elif "" in b["reads"] and not (twins and a["reads"] == b["reads"]):   # also when the other one has such as well: nobody knows that they are the same
         maybe["unnamed_subtitles"] = {}
-    if signs := [name for name in b["forced"] if name and name not in (*a["forced"], *a["subs"])]:
+    if signs := [name for name in b["signs"] if name and name not in (*a["signs"], *a["reads"])]:
         sure["forced"] = {"languages": signs}
+    elif "" in b["signs"] and not (twins and a["signs"] == b["signs"]):
+        maybe["unnamed_subtitles"] = {}
     if b["holds"] == a["holds"]:   # one episode and a file with two of them have two lengths, and that says nothing
         if apart(a, b):
             full, rest = whole(b, about), whole(a, about)
@@ -522,6 +575,12 @@ def beyond(b, a, about) -> tuple:
     if b["known"] is not False and not _proven(a, b, about):
         maybe["server_knows" if b["known"] else "server_unsure"] = {}
     return sure, maybe
+
+
+def _twins(a, b) -> bool:
+    """Whether two files are one and the same, copied to another place: what one of them does not say of its sound is the same
+    in the other one."""
+    return bool(b["size"]) and all(a[k] == b[k] for k in ("size", "seconds", "width", "height", "video", "frames", "sound", "talk", "described"))
 
 
 def _minutes(a, b) -> int:
@@ -587,13 +646,13 @@ def judge(about, rows) -> dict:
     that a superfluous one has. `frees` is what the disk would have more without it, None when nobody knows."""
     doubts, named = strangers(rows, about)
     doubts.update({"changed": {}} if about.get("changed") else {})
-    rows = [{**v, "n": n, "named": sure, "cuts": cuts_in(v, about), "why": [], "mark": "", "frees": 0, "beside": None} for n, (v, sure) in enumerate(zip(rows, named))]
+    rows = [{**v, "n": n, "named": sure, "cuts": cuts_in(v, about), "reads": v["subs"], "signs": v["forced"], "why": [], "mark": "", "frees": 0, "beside": None} for n, (v, sure) in enumerate(zip(rows, named))]
     for v in rows:
         found = episodes_in(_bare(v["path"])[0]) if about["season"] is not None else None
         v["holds"] = frozenset() if about["season"] is None else frozenset((s, e) for s, e in ((about["season"], about["episode"]), *v["holds"], *(((found[0], e) for e in found[1]) if found else ())) if e is not None)   # a show that goes by the day has no numbers
         v["several"] = max(1, len(v["holds"]))
         v["full"] = not any(apart(v, o) and v["seconds"] < o["seconds"] and whole(o, about) for o in rows)
-        doubts.update({"no_length": {}} if not v["seconds"] else {}, **({"untold": {}} if not v["told"] or not v["width"] else {}))
+        doubts.update({"no_length": {}} if not v["seconds"] else {}, **({"untold": {}} if not (v["told"] and v["width"] and v["height"] and v["video"] and all(s[2] for s in v["sound"])) else {}))
         if v["other"]:   # all that is known is about a file that is not there any more
             doubts["other_file"] = {}
     files, heads = [], []
@@ -611,7 +670,8 @@ def judge(about, rows) -> dict:
             one = next((x for x in (True, None) if x in [v[fact] for v in names]), False)
             for v in names:
                 v[fact] = one
-        head.update(holds=frozenset().union(*(v["holds"] for v in names)), others=len(others))
+        head.update({k: frozenset().union(*(v[k] for v in names)) for k in ("holds", "cuts")}, others=len({v["real"] or v["path"] for v in names}) - 1)
+        head.update({k: list(dict.fromkeys(x for v in names for x in v[k])) for k in ("reads", "signs")})   # subtitles can lie beside one of the names alone
         heads.append(head)
         for v in others:
             v.update(mark="same", why=[{"code": "same", "good": None}])
@@ -704,7 +764,7 @@ class Copies:
         self.lock = threading.RLock()
         self.table, self.stamp, self.made, self.looked, self.library, self.turn = {}, None, (None, []), None, None, 0
         self.sizes, self.changed, self.next, self.later, self.closed = self._kept(), False, 0, {}, False   # `sizes`: {hash of a torrent: the sizes of its larger files}
-        self.began, self.saved = None, 0
+        self.began, self.saved, self.failed, self.mute = None, 0, 0, Counter()   # how often in a row no answer came, and how often for a torrent
         self.trouble = lambda words: None   # the log of the package, once the pages are served
 
     @property
@@ -800,10 +860,11 @@ class Copies:
                     found.update(n for word in (name, *map(str.casefold, _bare(path))) for n in by_name.get(word, ()))
                 least = min(size for _, size in v["files"])
                 whose, usenet = tuple(sorted(n for n in found if rows[n]["guarded"])), bool(line) and line["kind"] == "usenet"
-                told = known and (least >= LEAST or usenet)   # of a smaller file no torrent is asked
-                guarded = True if whose or line and line["guarded"] else False if told and dark < least or usenet and not keeper.ready() else None
+                told = known and least >= LEAST   # of a smaller file no torrent is asked
+                private = bool(line) and (line["guarded"] or line["private"] and not line["site"])   # it was seen that it is a private one, and nobody wrote down which
+                guarded = True if whose or private else False if told and dark < least or usenet and not keeper.ready() else None
                 held = True if found else False if told and dim < least or usenet and not keeper.ready() else None
-                yield guarded, held, tuple(sorted(found)), sure, whose + (("",) if line and line["guarded"] else ()), (server, v["file"]) in faulty
+                yield guarded, held, tuple(sorted(found)), sure, whose + (("",) if private else ()), (server, v["file"]) in faulty
 
     # ---- which files a torrent has
 
@@ -820,10 +881,11 @@ class Copies:
         as long as there are no copies that it would matter for."""
         keeper, now = self.desk.torrents, self.desk.clock()
         self.began = now if self.began is None or self.began > now else self.began   # the clock can be set back
-        if self.closed or now - self.began < CALM or not keeper.ready() or now < max(self.next, keeper.rest) and self.next - now <= LATER or not self.groups():
+        if self.closed or now - self.began < CALM or not keeper.ready() or now < max(self.next, keeper.rest) and self.next - now <= HOUR or not self.groups():
             return
         rows, era = keeper.rows, keeper.era
-        new = [n for n in rows if n not in self.sizes and not 0 < self.later.get(n, 0) - now <= LATER][:FILLED]
+        new = sorted((n for n in rows if n not in self.sizes and not 0 < self.later.get(n, 0) - now <= 2 * DAY), key=lambda n: self.mute[n])
+        new = [n for n in new if self.mute[n] == self.mute[new[0]]][:max(1, FILLED >> self.mute[new[0]])] if new else []
         if not new:
             return self._save(rows)
         if keeper._server().at:   # somebody waits for a long answer of it
@@ -831,10 +893,14 @@ class Copies:
         began = time.monotonic()
         try:
             found = keeper.sizes(new, LEAST)
-        except Silent:   # it may be one of these that it cannot answer for, so they come back one after the other, and the next are others
-            self.next = now + LATER / 10
-            self.later.update({h: now + LATER / 2 + n * PAUSE for n, h in enumerate(new)})
+        except Silent:   # it may be one of these that it cannot answer for, so the next are others, and these come back later and in smaller parts
+            now = self.desk.clock()   # it can have taken minutes
+            self.next, self.failed = now + min(HOUR, LATER / 10 * 2**min(self.failed, 9)), self.failed + 1
+            for h in new:
+                self.later[h] = now + min(DAY, LATER / 2 * 2**min(self.mute[h], 9))
+            self.mute.update(new)
             return
+        self.failed, now = 0, self.desk.clock()
         self.next = now + min(LATER, max(PAUSE, TIMES * (time.monotonic() - began)))
         if era == keeper.era:
             with self.lock:
@@ -850,6 +916,8 @@ class Copies:
             return
         with self.lock:
             self.sizes, self.changed, self.saved = {n: sizes for n, sizes in self.sizes.items() if n in rows}, False, self.desk.clock()
+            self.mute = Counter({n: many for n, many in self.mute.items() if n in rows and n not in self.sizes})
+            self.later = {n: at for n, at in self.later.items() if n in rows and n not in self.sizes}
         store.write(self.desk._path("torrent-files.json"), json.dumps({"format": FORMAT, "sizes": self.sizes}, separators=(",", ":")))
 
     def unread(self) -> int:

@@ -55,6 +55,9 @@ class Facts(unittest.TestCase):
             if told:
                 Memory().take(told)
 
+    def test_a_date_that_was_never_set(self):
+        self.assertEqual([origins.when(text) for text in ("0001-01-01T00:00:00Z", "1970-01-01T00:01:00Z", "x", None)], [0, 60, 0, 0])
+
     def test_the_page_of_a_release(self):
         """Without what stands behind it and without a login. A path that may have a key in it is no page to tell of."""
         for address, page, site in (("https://example.org/torrents/12345", "https://example.org/torrents/12345", "example.org"), (f"https://www.example.org/t/the-film-of-the-year-2019-1080p?authkey={KEY}#x", "https://www.example.org/t/the-film-of-the-year-2019-1080p", "example.org"),
@@ -64,6 +67,8 @@ class Facts(unittest.TestCase):
                                     ("javascript:alert(1)", "", ""), ("magnet:?xt=urn:btih:00", "", ""), ("https://example.org/a b", "", "example.org"), ("https://exa\"mple.org/", "", ""), ("https://example.org:port/", "", ""), ("", "", ""), (None, "", ""), (5, "", ""),
                                     (f"https://{'0a1b2c3d' * 4}.example.org/torrents/71?x=1", "", "example.org"), ("https://t-sfjguqnbgdmlpqrstuvwxyz.example.org/torrents/71", "", "example.org"), ("https://www.averyveryverylongnameofasite.org/t/1", "https://www.averyveryverylongnameofasite.org/t/1", "averyveryverylongnameofasite.org"),
                                     ("https://example.org/torrents/12/sfJgUNgdMl-EGO7d9GtjIqSMzE-m4BLV", "", "example.org"), ("https://example.org/t/aB3dE9_xY-", "", "example.org"),
+                                    ("https://example.org/t/%2561%2531b2c3d4e5f6a7b8", "", "example.org"), ("https://example.org/t/%25252561", "", "example.org"), ("https://example.org/t/a1B2-c3D4-e5F6-g7H8", "", "example.org"), ("https://example.org/t/x9k2-7pq4-m3n8", "", "example.org"),
+                                    ("https://example.org/t/Night.Fear.2019.2160p.HDR10.DV.DDP5.1.x265.10bit-GRP", "https://example.org/t/Night.Fear.2019.2160p.HDR10.DV.DDP5.1.x265.10bit-GRP", "example.org"), ("https://example.org/t/the-2nd-part-of-it-cd1-cd2-cd3", "https://example.org/t/the-2nd-part-of-it-cd1-cd2-cd3", "example.org"),
                                     ("https://example.org/t/A.Show.S01E02E03.1080p.BluRay.TrueHD7.1.HDR10Plus.x264-GRP", "https://example.org/t/A.Show.S01E02E03.1080p.BluRay.TrueHD7.1.HDR10Plus.x264-GRP", "example.org")):
             with self.subTest(address=address):
                 self.assertEqual((page_of(address), origins.site_in(address)), (page, site))
@@ -798,6 +803,34 @@ class Rounds(Place):
         self.assertEqual(set(loads) - self.mine.told, {bad})
         self.assertEqual(tried[-1], [bad])   # in the end it stands alone, and is asked for once each time
 
+    def test_what_failed_before_is_asked_for_apart(self):
+        """A part with one that failed again and again in it is no larger than that one may be, and the others are not in it."""
+        ours = {hashed(n): {"site": "example.org", "private": False, "labels": [], "folder": "/d", "name": f"T{n}"} for n in range(1, 121)}
+        keeper = mock.Mock(rows=ours, pages_of=mock.Mock(side_effect=lambda hashes: dict.fromkeys(hashes, "")))
+        self.mine.mute.update({hashed(n): 3 for n in range(1, 21)})
+        with mock.patch.object(self.desk, "torrents", keeper), mock.patch.object(self.mine, "book", return_value=mock.Mock(loads={"radarr": {h: [None] * len(origins.LOAD) for h in ours}})):
+            self.mine._torrents("radarr")
+        self.assertEqual([len(a.args[0]) for a in keeper.pages_of.call_args_list], [100, 12, 8])
+
+    def test_it_leaves_transmission_time_for_others(self):
+        """Between two questions, and it asks no further once it was ended."""
+        ours = {hashed(n): {"site": "example.org", "private": False, "labels": [], "folder": "/d", "name": f"T{n}"} for n in range(1, 301)}
+        slept, clock = [], [0]
+
+        def pages(hashes):
+            clock[0] += 4 if clock[0] else 60
+            return dict.fromkeys(hashes, "")
+        keeper = mock.Mock(rows=ours, pages_of=mock.Mock(side_effect=pages))
+        with mock.patch.object(self.desk, "torrents", keeper), mock.patch.object(self.mine, "book", return_value=mock.Mock(loads={"radarr": {h: [None] * len(origins.LOAD) for h in ours}})), mock.patch.object(origins.time, "sleep", slept.append), mock.patch.object(origins.time, "monotonic", lambda: clock[0]):
+            self.mine._torrents("radarr")
+            self.assertEqual((keeper.pages_of.call_count, slept), (3, [origins.PATIENCE, 4 * origins.SHARE]))
+            self.mine.told.clear()
+            slept.clear()
+            with mock.patch.object(origins.time, "sleep", lambda seconds: setattr(self.mine, "ended", True)):
+                self.mine._torrents("radarr")
+        self.assertEqual(keeper.pages_of.call_count, 4)
+        self.mine.ended = False
+
     def test_the_program_itself(self):
         """Once as the desk does it, with what the torrents say. The pause after an answer is as long as it really is."""
         self.films.came(1, 10, "Handed.Over-GRP")
@@ -862,6 +895,31 @@ class LeftOut(Place):
             self.assertNotRegex(self.told(), "(?i)secret|veil(?!ed\\b)|veiled-site|mine-only")
         self.assertEqual((self.of(10)["site"], self.of(20)["site"]), ("example.org", "example.net"))
 
+    def test_one_that_left_before_it_was_read(self):
+        """Its label stood nowhere but in Transmission, and is remembered until it is in the book."""
+        self.read()
+        self.desk.settings["veil"] = ["mine-only"]
+        self.desk.origins.round()   # which looks at the list every few seconds
+        del self.client.torrents[1]
+        self.desk.torrents.all(self.now + 1, 0)
+        self.assertNotRegex(self.told(), "(?i)secret|veiled-site|mine-only")
+        self.learnt()
+        self.now += 2 * DAY   # and from then on the book knows it
+        self.desk.torrents.all(self.now, 0)
+        self.assertEqual((self.of(10)["release"], self.of(10)["before"]), ("Film.1080p-NEW", None))
+        self.assertEqual(self.desk.origins._seen().keys(), {hashed(2), hashed(3)})
+
+    def test_one_that_was_taken_in_without_a_number(self):
+        """Nobody knows the download of it, so nobody knows whether it was left out."""
+        self.films.grabbed(4, "Secret.Third-VEIL", of=3, site="veiled-site.example")
+        del self.films.came(4, 29, "Secret.Third-VEIL", of=3)["data"]["fileId"]
+        self.films.left("Secret.Third-VEIL", of=3)
+        self.films.came(5, 30, "Film.Three-NEW", of=3)
+        self.read()
+        self.assertEqual(self.of(30)["before"]["name"], "Secret.Third-VEIL.mkv")
+        self.desk.settings["veil"] = ["mine-only"]
+        self.assertIsNone(self.of(30)["before"])
+
     def test_before_transmission_has_told_anything(self):
         """Nobody knows it then of one that was not seen yet. Once there is an answer, one that is not in it is told."""
         self.read()
@@ -921,7 +979,7 @@ class Table(Place):
         self.finding(4)
         page = self.page()
         self.assertEqual([r["site"] for r in page["rows"]], ["example.org", "example.com"])
-        self.assertEqual(page["rows"][0], {"site": "example.org", "kind": "torrent", "private": False, "guarded": False, "all": 5, "came": 3, "has": 3, "files": 3, "replaced": 0, "removed": 0, "failed": 1, "danger": 1, "suspect": 0, "last": self.films.at - 120, "hangs": {"packed": 1, "sample": 1}})   # of the two that hang one is in the history
+        self.assertEqual(page["rows"][0], {"site": "example.org", "kind": "torrent", "private": False, "guarded": False, "all": 5, "came": 3, "has": 3, "files": 3, "replaced": 0, "removed": 0, "failed": 1, "danger": 1, "suspect": 0, "danger_open": 1, "suspect_open": 0, "last": self.films.at - 120, "hangs": {"packed": 1, "sample": 1}})   # of the two that hang one is in the history
         self.assertEqual((page["few"], page["least"], page["nameless"], page["hidden"]), (1, 3, None, []))   # two downloads say nothing about a site
         self.assertEqual(page["files"], {"all": 6, "known": 5, "no_site": 0, "by_hand": 0, "before": 1, "unread": 0})
         self.assertEqual([(h["server"], h["read"], h["at"], h["since"], h["reading"], h["said"]) for h in page["histories"]], [("radarr", True, self.now, START + 60, False, ""), ("sonarr", True, self.now, START + 60, False, "")])
@@ -987,8 +1045,9 @@ class Table(Place):
         self.assertEqual((self.rows()["example.org"]["all"], self.rows()["example.org"]["danger"]), (5, 1))
         self.house.queue = []
         self.desk.shelf.asked = 0
+        self.assertEqual(self.rows()["example.org"]["danger_open"], 1)
         self.desk.threats.acted("dropped", hashed(50))
-        self.assertEqual((self.rows()["example.org"]["all"], self.rows()["example.org"]["danger"]), (5, 1))
+        self.assertEqual((self.rows()["example.org"]["all"], self.rows()["example.org"]["danger"], self.rows()["example.org"]["danger_open"]), (5, 1, 0))   # and its line leads to those that are gone
         self.now += OPEN + DAY   # by then it may be among those that are only counted
         self.assertEqual((self.rows()["example.org"]["all"], self.rows()["example.org"]["danger"]), (4, 1))
 
@@ -1003,6 +1062,13 @@ class Table(Place):
             self.assertEqual(set(told), set(line()))
         self.assertLess(set(line()), set(self.of(10)))
         self.assertEqual(self.desk.threats.page(site="example.net")["count"], 1)
+
+    def test_what_was_found_in_a_section_that_is_hidden(self):
+        """Also of a download that has left the queue, and that only its history knows the server of."""
+        self.finding(21, server="", labels=[])
+        for shown, hidden in ((True, ""), (False, "section_off")):
+            self.desk.settings["sections"] = {"films": True, "series": shown}
+            self.assertEqual([(f["section"], f["hidden"]) for f in self.desk.threats._sorted(self.desk.threats.book["found"].values())], [("series", hidden)])
 
     def test_a_file_of_the_library_that_is_dangerous(self):
         """Its source is told by its number in the library."""

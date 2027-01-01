@@ -53,6 +53,8 @@ LEAST = 3            # with fewer downloads than this nothing can be said about 
 CALM = 180           # seconds after a start in which nothing is asked: everything starts then
 AGAIN, LATER = 60, 600   # so long after one reading comes the next, and so long after one that failed
 TOO_LONG = 3600      # for one reading. What it has by then is not lost
+DAY = 86400
+SHARE, PATIENCE = 3, 20   # how many times as long as the last answer of Transmission took nobody asks it here, and the seconds it is at most
 ASKED, TURNS = 100, 5    # torrents whose comment is asked for at once, and how often before one reading
 
 WHAT = {"grabbed": "asked", "downloadFolderImported": "came", "movieFolderImported": "came", "seriesFolderImported": "came", "movieFileDeleted": "left", "episodeFileDeleted": "left", "downloadFailed": "failed", "downloadIgnored": "failed"}
@@ -68,6 +70,7 @@ BLANK = {**dict.fromkeys(("site", "by", "page", "kind", "group", "client", "trac
 # What a path can have in it that is a key, or that leads to a file and to no page.
 SECRET = re.compile(r"[;=&]|(?:^|/)(?:rss|dl|download|api|token|secret|key|pass)(?:/|$)|(?:pass|api|auth)[_-]?key|torrent[_-]?pass|[0-9a-f]{8}-[0-9a-f]{4}-|(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{16,}|[A-Za-z0-9]{20,}", re.I)
 TURN = re.compile(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[A-Z])(?=[a-z0-9])|(?<=[0-9])(?=[A-Za-z])")   # from small letters to capitals to digits, and back
+PLAIN = re.compile(r"\d{3,4}[pi]|[xh]26[456]|\d+bit|e?ac3|mp[34]|ddp?\d*|aac\d*|dts\d*|av1|vp9|hdr\d*|\dk|\d+(?:ch|fps|mb|gb)|(?:cd|dvd|bd|v|e|ep|s)\d+|\d+(?:st|nd|rd|th)", re.I)   # short words with a digit that stand in the name of many a release
 AT_HOME = (".local", ".lan", ".home", ".internal", ".localhost", ".home.arpa")
 
 
@@ -75,7 +78,7 @@ AT_HOME = (".local", ".lan", ".home", ".internal", ".localhost", ".home.arpa")
 
 def when(text) -> int:
     with contextlib.suppress(ValueError, TypeError, OverflowError):
-        return calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S"))
+        return max(0, calendar.timegm(time.strptime(text[:19], "%Y-%m-%dT%H:%M:%S")))   # a date that was never set is that of the year 1
     return 0
 
 
@@ -101,8 +104,17 @@ def _parts(address) -> tuple:
 
 def _keyed(text) -> bool:
     """Whether there may be a key in a path or in the name of a server. One that was made by chance can have a "-" in it at any
-    place, and goes back and forth between small letters, capitals and digits; no word in the name of a release does so often."""
-    return bool(SECRET.search(text)) or any(len(word) > 5 and len(TURN.findall(word)) > 3 for word in re.split(r"[^A-Za-z0-9]+", re.sub(r"(?i)s\d+(?:e\d+)+", "", text)))
+    place, and goes back and forth between small letters, capitals and digits; no word in the name of a release does so often. It
+    can also be written in small groups."""
+    words_, odd = re.split(r"[^A-Za-z0-9]+", re.sub(r"(?i)s\d+(?:e\d+)+", "", text)), 0
+    for word in words_:
+        if not 3 <= len(word) <= 5 or PLAIN.fullmatch(word):
+            odd = 0
+        elif len(TURN.findall(word)) > 1 or not word.isalpha() and not word.isdigit():
+            odd += 1
+        if odd > 2:
+            return True
+    return bool(SECRET.search(text)) or any(len(word) > 5 and len(TURN.findall(word)) > 3 for word in words_)
 
 
 def page_of(address) -> str:
@@ -110,7 +122,7 @@ def page_of(address) -> str:
     name of its site, may have a key in it."""
     parts = _parts(address)
     with contextlib.suppress(ValueError):
-        if parts and not _keyed(urllib.parse.unquote(parts[2])) and not _keyed(parts[1].partition(":")[0].removesuffix(site_of(parts[1]))):
+        if parts and "%" not in (path := urllib.parse.unquote(parts[2])) and not _keyed(path) and not _keyed(parts[1].partition(":")[0].removesuffix(site_of(parts[1]))):
             return judge.web_address(f"{parts[0]}://{parts[1]}{parts[2]}")
     return ""
 
@@ -469,11 +481,15 @@ class Sources:
         found = next((x for s in ((server,) if server else SERVERS) if (x := self.loads.get(s, {}).get((number or "").upper()))), None)
         return dict(zip(LOAD, found)) if found else None
 
+    def asked_by(self, number) -> str:
+        """The server that a download was for, or ""."""
+        return next((s for s in SERVERS if (number or "").upper() in self.loads.get(s, {})), "")
+
     def line(self, server="", number="", torrent=None, indexer="", kind="", release="") -> dict:
         """Where something came from, as every page tells it: a download, what was found in one, and a file of the library.
         `torrent` is its row when it is there, and `indexer` what its server calls the site. `known` says that nobody has to
         guess whether it is guarded: its torrent is there or was seen, or it is none. `why` says why the site is not known."""
-        server = server or next((s for s in SERVERS if (number or "").upper() in self.loads.get(s, {})), "")
+        server = server or self.asked_by(number)
         load, kind = self.load(server, number) or BLANK, "torrent" if torrent else kind
         load = {**load, "by": load["by"] or named(indexer)}
         site, kind, own = self.site(load, torrent, server), kind or load["kind"], load["private"]
@@ -537,7 +553,7 @@ class Sources:
     @staticmethod
     def row(rows, site) -> dict:
         """What is told of one site. What `hangs` and what is a `danger` or `suspect` is put in by those who know it."""
-        return rows.setdefault(site, {"site": site, "kind": "", "private": False, "guarded": False, **dict.fromkeys(("all", "came", "has", "files", "replaced", "removed", "failed", "danger", "suspect", "last"), 0), "hangs": Counter()})
+        return rows.setdefault(site, {"site": site, "kind": "", "private": False, "guarded": False, **dict.fromkeys(("all", "came", "has", "files", "replaced", "removed", "failed", "danger", "suspect", "danger_open", "suspect_open", "last"), 0), "hangs": Counter()})
 
     def holds(self, server) -> int:
         """Of how many files that are in the library there is something in the history."""
@@ -554,6 +570,7 @@ class Origins:
         self.known, self.stamp = Sources(), None
         self.process, self.server, self.ended, self.closed, self.began = None, "", False, False, None
         self.far, self.said, self.rest = {}, {}, {}   # how far the reading is; {server: why the last one failed}; {server: when the next one may be}
+        self.rows, self.left = {}, {}   # the torrents as they were told last, and those that left since: {hash: (what was told of it, when it left)}
         self.pages, self.told, self.mute = {}, set(), Counter()   # {torrent: the page its comment names}, those whose comment was asked for, and how often no answer came for one
         self.trouble = lambda words: None   # the log of the package, once the pages are served
 
@@ -595,7 +612,8 @@ class Origins:
         veiled = self.veiled(server, [found["download"], *([before["load"]] if before else [])])
         if found["download"] in veiled:
             return {**self.known.of_file("", 0), "why": "veiled"}
-        return {**found, "before": {k: v for k, v in before.items() if k != "load"} if before and before["load"] not in veiled else None}
+        secret = before and (before["load"] in veiled or not before["load"] and bool(self.desk.settings["veil"]))   # of one that nobody knows the download of it is not known either whether it was left out
+        return {**found, "before": {k: v for k, v in before.items() if k != "load"} if before and not secret else None}
 
     def veiled(self, server, numbers=None) -> set:
         """Which of these downloads, or of all that are known, somebody chose to leave out of the pages. While its torrent is
@@ -604,7 +622,7 @@ class Origins:
         keeper, loads, spots, out, labels, spot = self.desk.torrents, self.book().loads.get(server, {}), [], set(), LOAD.index("labels"), LOAD.index("spot")
         if not self.desk.settings["veil"]:
             return out
-        rows = keeper.rows if keeper.ready() else {}
+        rows = self._seen() if keeper.ready() else {}
         for number in filter(None, loads if numbers is None else numbers):
             row, x = rows.get(number), loads.get(number)
             if row or x and x[labels] is not None:
@@ -622,6 +640,16 @@ class Origins:
             out.append({"server": server, "read": bool(one), "at": one["at"] if one else None, "since": one["first"] or None if one else None, "reading": now, **({k: self.far.get(k) for k in ("done", "all")} if now else {"done": None, "all": None}), "said": self.said.get(server, "")})
         return out
 
+    def _seen(self) -> dict:
+        """The torrents that are there, and those that left since yesterday: how they were labelled gets into the book only with
+        the next reading."""
+        rows, now = self.desk.torrents.rows, self.desk.clock()
+        with self.lock:
+            if rows is not self.rows:
+                self.left = {h: x for h, x in {**self.left, **{h: (r, now) for h, r in self.rows.items() if h not in rows}}.items() if h not in rows and 0 <= now - x[1] < DAY}
+                self.rows = rows
+            return {**{h: r for h, (r, _) in self.left.items()}, **rows}
+
     # ---- the reading
 
     def round(self):
@@ -629,6 +657,8 @@ class Origins:
         of it is ended, and goes on where it was."""
         now, shelf = self.desk.clock(), self.desk.shelf
         self.began = now if self.began is None or self.began > now else self.began   # the clock can be set back
+        if self.desk.torrents.ready():
+            self._seen()
         with self.lock:
             if self.process:
                 if self._awaited(self.server):
@@ -706,18 +736,21 @@ class Origins:
         keeper.all(self.desk.clock(), HOUR)
         rows, known = keeper.rows, self.book().loads.get(server, {})
         lacks = sorted((h for h, x in known.items() if h in rows and h not in self.told and not x[LOAD.index("page")]), key=lambda h: self.mute[h])
-        for _ in range(TURNS):
-            some = lacks[:max(1, ASKED >> self.mute[lacks[0]])] if lacks else []
-            if not some:
+        for turn in range(TURNS):
+            some = [h for h in lacks[:max(1, ASKED >> self.mute[lacks[0]])] if self.mute[h] == self.mute[lacks[0]]] if lacks else []
+            if turn and some:   # it answers one after the other, and others shall have their turn
+                time.sleep(min(SHARE * took, PATIENCE))
+            if not some or self.ended or self.closed:
                 break
+            began = time.monotonic()
             try:
                 self.pages.update({h: page_of(page) for h, page in keeper.pages_of(some).items()})
             except Silent:   # it may be one of these that it cannot answer for: the next time others come first, and these in smaller parts
                 self.mute.update(some)
                 break
             self.told.update(some)
-            lacks = lacks[len(some):]
-        return {h: [r["site"], bool(r["private"]), self.pages.get(h, ""), list(r["labels"]), f"{r['folder']}/{r['name']}"] for h, r in rows.items()}
+            lacks, took = lacks[len(some):], time.monotonic() - began
+        return {h: [r["site"], bool(r["private"]), self.pages.get(h, ""), list(r["labels"]), f"{r['folder']}/{r['name']}"] for h, r in self._seen().items()}
 
     def _end(self):
         """With the lock held. Whatever it is at is done again, or was written down already."""

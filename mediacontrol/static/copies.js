@@ -13,18 +13,19 @@
 // came from. The page only shows it and remembers what somebody thinks of it. Nothing of it takes a file away.
 
 const TWICE = ['open', 'one', 'doubt', 'both', 'same', 'decided'], TWICE_ORDER = ['best', 'stays', 'same', 'doubt', 'extra'], TWICE_SIGN = { best: 'ok', stays: 'ok', same: 'same', doubt: 'ask', extra: 'off' };
+const TWICE_PLAIN = ['server_knows', 'held', 'linked', 'both_names', 'same'];
 const TWICE_KEY = /^[0-9a-f]{12}$/;
 
 /** The data of a picture. Where nobody told that, it is the data of the whole file, and it says so. */
-const copyData = (n, whole) => t(whole ? 'copy_data_whole' : 'copy_data', { n: digits(n, 1) });
+const copyData = (n, whole) => t(whole ? 'copy_data_whole' : 'copy_data', { n: digits(n, 1) }).replace(/(\d) /, '$1\u00a0');   // the number stays with its unit
 /** The words for a reason or for a doubt, with the languages, sizes and numbers in them as this page writes them. */
 function copyWords(text, server, { code, good, language, languages, hdr, cuts, bytes, year, minutes, episodes, has, other, ...rest } = {}) {
-  const made = x => x?.codec === undefined ? x : [x.codec, copyData(x.rate, x.whole)].filter(Boolean).join(' ');
+  const both = has?.whole && other?.whole, made = x => x?.codec === undefined ? x : [x.codec, copyData(x.rate, x.whole && !both)].filter(Boolean).join(' ');   // where it is so of both, the line below says it
   const says = { ...rest, name: titled(server), year: year && String(year), minutes: minutes && many('minutes', minutes), episodes: episodes && listed(episodes), has: made(has), other: made(other), language: language && tongue(language), languages: languages?.length && listed(languages.map(tongue)), hdr: hdr && listed(hdr.map(x => of('hdr', x))), cuts: cuts && listed(cuts.map(x => of('copy_cut', x))), bytes: bytes && measured(bytes).join(' ') };
   return woven(text, Object.fromEntries(Object.entries(says).filter(([, v]) => v || v === 0).map(([k, v]) => [k, () => bdi(number(v))])));
 }
-/** Why a version has its mark. Subtitles whose language nobody wrote down have a sentence of their own. */
-const copyWhy = (c, w) => h('li', { class: w.good === false ? 'less' : '' }, w.good ? sign('ok', 'small') : w.good === false ? icon('fall') : sign('ask', 'small'), h('p', {}, copyWords(w.languages && !w.languages.length ? of('copy_texts', w.code) : of('copy_why', w.code), c.server, w)));
+/** Why a version has its mark. Subtitles whose language nobody wrote down have a sentence of their own. What only says how it is has no sign of a doubt. */
+const copyWhy = (c, v, w) => h('li', { class: w.good === false ? 'less' : '' }, w.good ? sign('ok', 'small') : w.good === false ? icon('fall') : sign(v.mark !== 'doubt' && TWICE_PLAIN.includes(w.code) ? 'odd' : 'ask', 'small'), h('p', {}, copyWords(w.languages && !w.languages.length ? of('copy_texts', w.code) : of('copy_why', w.code), c.server, w)));
 
 /** What is compared, line by line: [{key, its name, what each version has there, whether all have the same}]. A line in which none has anything is left out. */
 function copyLines(c) {
@@ -58,7 +59,7 @@ function copyBeside(c) {
   return h('div', { class: 'tw-box' }, h('div', { class: 'tw' + (order.length > 2 ? ' many' : ''), css: { '--n': order.length, '--rows': lines.length + 2 } },
     h('div', { class: 'tw-names', 'aria-hidden': 'true' }, h('span'), h('span'), lines.map(l => h('span', { class: l.same ? 'same' : '' }, l.name))),
     order.map(([v, i]) => h('article', { class: 'tw-one ' + v.mark }, h('header', {}, h('h3', {}, TWICE_SIGN[v.mark] === 'same' ? icon('same') : sign(TWICE_SIGN[v.mark]), of('copy_mark', v.mark)), h('p', {}, latin(v.picture), t('comma'), size(v.size)), beside(v)),
-      h('ul', { class: 'tw-why' }, v.why.map(w => copyWhy(c, w))),
+      h('ul', { class: 'tw-why' }, v.why.map(w => copyWhy(c, v, w))),
       h('dl', {}, lines.map(l => h('div', { class: `${l.same ? 'same' : ''} of-${l.key}`.trim() }, h('dt', {}, l.name), h('dd', {}, l.all[i], gain(l.key, i)))))))));
 }
 

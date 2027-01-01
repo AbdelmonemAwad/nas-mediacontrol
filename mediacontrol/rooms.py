@@ -313,6 +313,7 @@ def origins(desk, now, section="") -> dict:
     for f in desk.threats.brought({sections.OF[s] for s in servers} | ({""} if "" in of and servers else set())):
         one = known.row(rows, f["site"])
         one[f["level"]] += 1
+        one[f["level"] + "_open"] += not f["gone"]
         met(one, f["number"] if not f["gone"] or now - f["gone"] < OPEN else "", f["source"])   # one that left long ago may be among those that are only counted
     for one in more.values():
         one["all"] += 1
@@ -446,7 +447,7 @@ def _version(desk, g, v, server, there, shown) -> dict:
     by the one that is guarded: a name that is alike says nothing about that."""
     mine = [there[h] for h in v["torrents"] if h in shown]
     sure = sorted((row for row in mine if row["hash"] in v["sure"]), key=lambda r: (not r["guarded"], r["added"]))
-    source = desk.origins.of_file(server, v["file"], g["of"], v["size"]) if v["file"] else {**desk.origins.book().of_file("", 0), "why": "stranger"}
+    source = desk.origins.of_file(server, v["file"], g["of"], v["size"]) if v["file"] else {**desk.origins.book().of_file("", 0), "why": "stranger" if v["known"] is False else ""}
     secret = v["guarded"] and not set(v["whose"]) & shown and ("" not in v["whose"] or source["why"] == "veiled")   # only one that is not told of keeps it
     if not source["site"] and sure and source["why"] != "veiled":   # its server does not know where it is from, and its torrent does
         source = {**source, **desk.origins.book().line("", sure[0]["hash"], sure[0], release=sure[0]["name"])}

@@ -112,6 +112,10 @@ Below them stand **Downloads**, **Torrents**, **Space**, **Sources** and **Secur
     <td valign="top"><b>Space</b> - what takes it, what would free it, and what came in day by day.<br><br><a href="docs/images/space.png"><img src="docs/images/space.png" alt="Space: films, series and what is free, with a chart of fourteen days"></a></td>
   </tr>
   <tr>
+    <td valign="top"><b>A title</b> - each film and series has a page: its files, where each came from, and what happened to it.<br><br><a href="docs/images/title.png"><img src="docs/images/title.png" alt="The page of a series: a dangerous download, a second copy, the seasons and what happened"></a></td>
+    <td valign="top"><b>Sources</b> - which site the library came from, and what became of what each site brought.<br><br><a href="docs/images/sources.png"><img src="docs/images/sources.png" alt="Sources: three sites with the number of downloads that came in, hang or had a dangerous file"></a></td>
+  </tr>
+  <tr>
     <td valign="top"><b>Sections</b> - a switch for each, in the settings.<br><br><a href="docs/images/sections.png"><img src="docs/images/sections.png" alt="Settings: films and series are switched on, music and other videos are off"></a></td>
     <td valign="top"><b>In twelve languages</b> - Arabic from right to left, Chinese (simplified), Dutch, English, French, German, Italian, Polish, Portuguese (Brazil), Russian, Spanish and Turkish.<br><br><a href="docs/images/films-ar.png"><img src="docs/images/films-ar.png" alt="The page of the films in Arabic"></a></td>
   </tr>
@@ -203,6 +207,8 @@ The check is also a program of its own **for the command line**. It writes a pag
 **Copies**, a tab under **Films** and **Series**, lists what Plex has more than one file of. It needs Plex, and it looks only into those
 libraries of films and series that you ticked for it. Each group has one of four verdicts:
 
+![Copies: three copies of one film side by side, one marked as the best and two as superfluous, each with its reasons](docs/images/copies.png)
+
 | Verdict | When |
 |---|---|
 | **One is superfluous** | Another copy that stays has everything this one has, and each fact that is needed for this is known |
@@ -212,6 +218,8 @@ libraries of films and series that you ticked for it. Each group has one of four
 
 - **Never called superfluous** are the copy a private tracker counts on, the only one with the original language, the only complete one, and one with another
   cut, a commentary, or a sound or subtitles in a language of its own. An episode in 1080p is not superfluous beside one in 4K or a much larger one.
+- **What nobody wrote down stays a doubt**: a sound or subtitles without a language, and a copy in several parts that are not alike. Cantonese and Mandarin are
+  two languages. Variants of one language, such as the Portuguese of Brazil and of Portugal, are taken for one, and a commentary is known only by the name of its track.
 - **What would be free** is told only of files the app can see, since another name on the disk would keep the space. Each file is counted once.
 - **Nothing is removed there.** The page compares. You can say that you keep them, or look at them later; when one of the files changes, they wait for a
   look again. Two different films Plex took for one are split apart in Plex, and the page says how.
@@ -285,11 +293,10 @@ More, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 
 At every change more than 500 tests run the program against stand-ins of all ten programs, on Python 3.10 and 3.14, and the
 Synology package is built, taken apart and started. On DSM 7.2.1 it looks after a library of several thousand films, and every version from
-0.2.0 to 0.8.0 that was installed there went over the one before with its settings kept.
+0.2.0 to 0.9.2 that was installed there went over the one before with its settings kept.
 
-**New and so far checked against the stand-ins only:** the list of other videos and the figures of music in 0.8.0, in 0.9.0 the page for suspicious
-files and the second question for an only copy, and everything in 0.10.0: the copies, the page of a title and the sources. Nobody has looked at
-the new pages of 0.10.0 in a browser yet.
+**New and so far checked against the stand-ins only:** the list of other videos and the figures of music in 0.8.0, what the page for suspicious files
+of 0.9.0 can do about them, with the second question for an only copy, and everything in 0.10.0: the copies, the page of a title and the sources.
 
 **Not tried on real servers yet:** taking in episodes and albums, unpacking and deleting a download, most changes in Transmission and
 in the other programs, SABnzbd and slskd, setting up a tool inside the app on DSM, and a whole run of Kometa. The texts in the ten languages besides English

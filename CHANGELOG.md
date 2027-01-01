@@ -11,6 +11,7 @@ DSM takes a package over another one by it. 0.7.1 is the first version with a re
 - **A copy is called superfluous only when another one that stays has everything it has**, and when each fact that is needed for this is known. Whatever
   is not certain is said to be so. Never superfluous are the copy a private tracker counts on, the only one with the original language, the only
   complete one, and one with another cut, with a commentary or with a language of its own. An episode in 1080p may stand beside one in 4K.
+- A copy in several parts has only what each of its parts has, and a sound or subtitles that do not say their language are never taken for known.
 - What would be free without the superfluous copies counts each file once, also one with two episodes, and is told only of files the app can see:
   another name on the disk would keep the space.
 - **Nothing is removed in this version.** The page compares, and there is no address that deletes, moves or changes one of these files. You can
