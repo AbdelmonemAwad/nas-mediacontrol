@@ -49,9 +49,10 @@ Everything here ran against the stand-ins, except for the last point.
 - **The rules** were run over names of good and of bad files, each exception from both sides: whole downloads of films, seasons, albums, books,
   comics and discs of which nothing is to be said, games and courses with films in them, names in Arabic, Hebrew,
   Persian, Chinese and Japanese, and names made to do harm, of any bytes, of 4,000 letters and 5,000 of them at once.
-- **The look at the torrents**: each was asked for once and at most 40 together, those a server waits for first. A Transmission that was slow or silent
-  was asked for less and less often, and not at all while it was at something else. A link that did not know its files yet was asked again. What was
-  known and trusted was still there after a new start, a damaged `threats.json` was put aside, and the history ended at 300.
+- **The look at the torrents**: each was asked for once and at most 40 together, those that hang and those a server waits for first. A
+  Transmission that was slow was asked less often, one that was very slow or silent for fewer as well, and none while it was at something
+  else. A link that did not know its files yet was asked again. What was known and trusted was still there after a new start, a damaged
+  `threats.json` was put aside, and the history ended at 300.
 - Downloads by Usenet, the names in archives and the names of a library were looked at, and a download whose files nobody could see was told as such.
 - Each section was switched off in turn, and torrents were kept out of the list, and every address that gives something out was asked again, the new
   ones among them: none named a file or a title of it, and the number stayed the same. Only an entry the log had from before a torrent
