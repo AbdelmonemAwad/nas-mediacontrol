@@ -169,8 +169,14 @@ class Verdicts(unittest.TestCase):
                          ["Cantonese", "Cantonese", "Cantonese", "Cantonese", "Chinese", "Chinese", "Min Nan Chinese", "Bosnian", "Portuguese", ""])
         self.table((
             ("Cantonese beside Mandarin", ({**LARGE, "sound": here("Chinese")}, {"sound": here("Cantonese")}), "both", ["best", "stays"], "", "+more_sound"),
-            ("Mandarin beside Cantonese", ({**LARGE, "sound": here("Cantonese")}, {"sound": here("Chinese")}), "both", ["stays", "best"], "-lacks_sound", "+original"),
+            ("Mandarin beside Cantonese", ({**LARGE, "sound": here("Cantonese")}, {"sound": here("Chinese")}), "both", ["stays", "best"], "+more_sound -lacks_sound", "+original"),
             ("both of them have both", ({**LARGE, "sound": here("Chinese") + here("Cantonese")}, {"sound": here("Cantonese") + here("Chinese")}), "one", ["best", "extra"])), about)
+        for name, language, wished in (("Cantonese", "Chinese", None), ("Chinese", "Chinese", True), ("Cantonese", "English", False), ("Bosnian", "English", False), ("", "English", None), ("qad", "English", None)):
+            self.assertIs(copies.speaks(made(1, sound=here(name)), language), wished, (name, language))
+        less = lambda sound, other: {w["code"]: w.get("languages") for w in self.judge({**LARGE, "sound": sound}, {"sound": other}, about=about)[0]["rows"][0]["why"] if w["good"] is False}   # noqa: E731
+        self.assertEqual(less(here("Cantonese"), here("Chinese")), {"lacks_sound": ["Chinese"]})   # it does say what it speaks
+        self.assertEqual(less(here("Cantonese"), here("Chinese") + [FRENCH]), {"lacks_sound": ["Chinese", "French"]})
+        self.assertEqual(less(here(""), here("Chinese")), {"language_unsure": None})
 
     def test_who_talks_about_a_film(self):
         """In whatever language that is written, and no track that is called otherwise."""

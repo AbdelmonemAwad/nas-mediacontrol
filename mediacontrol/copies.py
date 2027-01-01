@@ -424,7 +424,8 @@ def speaks(v, language):
         return None
     if any(LANGUAGES.get(name, frozenset()) & codes for name in heard):
         return True
-    return False if all(name in LANGUAGES for name in heard) else None
+    near = {OWN["yue"], OWN["nan"]} if language == "Chinese" else set()   # the catalogues call the original of a film in one of these by the larger name as well
+    return False if all(name in LANGUAGES or name in OWN.values() and name not in near for name in heard) else None
 
 
 def even(a, b) -> bool:
@@ -603,8 +604,12 @@ def less(b, a, about) -> dict:
     out = {}
     for code, more in beyond(a, b, about)[0].items():
         if code in LESS:
-            name = LESS[code] if code != "original" or speaks(b, about["language"]) is False else "language_unsure"
-            out[name] = {**{k: v for k, v in more.items() if k not in ("has", "other")}, **({"has": more["other"], "other": more["has"]} if "has" in more else {})}
+            name, told = LESS[code], {**{k: v for k, v in more.items() if k not in ("has", "other")}, **({"has": more["other"], "other": more["has"]} if "has" in more else {})}
+            if code == "original" and speaks(b, about["language"]) is not False:   # either it does not say what it speaks, or it does, and that is next to the original
+                name, told = ("lacks_sound", {"languages": [about["language"]]}) if b["sound"] and all(s[0] for s in b["sound"]) else ("language_unsure", told)
+            if "languages" in told and name in out:
+                told["languages"] = [*out[name]["languages"], *told["languages"]]
+            out[name] = told
     return out
 
 
