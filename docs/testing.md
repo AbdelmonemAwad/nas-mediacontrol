@@ -31,7 +31,7 @@ This page says what was run and with what. What is not named here was not tried.
 
 On DSM 7.2.1, with a library of several thousand films:
 
-- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0, 0.7.1 and 0.8.0 were installed through **Manual Install**, each over the one before. The
+- Versions 0.2.0, 0.3.0, 0.4.0, 0.6.0, 0.7.0, 0.7.1, 0.8.0, 0.9.0, 0.9.1 and 0.9.2 were installed through **Manual Install**, each over the one before. The
   sign-in, the servers, the schedule, what was found and what was left out all stayed.
 - The nightly check ran by its schedule and took about 30 seconds.
 - Films were taken into the library from the page, and Radarr had them in it afterwards. A search for a better copy listed what
@@ -41,6 +41,42 @@ On DSM 7.2.1, with a library of several thousand films:
   numbers, and the torrents of what is switched off are only counted. An answer took less than 0.2 seconds, and that of the apps 1.4.
 - With the right to the download folder, the length and sound of real downloads were read, an archive in 86 parts was recognised as
   whole and stored, and films in two parts and on two discs were named as such.
+
+## New in 0.10.0
+
+Everything here ran against the stand-ins, on Python 3.11, one part of the tests at a time. The whole suite was not run at once on that computer.
+
+- **The copies**: each rule from both sides, so that what makes a copy superfluous and what forbids it was there once and missing once: a private
+  tracker, the original language, another cut, a length that does not fit, a sound that does not say its language, two codecs, two films that Plex took
+  for one, two names of one file, files with several episodes, and data of which nobody told how much is sound. Nine thousand made-up films and thirteen thousand episodes were read with no more questions than are
+  allowed. Plex was silent, slow and answered in another shape, and the library was still read.
+- After a second reading of the code more was tried: parts that are not alike, Cantonese beside Mandarin, commentaries in ten languages, a name without a
+  year that is that of another film, and one file under two names of which only one says what is in it. Each was a case that was judged too boldly before.
+- A file that stands in two groups was counted once. Of files that nobody could see the app did not say how much would be free.
+- A decision counted for exactly the files it was made for. Torrents were asked for their files once, also with a start in between, and nobody was asked where there are no copies.
+  While Transmission was silent, what nobody knew stayed a doubt.
+- **No way to remove anything**: the tests look through the addresses of the app and the scripts of these pages. Only a decision and the wish to read
+  the library anew are sent from there.
+- **The sources**: a made-up history of 100,000 entries was read in pages, and after that only what was new. The reading was ended at any point and
+  while it wrote, entries were added and deleted between two pages, answers broke off, and the database was put back to an older state: it went
+  on where it had stopped, or began anew. An order to the same server came first each time.
+- **No key**: an entry had one in every place where it can stand. It was in no file, no answer, no log and no error afterwards, also not when the
+  server sent its question back as an error.
+- **The page of a title**, with a file and without, for a film and for a series of more than 60 episodes in a season, and with a server that
+  was silent or slow: what was read last stood there, and who did not answer was named. It gave the same cause for a download as the page of the downloads.
+- Each section was switched off in turn and the new addresses were asked with the others: none named a title or a file of it. Torrents that are kept out of
+  the list were not named either, also when they were gone and only the history knew them.
+- Measured once with 22,000 made-up files: `origins.json` had 7.4 MB, was read in 0.3 seconds, and took about 19 MB of memory.
+- The scripts of the pages ran in Node with a small stand-in for the browser, with answers of the test servers and with some written by hand. That shows
+  what they say and do, and nothing of how they look. That stand-in is not in the repository.
+- The pages were looked at in Chrome with an invented library, dark and light, in Arabic and English, on a desktop, on narrower windows and at the width of
+  a phone: films with two, three and five copies, episodes, a film and a series with its seasons, and the sources. A script went through them in all
+  twelve languages at three widths and looked for texts that are cut or stand outside the page.
+- A torrent whose files or comment Transmission could not tell did not keep the others from being read. While it gave no answer for a whole day, it was asked
+  about thirty times, with pauses that doubled up to an hour.
+
+**Not done yet:** the pages were not used with the keyboard alone or a screen reader. Nothing of it was run against a
+real Plex, Radarr, Sonarr or Transmission, so how long the first reading takes on a NAS is not known.
 
 ## New in 0.9.0
 
@@ -76,7 +112,8 @@ Everything here ran against the stand-ins, except for the last point.
   dangerous, a program with the name of an episode, and a handful suspicious: none of them was a film, an episode or a song.
   Before that the menus of Blu-ray discs filled the list of what is unusual, and they are no longer named.
 
-**Not done yet:** it was not used with the keyboard alone or a screen reader, and it has not run against a real Transmission, Radarr, Sonarr or Lidarr.
+**Not done yet:** it was not used with the keyboard alone or a screen reader, and apart from the rules nothing of it was checked beside a real Transmission,
+Radarr, Sonarr or Lidarr.
 
 ## New in 0.8.0
 
@@ -104,7 +141,8 @@ figures of a real Lidarr.
 
 ## Not tried on real servers yet
 
-- Everything that is [new in 0.9.0](#new-in-090), and of what is [new in 0.8.0](#new-in-080) the other videos and the figures of music.
+- Everything that is [new in 0.10.0](#new-in-0100) and, apart from its rules, [in 0.9.0](#new-in-090), and of what is [new in 0.8.0](#new-in-080) the other
+  videos and the figures of music.
 - Taking in episodes and albums from the page.
 - Unpacking and deleting a download.
 - Most changes in Transmission besides starting a torrent, and any change in Lidarr, Prowlarr, Bazarr, Jackett or Plex from the page.

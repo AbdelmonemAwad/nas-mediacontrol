@@ -33,7 +33,7 @@ package for Synology, and runs anywhere else with Python.
 
 <p align="center"><sub>Every film in these pictures is invented, and so are its poster and its tracker.</sub></p>
 
-**Contents:** [What it does](#what-it-does) · [Sections](#sections) · [Screenshots](#screenshots) · [Requirements](#requirements) · [Install](#install) · [First steps](#first-steps) · [What the check finds](#what-the-check-finds) · [Suspicious files](#suspicious-files) · [What it never does by itself](#what-it-never-does-by-itself) · [Security](#security) · [Tested, and not](#tested-and-not) · [Build from source](#build-from-source) · [Licence](#licence)
+**Contents:** [What it does](#what-it-does) · [Sections](#sections) · [Screenshots](#screenshots) · [Requirements](#requirements) · [Install](#install) · [First steps](#first-steps) · [What the check finds](#what-the-check-finds) · [Copies and sources](#copies-and-sources) · [Suspicious files](#suspicious-files) · [What it never does by itself](#what-it-never-does-by-itself) · [Security](#security) · [Tested, and not](#tested-and-not) · [Build from source](#build-from-source) · [Licence](#licence)
 
 ## What it does
 
@@ -53,6 +53,10 @@ package for Synology, and runs anywhere else with Python.
 - **Guards private trackers.** They punish whoever stops sharing, so their torrents are never paused, deleted, moved, verified
   or limited one by one.
 - **Names suspicious files**, such as a program that looks like a film, with where they came from and [what you can do](#suspicious-files).
+- **Puts copies side by side.** Where Plex has more than one file of a film or an episode, it says what each has that the other one lacks, and
+  [which one nobody would miss](#copies-and-sources). Nothing is removed from there.
+- **Has a page for each title**, with its files and what they are made of, its torrents and downloads, what was found, and what happened with it.
+- **Remembers where the files came from**, and what became of what each site brought.
 - **Completes film series**, with the ones that lack a single part first.
 - **Suggests something for tonight**, three films for the time and the mood you have.
 - **Shows where the space went**, what came in each day, and how long the rest lasts at that pace.
@@ -69,12 +73,12 @@ Each kind of title is a place of its own in the menu. **Settings**, **Sections**
 
 | Section | From | At first | What is in it |
 |---|---|---|---|
-| **Films** | Radarr | on | Overview, all films, repairs, film series, tonight, downloads |
-| **Series** | Sonarr | on | Overview, all series, repairs, downloads |
+| **Films** | Radarr | on | Overview, all films, repairs, copies, film series, tonight, downloads |
+| **Series** | Sonarr | on | Overview, all series, repairs, copies, downloads |
 | **Music** | Lidarr | off | Overview, artists, missing albums, downloads |
 | **Other videos** | Plex alone | off | The libraries of Plex that no catalogue knows, such as courses or home videos, with a search and an order |
 
-Below them stand **Downloads**, **Torrents**, **Space** and **Security** for all sections together, then **Apps**, **Tools**, **Log** and **Settings**.
+Below them stand **Downloads**, **Torrents**, **Space**, **Sources** and **Security** for all sections together, then **Apps**, **Tools**, **Log** and **Settings**.
 
 - **What is switched off is left out on every page**: its titles and pictures, how many there are, its entries in the log, its torrents and its
   part of the message in the morning. On the pages for all sections together a line says so. What the app cannot assign to a section stays
@@ -106,6 +110,10 @@ Below them stand **Downloads**, **Torrents**, **Space** and **Security** for all
   <tr>
     <td valign="top"><b>Film series</b> - which parts are missing, and a button that adds them to Radarr.<br><br><a href="docs/images/film-series.png"><img src="docs/images/film-series.png" alt="Film series that lack one part"></a></td>
     <td valign="top"><b>Space</b> - what takes it, what would free it, and what came in day by day.<br><br><a href="docs/images/space.png"><img src="docs/images/space.png" alt="Space: films, series and what is free, with a chart of fourteen days"></a></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>A title</b> - each film and series has a page: its files, where each came from, and what happened to it.<br><br><a href="docs/images/title.png"><img src="docs/images/title.png" alt="The page of a series: a dangerous download, a second copy, the seasons and what happened"></a></td>
+    <td valign="top"><b>Sources</b> - which site the library came from, and what became of what each site brought.<br><br><a href="docs/images/sources.png"><img src="docs/images/sources.png" alt="Sources: three sites with the number of downloads that came in, hang or had a dangerous file"></a></td>
   </tr>
   <tr>
     <td valign="top"><b>Sections</b> - a switch for each, in the settings.<br><br><a href="docs/images/sections.png"><img src="docs/images/sections.png" alt="Settings: films and series are switched on, music and other videos are off"></a></td>
@@ -194,6 +202,35 @@ reviewed by hand are in [docs/library-check.md](docs/library-check.md).
 The check is also a program of its own **for the command line**. It writes a page, a file for other programs, and through
 [Kometa](https://kometa.wiki) a collection inside Plex: [how](docs/library-check.md#from-the-command-line).
 
+## Copies and sources
+
+**Copies**, a tab under **Films** and **Series**, lists what Plex has more than one file of. It needs Plex, and it looks only into those
+libraries of films and series that you ticked for it. Each group has one of four verdicts:
+
+![Copies: three copies of one film side by side, one marked as the best and two as superfluous, each with its reasons](docs/images/copies.png)
+
+| Verdict | When |
+|---|---|
+| **One is superfluous** | Another copy that stays has everything this one has, and each fact that is needed for this is known |
+| **Both are of use** | Each has something that the other one lacks |
+| **Not certain** | The lengths are far apart, a sound does not say its language, a name tells of another film, or nobody knows yet whether a private tracker counts on one of them |
+| **One file, two names** | Nothing would be free without one of them |
+
+- **Never called superfluous** are the copy a private tracker counts on, the only one with the original language, the only complete one, and one with another
+  cut, a commentary, or a sound or subtitles in a language of its own. An episode in 1080p is not superfluous beside one in 4K or a much larger one.
+- **What nobody wrote down stays a doubt**: a sound or subtitles without a language, and a copy in several parts that are not alike. Cantonese and Mandarin are
+  two languages. Variants of one language, such as the Portuguese of Brazil and of Portugal, are taken for one, and a commentary is known only by the name of its track.
+- **What would be free** is told only of files the app can see, since another name on the disk would keep the space. Each file is counted once.
+- **Nothing is removed there.** The page compares. You can say that you keep them, or look at them later; when one of the files changes, they wait for a
+  look again. Two different films Plex took for one are split apart in Plex, and the page says how.
+- **It needs time at first.** Transmission is asked for the files of its torrents a few at a time, and until it is known which of them belong to a private
+  tracker much is *not certain*. While Transmission is not connected that is so for nearly everything.
+- **A poster leads to the page of its title**, and the word on it to Plex. That page says of each file where it came from: the site, the
+  group, since when, and what it replaced.
+- **Sources** counts that for the whole library, out of the histories of Radarr and Sonarr. The numbers are no judgement: a site that is asked more often
+  brings more of everything. What nobody wrote down is *not known*, and a site with fewer than three downloads is only counted. Music is not in it.
+- **Kept** in the data folder is what is needed for this, and no key of any server or tracker: [what exactly](SECURITY.md#worth-knowing).
+
 ## Suspicious files
 
 **Security** goes by the names of files and by nothing else. So what it finds is a sign and no proof, and where it finds nothing that is no
@@ -222,6 +259,7 @@ promise that every file is harmless.
 - **The check only reads.** It changes no file, and nothing in Radarr, Sonarr or Plex.
 - **Nothing changes in another program without a button you pressed**, and what replaces or deletes a file asks first. For a film the
   question names the new file, and what is worse in it or not known.
+- **Copies are compared and not removed.** The app says which one nobody would miss. It deletes none, and has no button for it.
 - **An import copies, it never moves**, so sharing goes on. What Radarr, Sonarr or Lidarr replaces goes to its recycle bin. Without one
   it is gone for good, and the question says so.
 - **What may be the only copy of a title is not deleted in passing.** When the library knows the title and has no file for it, or not for all of it, the
@@ -240,6 +278,8 @@ promise that every file is harmless.
   wait, longer each time.
 - **The keys of your servers** are kept in files only the app's own account can read, are never shown again, and go to the address they
   were entered for and to no other. No key gets into a log.
+- **The key of an account at a tracker is not kept.** The histories of Radarr and Sonarr can have one in the address of a download. The app takes only the
+  fields it needs, and that address is none of them.
 - **A tool set up inside the app runs as the app** and can read what it keeps, the keys among it. The password is asked for again before one
   that does not ship with the app is set up.
 - **Of Plex only the libraries you tick are read**, and the list of other videos only when you open their page.
@@ -252,11 +292,11 @@ More, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
 ## Tested, and not
 
 At every change more than 500 tests run the program against stand-ins of all ten programs, on Python 3.10 and 3.14, and the
-Synology package is built, taken apart and started. On DSM 7.2.1 it looks after a library of several thousand films, and every version since
-0.2.0 that was installed there went over the one before with its settings kept.
+Synology package is built, taken apart and started. On DSM 7.2.1 it looks after a library of several thousand films, and every version from
+0.2.0 to 0.9.2 that was installed there went over the one before with its settings kept.
 
-**New and so far run against the stand-ins only:** the list of other videos and the figures of music in 0.8.0, and in 0.9.0 the page for suspicious
-files and the second question for an only copy.
+**New and so far checked against the stand-ins only:** the list of other videos and the figures of music in 0.8.0, what the page for suspicious files
+of 0.9.0 can do about them, with the second question for an only copy, and everything in 0.10.0: the copies, the page of a title and the sources.
 
 **Not tried on real servers yet:** taking in episodes and albums, unpacking and deleting a download, most changes in Transmission and
 in the other programs, SABnzbd and slskd, setting up a tool inside the app on DSM, and a whole run of Kometa. The texts in the ten languages besides English

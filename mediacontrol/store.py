@@ -115,6 +115,14 @@ def kept(path, default: dict, notes: list, fits=None) -> dict:
     return {**json.loads(json.dumps(default)), **table, "format": FORMAT}
 
 
+def here(path, folders) -> str:
+    """Where a folder that another program speaks of lies for the desk: one in a container has names of its own."""
+    for there, mine in folders:
+        if path == there or path.startswith(there.rstrip("/") + "/"):
+            return mine.rstrip("/") + path[len(there.rstrip("/")):]
+    return path
+
+
 def fault(error, words=True) -> str:
     """An error nobody expected, with the last place of the desk's own code it came through. `words`: what it says itself may
     be told as well."""

@@ -12,13 +12,13 @@
 // The frame around the pages, the way from one to the other, and the door.
 
 /** The pages in their groups, each with its place, its name, its drawing and a shorter name for the bar of a phone where it needs one. A section of the library has one while it is switched on. */
-const NAV = () => [[['', t('home'), 'home']], shownSections().map(s => [SECTIONS[s][0], of('sections', s), SECTIONS[s][1], W.sections_short[s]]), [['down', t('down'), 'down'], ['torrents', t('torrents'), 'flow'], ['space', t('space'), 'disk'], ['security', t('security'), 'watch']],
+const NAV = () => [[['', t('home'), 'home']], shownSections().map(s => [SECTIONS[s][0], of('sections', s), SECTIONS[s][1], W.sections_short[s]]), [['down', t('down'), 'down'], ['torrents', t('torrents'), 'flow'], ['space', t('space'), 'disk'], ['sources', t('origins'), 'tag'], ['security', t('security'), 'watch']],
   [['apps', t('apps'), 'apps'], ['tools', t('tools'), 'tools'], ['log', t('log'), 'log'], ['settings', t('settings'), 'gear']]].filter(group => group.length);
 const PAGES = { '': homePage, ...Object.fromEntries(Object.entries(SECTIONS).map(([name, [where]]) => [where, (mine, ...rest) => sectionPage(mine, name, ...rest)])), down: (mine, where) => downPage(mine, Object.keys(SECTIONS).find(s => SECTIONS[s][0] === where && PARTS[s].includes('down')) || '', true),
-  torrents: torrentsPage, security: securityPage, apps: appsPage, app: appPage, space: spacePage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
+  torrents: torrentsPage, security: securityPage, apps: appsPage, app: appPage, space: spacePage, sources: sourcesPage, tools: toolsPage, tool: toolPage, add: addPage, log: logPage, settings: settingsPage, more: morePage };
 /** What the bar of a phone has a place for, beside the way to all the rest: three sections at most. */
 const barred = () => ['', ...shownSections().slice(0, 3).map(s => SECTIONS[s][0]), 'down'];
-const LIBRARY = ['', ...Object.values(SECTIONS).map(s => s[0]), 'down', 'space', 'security'];   // pressed once more, they are read anew
+const LIBRARY = ['', ...Object.values(SECTIONS).map(s => s[0]), 'down', 'space', 'sources', 'security'];   // pressed once more, they are read anew
 
 /** Where a page stands now that was one of its own before the library had sections, or "". A repair belongs to the section that
  *  its name tells of, and one that tells of none to the first that has repairs. */
@@ -153,8 +153,10 @@ function login() {
     h('h1', {}, t('login_title')), password(t('password'), 'now'), said, h('div', { class: 'row' }, h('button', { class: 'btn go' }, t('login'))), h('p', { class: 'sm dim' }, t('forgot'))));
 }
 
+/** The address that was open before this one. */
+let leftPlace = '';
 // Before the words are there nothing can be shown; begin() then opens the page that is asked for by that time.
-window.addEventListener('hashchange', () => { if (!W.errors) return; shut(); if (fixPage.goes(...location.hash.split('/').slice(1))) return; show(); page.focus({ preventScroll: true }); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', e => { if (!W.errors) return; leftPlace = new URL(e.oldURL).hash; shut(); if ([fixPage, copiesPage, titlePage].some(p => p.goes(...location.hash.split('/').slice(1)))) return; show(); page.focus({ preventScroll: true }); window.scrollTo(0, 0); });
 /** What goes wrong in the page itself is written down as well, a few times at most: otherwise only the browser would know. */
 let odd = 0;
 const wrote = (words, where) => { if (about.signed_in && ++odd < 6) post('page-fault', { words: String(words), place: String(where) }).catch(() => {}); };

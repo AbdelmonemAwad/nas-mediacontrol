@@ -35,7 +35,7 @@ PATIENCE = 3 * 3600  # a film of eighty gigabytes that has to be copied takes it
 AGAIN = 600          # the categories of a server that did not tell them are asked for again after so long
 KNOWN = 20_000       # so many downloads are remembered by the section they came for
 LEAVING = 600        # a download that was taken in is still in the queue of the server for a while
-DECIDED = {"fine": {}, "parts": {}, "hidden": {}}
+DECIDED = {"fine": {}, "parts": {}, "hidden": {}, "copies": {}}
 STEPS = 4            # the plan of a day has so many, and whoever wants more gets as many again
 PLAN = {"day": "", "many": STEPS, "steps": []}
 SORTS = {"words": {}, "whose": {}}   # as `Shelf.whose` and `Shelf.labels` are kept: {server: [its address, its categories]}, and {download: section}
@@ -333,13 +333,14 @@ class Shelf:
     def without(self, what) -> set:
         return set(self.decided[what])
 
-    def decide(self, what, key, title, now, back=False):
-        """`fine`: this copy is good enough. `parts`: this part of a series is not wanted. `hidden`: not this download."""
+    def decide(self, what, key, title, now, back=False, more=None):
+        """`fine`: this copy is good enough. `parts`: this part of a series is not wanted. `hidden`: not this download.
+        `copies`: what somebody thinks of more than one copy of something, as `what` in `more`."""
         with self.lock:
             if back:
                 self.decided[what].pop(key, None)
             else:
-                self.decided[what][key] = {"title": str(title)[:200], "at": now}
+                self.decided[what][key] = {"title": str(title)[:200], "at": now, **(more or {})}
             self._keep()
 
     def hide(self, rows, now):
@@ -405,6 +406,7 @@ class Shelf:
                     del self.work[number]
             job = {"id": next(self.numbers), "what": what, "title": title, "state": "runs", "code": "", "detail": "", "at": now, "film": film, "server": server, "n": n, "part": None, "rest": False, "read": False, "told": self.told(server, n, title)}
             self.work[job["id"]] = job
+        self.desk.origins.yields(server)
         return job
 
     @staticmethod

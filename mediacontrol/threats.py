@@ -426,7 +426,7 @@ class Watch:
             self.book["library"], self.changed = {"at": library.taken, "count": None}, True
         for server in ("radarr", "sonarr") if isinstance(names, dict) else ():
             rows = [x for x in names.get("found") or () if x["server"] == server]
-            self._learn(f"library:{server}", "library", [{**self._blank(server=server, release=_sent(x["title"]), group=_sent(x["group"]), added=x["added"]), **{k: x[k] for k in ("file", "size", "sign", "levels")}} for x in rows], now)
+            self._learn(f"library:{server}", "library", [{**self._blank(server=server, release=_sent(x["title"]), group=_sent(x["group"]), added=x["added"], n=x["id"] if type(x.get("id")) is int else None), **{k: x[k] for k in ("file", "size", "sign", "levels")}} for x in rows], now)
         self.book["library"] = {"at": library.taken, "count": names["count"] if isinstance(names, dict) else None}
 
     def _downloads(self, now):
@@ -468,7 +468,7 @@ class Watch:
     def hear(self, item, files, boxes, now):
         """What is known of one download: its files, or None when somebody else tells of them, and its archives."""
         row = self.desk.torrents.rows.get(item["download"].upper())
-        about = insights.source(item, {row["hash"]: row} if row else {})
+        about = insights.source(item, {row["hash"]: row} if row else {}, self.desk.origins.book())
         base = self._blank(server=item["server"], download=item["download"], hash=item["download"].upper() if about["kind"] == "torrent" and HASH.fullmatch(item["download"].upper()) else "", release=_sent(item["release"]), group=arr.group_of(item["release"]), site=about["site"], private=about["private"], guarded=about["guarded"], kind=about["kind"],
                            added=row["added"] if row else 0, folder=row["folder"] if row else re.sub(r"[/\\][^/\\]*$", "", item["path"]), labels=row["labels"] if row else None if about["kind"] != "usenet" else [])
         if files is not None:
@@ -767,14 +767,15 @@ class Watch:
     # ---- what is told of it
 
     def _sorted(self, rows) -> list:
-        """The same findings with what is known of them now: `level`, `section`, and in `hidden` why they have no name. One that
-        says nothing in a download of this kind is left out."""
+        """The same findings with what is known of them now: `level`, `section`, `source`, and in `hidden` why they have no name.
+        One that says nothing in a download of this kind is left out."""
         shelf, keeper, off = self.desk.shelf, self.desk.torrents, sections.off(self.desk)
         sure, of, known, out, veil = shelf.sorter(True), shelf.sorter(), keeper.rows, [], bool(self.desk.settings["veil"])
+        origins = self.desk.origins.book()
         for f in rows:
             row = known.get(f["hash"]) if f["hash"] else None
             spot = row or {"hash": f["hash"], "labels": f["labels"] or [], "folder": f["folder"], "name": f["release"]}
-            whose = sections.OF.get(f["server"], "")
+            whose = sections.OF.get(f["server"] or origins.asked_by(f["download"]), "")   # one that has left the queue is still one of this server
             level = f["levels"]["media" if whose or sure(spot) else "open"]
             if level:
                 section = whose or of(spot)
@@ -782,7 +783,29 @@ class Watch:
         if veil:   # what nobody knows the label of is treated like one that was left out
             bare = {id(spot) for spot in keeper._bare([f["spot"] for f in out])}
             out = [f if f["hidden"] or id(f["spot"]) in bare else {**f, "hidden": "veil"} for f in out]
-        return out
+        return [self._from(f, known.get(f["hash"]), origins) for f in out]
+
+    def _from(self, f, row, origins) -> dict:
+        """With the line that every page has for where something came from, and its site is that of the finding from then on.
+        Of a torrent that is gone it is known what it was, unless nobody ever saw it: then it has no `labels`. A file of the
+        library has its number there in `n`."""
+        if f["place"] == "library":
+            line = self.desk.origins.of_file(f["server"], f["n"], size=f["size"])
+        else:
+            line = origins.line(f["server"], f["download"], row or (f if f["kind"] == "torrent" and f["labels"] is not None else None), f["site"], f["kind"], f["release"])
+        return {**f, **{k: line[k] for k in ("site", "private", "guarded")}, "source": line}
+
+    def brought(self, of) -> list:
+        """[{site, number of its download, level, source, when it left or None}] of each download of these sections in which
+        something dangerous or suspicious was found, also of those that are gone. What is trusted is none."""
+        with self.lock:
+            rows = [dict(f) for f in (*self.book["found"].values(), *self.book["gone"]) if not f["trusted"] and _gravity(f["levels"]) < LEVELS.index("odd")]
+        out = {}
+        for f in sorted(self._sorted(rows), key=lambda f: (LEVELS.index(f["level"]), f.get("gone") is not None)):
+            if f["level"] != "odd" and not f["hidden"] and f["section"] in of:
+                number = f["source"].get("download", "") if f["place"] == "library" else f["download"].upper()
+                out.setdefault(number or f["key"], {"site": f["site"], "number": number, "level": f["level"], "source": f["source"], "gone": f.get("gone")})
+        return list(out.values())
 
     def _named(self, key) -> dict:
         """A finding somebody asks for by its key. One without a name is not told of, whoever knows its key."""
@@ -823,6 +846,12 @@ class Watch:
             rows = [dict(f) for f in self.book["found"].values() if f["owner"] == self.owner(item)]
         return [self._told(f) for f in self._ordered(self._sorted(rows)) if not f["hidden"]]
 
+    def of_title(self, server, files, numbers) -> list:
+        """What is known of one film or series: of these files of the library, and of the downloads with these numbers."""
+        with self.lock:
+            rows = [dict(f) for f in self.book["found"].values() if (f["server"] == server and f["n"] in files if f["place"] == "library" else f["download"].upper() in numbers or f["hash"] in numbers)]
+        return [self._told(f) for f in self._ordered(self._sorted(rows)) if not f["hidden"]]
+
     def of_torrent(self, number) -> list:
         return self.inside({"download": number, "protocol": "torrent", "server": ""})
 
@@ -835,8 +864,16 @@ class Watch:
         if f["hidden"]:
             return {"named": False, "level": f["level"], "sign": f["sign"], "section": f["section"], "hidden": f["hidden"], "state": self._state(f)}
         item, row = self._item(f), self.desk.torrents.rows.get(f["hash"])
-        return {"named": True, **{k: f[k] for k in ("key", "level", "sign", "section", "place", "in", "file", "size", "release", "group", "added", "first", "done")}, "state": self._state(f), "gone": f.get("gone"), "source": {k: f[k] for k in ("site", "private", "guarded", "kind")},
+        return {"named": True, **{k: f[k] for k in ("key", "level", "sign", "section", "place", "in", "file", "size", "release", "group", "added", "first", "done")}, "state": self._state(f), "gone": f.get("gone"), "source": f["source"], "title": self._whose(f, item),
                 "download": {"server": item["server"], "n": item["n"]} if item else None, "torrent": {"id": row["id"] if row else None, "hash": f["hash"]} if f["hash"] and "gone" not in f else None, "more": self.book["more"].get(f"{f['place']} {f['owner']}", 0) if "gone" not in f else 0}
+
+    def _whose(self, f, item) -> dict | None:
+        """The film or the series it belongs to, for the way to its page, or None: as its server takes the download for, or
+        the one that had this very file when the library was read."""
+        library, server = self.desk.shelf.books(), item["server"] if item else f["server"]
+        owners = self.desk.shelf.once("owners", lambda: {**{("radarr", one["file"]["id"]): one["id"] for one in library.films}, **{("sonarr", i): one["id"] for one in library.series.values() for i in one.get("ids", ())}})
+        n = item["of"] if item else owners.get((server, f["n"])) if f["place"] == "library" else None
+        return {"server": server, "n": n} if n and n in {"radarr": library.all, "sonarr": library.shows}.get(server, ()) else None
 
     @staticmethod
     def _state(f) -> str:

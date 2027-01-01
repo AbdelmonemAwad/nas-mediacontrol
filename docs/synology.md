@@ -24,7 +24,9 @@ are, so that a newer version finds the settings and the rights of the one before
 **A newer version** is installed the same way, over the one that is there. Settings, findings, history and the tools set up
 inside the app stay. From 0.8.0 on, music is shown only once it is switched on: [Sections](#sections). From 0.9.0 on, the app goes through the
 names of the files in your torrents, a few torrents at a time, which takes a while when there are thousands of them. The names of films and
-episodes follow when the library is read the next time: [what it looks for](../README.md#suspicious-files).
+episodes follow when the library is read the next time: [what it looks for](../README.md#suspicious-files). From 0.10.0 on, the histories of Radarr and
+Sonarr are read once from the beginning, after the library was read, and the copies in Plex together with the library. Transmission is asked for the
+files of its torrents a few at a time, so that in the first hours much under **Copies** is *not certain*: [why](../README.md#copies-and-sources).
 
 If the page does not open, the firewall of DSM may be closed for it: Control Panel, Security, Firewall. Allow port 8780
 for your home network only. The page speaks plain HTTP and is made for the network at home; do not forward the port on
@@ -59,6 +61,8 @@ write. Settings then shows what it can reach.
   put there, once the file is in the library. The archive itself stays as it is, so sharing goes on.
 - Without the right the app cannot tell a film from something that is only called like one. So it asks a second time before it deletes anything with
   the name of a film of which the library has no file.
+- Whether two names are one and the same file is seen only where the account may look into the folder of the library; *read only* is enough for that. Without
+  it, two files of the same size are *not certain* on the page **Copies**.
 - Only archives that are stored are unpacked, RAR 4, RAR 5 and ZIP, in one part or many: films are packed that way. One that
   is really compressed, or has a password, is named as such.
 - A program in a container may call the folder by another name. Settings has a place for such names.
@@ -110,6 +114,8 @@ Shared Folder, Edit, Permissions, **System internal user**, `librarydesk`, read 
 | Keys and the hash of the password, readable by the account only | `/var/packages/LibraryDesk/var/data/keys` |
 | Tools set up inside the app, each with what it keeps | `/var/packages/LibraryDesk/var/data/addons/<tool>/inside` |
 | What the page **Security** found, and what you trust | `/var/packages/LibraryDesk/var/data/threats.json` |
+| What has more than one copy, and the sizes of the files in the torrents | `/var/packages/LibraryDesk/var/data/copies.json` and `torrent-files.json` |
+| Where the files came from, for **Sources** and the page of a title | `/var/packages/LibraryDesk/var/data/origins.json` |
 | Log of the package | `/var/packages/LibraryDesk/var/desk.log` |
 | What was asked for and what went wrong, as shown under **Log** | `/var/packages/LibraryDesk/var/data/deeds.log` and `faults.log` |
 

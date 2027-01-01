@@ -17,15 +17,16 @@ import time
 import unittest
 from unittest import mock
 
-from mediacontrol import look, rooms, sections, store, stuck, threats, web
+from mediacontrol import look, origins, rooms, sections, store, stuck, threats, web
 from mediacontrol.desk import Desk, Refused
 from mediacontrol.wire import Silent
 from tests import apps, library, test_control
+from tests.histories import History
 from tests.library import GB
 from tests.transmission import PRIVATE, torrent
 
 # Words that stand in the titles of one section only, and in the names of its downloads, and how many films and episodes the check counted.
-NAMED = {"films": ("The Dubbed One", "Étoile", "Great Voyage", "Night Fear", "Film 1", "86420"), "series": ("A Show", "97531"), "music": ("A Band", "An Album", "First Album"), "other": ("Summer at the Lake", "Winter in the Hills")}
+NAMED = {"films": ("The Dubbed One", "Étoile", "Great Voyage", "Night Fear", "Film 1", "86420", "films-site"), "series": ("A Show", "97531", "series-site"), "music": ("A Band", "An Album", "First Album"), "other": ("Summer at the Lake", "Winter in the Hills")}
 COUNTED = [{"code": "films", "label": "Films", "value": 86420}, {"code": "episodes", "label": "Episodes", "value": 97531}]
 WORKS = {"radarr": "The Dubbed One", "sonarr": "A Show", "lidarr": "An Album"}   # one of each was tried and failed
 
@@ -66,6 +67,12 @@ class House(test_control.Control):
             house.name = name.capitalize()
             house.clients = [{"name": "Transmission", "fields": [{"name": "password", "value": "HIDDEN-PASSWORD"}, {"name": "movieCategory", "value": "Cinema"}, {"name": "tvCategory", "value": "tele"}, {"name": "tvImportedCategory", "value": "tele-done"}, {"name": "musicCategory", "value": "tunes"}]}]
             house.history = [{"id": 1, "eventType": "grabbed", "sourceTitle": release[name][0], "date": "2026-01-06T10:00:00Z", **release[name][1]}]
+        for name, file, of in (("radarr", 10, 1), ("sonarr", 77, 3)):   # each has a site that brought something for one section only
+            past = History(name)
+            for n in range(1, 4):
+                past.grabbed(200 + n, release[name][0], of=of, site=f"{'films' if name == 'radarr' else 'series'}-site.example", by="Indexer")
+            past.came(201, file, release[name][0], of=of)
+            self.houses[name].history += [{**e, "id": e["id"] + 1, **release[name][1]} for e in past]
         self.houses["lidarr"].artists = [{"id": 9, "artistName": "A Band", "path": "/music/A Band", "monitored": True, "statistics": {"albumCount": 3, "trackFileCount": 20, "trackCount": 26, "sizeOnDisk": 5 * GB}}]
         self.houses["lidarr"].lacks = [{"id": 8, "title": "An Album", "artist": {"artistName": "A Band"}}]
         self.rest = apps.House()
@@ -74,6 +81,8 @@ class House(test_control.Control):
         self.addCleanup(server.shutdown)
         self.rest.shelves, self.rest.machine = [apps.HOME_VIDEOS, {"key": "3", "title": "Series", "type": "show"}], "0123456789abcdef0123"
         self.rest.videos = [apps.video(501, "Summer at the Lake", 30, 3 * GB, viewCount=1), apps.video(502, "Winter in the Hills", 5, GB, 1_767_100_000)]
+        self.rest.movies = [apps.titled(601, "The Dubbed One", 2004, apps.copied(1, "/data/films/The Dubbed One/film.mkv"), apps.copied(2, "/data/films/The Dubbed One/The.Dubbed.One.2004.720p.mkv", GB, width=1280), tmdb=1001)]
+        self.rest.episodes = [apps.titled(602, "The Second", 2020, *(apps.copied(n, f"/data/series/A Show/Season 1/A.Show.S01E02.{n}.mkv", n * GB, 50) for n in (3, 5)), grandparentTitle="A Show", parentIndex=1, index=2)]
         self.rest.playing = [{"title": title, "type": kind, "librarySectionID": where, "duration": 6_000_000, "viewOffset": 60_000, "grandparentTitle": of, "Player": {"state": "playing"}} for title, kind, where, of in (("Night Fear", "movie", "1", None), ("Summer at the Lake", "movie", "5", None), ("The Second", "episode", "3", "A Show"))]
         self.rest.sab["queue"] = [apps.slot("aa1", "Queued", "Night.Fear.2015.720p-GRP", cat="cinema"), apps.slot("bb2", "Queued", "A.Show.S01E03-GRP", cat="tele"), apps.slot("cc3", "Queued", "Something.Else-GRP", cat="*"), apps.slot("dd4", "Queued", "A.Band-An.Album-2", cat="x")]
         self.rest.sab["past"] = [{"nzo_id": "SABnzbd_nzo_ee5", "status": "Completed", "name": "A.Show.S01E01-GRP", "bytes": GB, "completed": 1, "category": "tele"}]
@@ -111,7 +120,10 @@ class House(test_control.Control):
         """With a house for each there is another library than the one that the other tests share."""
 
     def read_again(self):
-        store.write_json(self.shelf.path, look.look(self.desk.surroundings(("radarr", "sonarr", "lidarr", "plex")), lambda line: None))
+        look.run(self.shelf.path, self.desk.surroundings(("radarr", "sonarr", "lidarr", "plex")), lambda line: None)
+        with mock.patch.object(origins, "PAUSE", 0):
+            for server in filter(self.desk.has, origins.SERVERS):
+                origins.read_on(self.desk.surroundings((server,)), self.desk.data, server, say=lambda line: None)
 
     def show(self, **given):
         """Everything is shown but what is named here."""
@@ -126,12 +138,14 @@ class House(test_control.Control):
 ROUTES = {"health": [""], "session": [""], "home": [""], "frame": [""], "today": [""], "repair": ["levels=high,medium,info", "aside=1", "poor=1"], "sagas": ["kind=one", "kind=more", "kind=complete"], "downloads": ["", "site=example.com"], "tonight": ["minutes=300&unseen=0"],
           "space": [""], "titles": ["", "section=films", "section=series", "section=music"], "videos": ["", "library=5&words=lake", "library=1"], "work": [""], "examine": ["server=radarr&n=1", "server=sonarr&n=2", "server=lidarr&n=3"],
           "torrents": ["", "state=all&words=old", "section=-"], "torrent": [f"id={n}" for n in range(1, 10)], "pulse": ["ids=1,2,3,4,5,6,7,8,9"], "torrent-settings": [""], "apps": [""], "board": [f"app={name}" for name in ("transmission", "radarr", "sonarr", "lidarr", "bazarr", "sabnzbd", "slskd", "plex")],
-          "tool": ["id=library-check"], "output": ["id=library-check"], "findings": ["levels=high,medium,info", "aside=1", "tool=library-check"], "settings": [""], "plex-libraries": [""], "log": ["book=deeds", "book=faults", "book=deeds&all=1"], "threats": ["", "state=odd", "state=trusted", "state=gone", "section=-"], "threat": ["key=" + "0" * 12]}
+          "tool": ["id=library-check"], "output": ["id=library-check"], "findings": ["levels=high,medium,info", "aside=1", "tool=library-check"], "settings": [""], "plex-libraries": [""], "log": ["book=deeds", "book=faults", "book=deeds&all=1"], "origins": ["", "section=films", "section=series"], "threats": ["", "state=odd", "state=trusted", "state=gone", "section=-"], "threat": ["key=" + "0" * 12],
+          "copies": ["", "verdict=decided", "section=films", "section=series"], "copy": ["key=" + "0" * 12], "title": ["server=radarr&n=1", "server=sonarr&n=3", "server=lidarr&n=9"]}
 
 
 class Hidden(House):
     def everything(self) -> dict:
-        return {f"{route}?{query}": said(self.either(f"{route}?{query}")) for route, queries in ROUTES.items() for query in queries}
+        keys = [g["key"] for g in self.desk.copies.book()["groups"]]
+        return {path: said(self.either(path)) for path in (*(f"{route}?{query}" for route, queries in ROUTES.items() for query in queries), *(f"copies/{key}" for key in keys))}
 
     def test_every_route_is_asked(self):
         self.assertEqual({n[4:].replace("_", "-") for n in dir(web.Handler) if n.startswith("get_")}, set(ROUTES))
@@ -154,20 +168,21 @@ class Hidden(House):
                         self.assertTrue(any(w in now[path] for w in NAMED[other]), (section, other, path))
 
     def test_only_one_section(self):
-        for path in ("today", "repair", "repair?aside=1", "downloads", "space", "titles", "torrents", "findings"):
+        for path in ("today", "repair", "repair?aside=1", "downloads", "space", "titles", "torrents", "findings", "origins", "copies"):
             for section in ("films", "series", "music"):
                 answer = said(self.either(path + ("&" if "?" in path else "?") + f"section={section}"))
                 for other in set(NAMED) - {section}:
                     for word in NAMED[other]:
                         self.assertNotIn(word, answer, (path, section))
         self.show(series=False)
-        for path in ("today", "repair", "downloads", "space", "titles", "torrents", "findings"):
+        for path in ("today", "repair", "downloads", "space", "titles", "torrents", "findings", "origins", "copies"):
             self.assertEqual(self.get(f"{path}?section=series", 409)["error"], "section_off", path)
             self.assertEqual(self.get(f"{path}?section=nothing", 409)["error"], "no_page", path)
 
     def test_an_address_typed_by_hand_opens_nothing(self):
+        copies = {g["section"]: g["key"] for g in self.desk.copies.book()["groups"]}
         self.show(films=False, series=False)
-        for path, given in (("candidates", {"server": "radarr", "of": 1, "file": "10"}), ("recognise", {"n": 1}), ("bring", {"rows": [{"n": 1, "of": 1}], "confirm": True}), ("want", {"saga": 1, "parts": [1004]}), ("who", {"server": "sonarr", "n": 2}), ("unpack", {"server": "radarr", "n": 1}),
+        for path, given in (("copies/decided", {"key": copies["films"], "what": "both"}), ("copies/decided", {"key": copies["series"], "what": ""}), ("candidates", {"server": "radarr", "of": 1, "file": "10"}), ("recognise", {"n": 1}), ("bring", {"rows": [{"n": 1, "of": 1}], "confirm": True}), ("want", {"saga": 1, "parts": [1004]}), ("who", {"server": "sonarr", "n": 2}), ("unpack", {"server": "radarr", "n": 1}),
                             ("take", {"server": "sonarr", "n": 2, "files": [{"path": "x", "ids": [1], "has": []}], "confirm": True}), ("drop", {"rows": [{"server": "sonarr", "n": 2}], "confirm": True})):
             self.assertEqual(self.post(path, given, 409)["error"], "section_off", path)
         self.assertEqual([c for h in self.houses.values() for c in h.asked], [])
@@ -207,11 +222,13 @@ class Hidden(House):
         frame = self.get("frame")
         self.assertEqual((frame["fix"], frame["fix_of"], frame["down_of"], frame["down"], frame["hidden"]), (4, {"films": 2, "series": 2}, {"films": 1, "series": 1, "music": 2}, 4, []))
         space = self.get("space")
+        self.assertEqual((frame["copies_of"], self.get("today")["copies"]["open"]), ({"films": 1, "series": 1}, 2))
         self.assertEqual(self.get("today")["music"], space["music"])
         self.assertEqual((space["kinds"]["series"], space["kinds"]["music"], space["music"]), ([1, 3 * GB], [1, 5 * GB], {"artists": 1, "followed": 1, "albums": 3, "songs": 20, "wished": 6, "size": 5 * GB}))
         self.assertEqual((self.desk.new("library-check", time.time()), self.get("tool?id=library-check")["open"]), (3, 4))
         self.show(films=False, other=False)
         frame, less = self.get("frame"), self.get("space")
+        self.assertEqual((frame["copies_of"], self.get("today")["copies"]["open"], self.get("copies")["counts"]["open"]), ({"series": 1}, 1, 1))
         self.assertEqual((frame["fix"], frame["fix_of"], frame["down_of"], frame["down"], frame["hidden"], frame["sagas"], frame["sections"]["films"]), (2, {"series": 2}, {"series": 1, "music": 2}, 3, ["films", "other"], 0, False))
         self.assertEqual((less["kinds"]["4K"], less["largest"], less["disk"]["used"], less["disk"]["pace"]), ([0, 0], [], space["disk"]["used"], space["disk"]["pace"]))
         self.assertEqual(less["disk"]["other"] - space["disk"]["other"], sum(space["kinds"][k][1] for k in ("4K", "1080p", "less")))
@@ -219,6 +236,24 @@ class Hidden(House):
         self.assertEqual([self.get(f"repair?section={s}")["counts"]["high"] for s in ("series", "music")], [2, 0])
         self.show(films=False, series=False)
         self.assertEqual(self.get("frame")["fix_of"], {})
+
+    def test_how_much_is_not_looked_at_yet(self):
+        """Of how many copies nobody knows what is in them is a number of each section as well."""
+        book = store.read_json(self.desk.copies.path, {})
+        self.assertEqual(sorted(g["section"] for g in book["groups"]), ["films", "series"])
+        for g in book["groups"]:
+            g["versions"][0]["told"] = False
+        store.write_json(self.desk.copies.path, book)
+        self.assertEqual([self.get(f"copies{q}")["left"] for q in ("", "?section=films", "?section=series")], [2, 1, 1])
+        self.show(films=False)
+        self.assertEqual(self.get("copies")["left"], 1)
+
+    def test_how_far_a_reading_is(self):
+        """It counts the series, and then all titles that there is more than one copy of."""
+        for hides, at, told in (("series", "series", False), ("films", "series", True), ("films", "plex", False), ("series", "plex", False), ("music", "plex", True)):
+            self.show(**{hides: False})
+            with mock.patch.object(self.shelf, "process", mock.Mock()), mock.patch.object(self.shelf, "far", {"at": at, "done": 3, "all": 40}):
+                self.assertEqual(rooms.about(self.desk, time.time())["far"], {"at": at, **({"done": 3, "all": 40} if told else {})}, (hides, at))
 
     def test_the_plan_is_only_not_told(self):
         before = self.get("today")
@@ -725,7 +760,7 @@ class Chosen(House):
         env["PLEX_FILMS"] = "1,5"
         self.rest.asked.clear()
         table = look.look(env, lambda line: None)
-        self.assertEqual((table["format"], table["music"]["songs"], [a[2] for a in self.rest.asked if a[2].endswith("/all")]), (1, 20, ["/library/sections/1/all"]))
+        self.assertEqual((table["format"], table["music"]["songs"], [a[2] for a in self.rest.asked if a[2].endswith("/all")]), (1, 20, ["/library/sections/1/all", "/library/sections/3/all"]))   # the other videos are never read
         self.assertNotIn("A Band", json.dumps(table))
         self.houses["lidarr"].quiet = ("artist",)
         with mock.patch("library_check.sources.PAUSE", 0):

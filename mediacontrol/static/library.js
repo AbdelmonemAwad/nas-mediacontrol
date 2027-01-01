@@ -12,7 +12,7 @@
 // The pages about the library: the plan of the day, the repairs, the series of films, an evening, the space.
 
 const heading = (title, text, ...more) => h('div', { class: 'head' }, h('div', {}, h('h1', {}, title), text && h('p', {}, text)), more);
-const label = (art, title, sub, more = {}) => h('div', { class: 'film', ...more }, poster(art, title), h('b', { dir: 'auto' }, title), sub && h('span', { class: 'xs faint' }, sub));
+const label = (art, title, sub, more = {}) => h('div', { class: 'film', ...more }, toTitle(art, { class: 'whole-link' }, silentPoster({ art, title }), h('b', { dir: 'auto' }, title), sub && h('span', { class: 'xs faint' }, sub)));
 const titled = server => server[0].toUpperCase() + server.slice(1);
 
 /** What stands above a page of the library: that it is being read, or that a server is silent. */
@@ -134,7 +134,7 @@ async function homePage(mine) {
     fill('lines', boxes.lines, [data.silent, data.said, data.notes, data.dangers], () => homeLines(data));
     swap(boxes.hero, homeHero(data, { draw, paint, choose }));
     fill('lanes', boxes.lanes, [data.lanes, data.unheard, data.fix_of, data.music], () => homeLanes(data));
-    fill('rooms', boxes.rooms, [data.night, data.kinds, data.other, data.disk, data.limit], () => h('div', { class: 'two sleeps sec' }, homeNight(data.night), homeSpace(data)));
+    fill('rooms', boxes.rooms, [data.night, data.kinds, data.other, data.disk, data.limit, data.copies, data.copies_of], () => h('div', { class: 'two sleeps sec' }, homeNight(data.night), homeSpace(data)));
     fill('shelf', boxes.shelf, [data.recent, today], () => homeShelf(data.recent));
     fill('last', last, data.reading, () => homeRead(data, look));
     if (!boxes.day.isConnected) put(mine, boxes.day, boxes.lines, boxes.hero, h('div', { class: 'wrap' }, boxes.lanes, boxes.rooms, boxes.shelf, last));
@@ -288,14 +288,22 @@ function homeSpace(data) {
   if (disk) rows.at(-1)[3] = h('span', { title: t(left < 0 ? 'disk_over' : 'disk_until', until) }, sentence(left < 0 ? 'home_over' : 'home_until', until));
   return all > 0 && h('section', {}, h('header', {}, h('h2', {}, t('space_where')), h('a', { class: 'link sm end', href: '#/space' }, t('details'))),
     h('div', { class: 'share', 'aria-hidden': 'true' }, rows.map(([, c, n]) => h('i', { class: c, css: { '--v': n / all } })), disk && h('span', { css: { '--at': 100 * (1 - keep / all) } })),
-    h('ul', { class: 'sums' }, rows.map(([k, c, n, text]) => h('li', { class: k === 'free' && (left < 0 ? 'spare over' : 'spare') }, h('i', { class: c, 'aria-hidden': 'true' }), h('span', {}, t('kind_' + k)), h('span', { class: 'sub' }, text), sized(n)))));
+    h('ul', { class: 'sums' }, rows.map(([k, c, n, text]) => h('li', { class: k === 'free' && (left < 0 ? 'spare over' : 'spare') }, h('i', { class: c, 'aria-hidden': 'true' }), h('span', {}, t('kind_' + k)), h('span', { class: 'sub' }, text), sized(n)))), homeTwice(data));
+}
+/** One quiet line: what there is more than one copy of, and what would be free without what is superfluous. The number is of
+ *  both sections together, so each has its own with the way to it. */
+function homeTwice({ copies, copies_of: of_ }) {
+  const names = copies ? ['films', 'series'].filter(s => of_[s] > 0) : [];
+  return names.length > 0 && h('p', { class: 'sm dim home-twice' }, copies.size > 0 ? sentence('twice_home_frees', { count: number(copies.open), size: measured(copies.size).join(' ') }) : sentence('twice_home', { count: number(copies.open) }), gap(), strung(names.map(s => h('a', { class: 'link', href: sectionPlace(s, 'copies') }, names.length > 1 ? [of('sections', s), ' ', h('span', { class: 'n' }, number(of_[s]))] : t('show_them')))));
 }
 
 const homeShelf = (films, links = [h('a', { class: 'link sm end', href: '#/films/tonight' }, t('pick_tonight'))]) => shelfOf(t('arrived_last'), films, links, f => [h('span', { class: 'sub' }, h('b', { class: ['4K', '1080p'].includes(f.sharp) ? '' : 'warn' }, latin(f.sharp)), t('comma'), size(f.size)), h('span', { class: 'when' }, moment(Date.parse(f.added) / 1000))]);
+/** A picture whose title stands beside it or below it, so that nobody hears it twice. */
+function silentPoster(f) { const face = poster(f.art, f.title); if (face.alt) face.alt = ''; return face; }
 /** A row of posters that is longer than the page. `under`: what stands below the title of one. */
 function shelfOf(title, rows, links, under, more = '') {
   if (!rows.length) return '';
-  const list = h('ul', { class: `shelf ${more}`.trim(), tabindex: 0, 'aria-label': title }, rows.map(f => h('li', { class: 'film' }, poster(f.art, f.title), h('b', { dir: 'auto', title: f.title }, f.title), under(f))));
+  const list = h('ul', { class: `shelf ${more}`.trim(), tabindex: 0, 'aria-label': title }, rows.map(f => h('li', { class: 'film' }, toTitle(f.art, { class: 'whole-link' }, silentPoster(f), h('b', { dir: 'auto', title: f.title }, f.title), under(f)))));
   const by = (way, name) => h('button', { type: 'button', class: 'sq ' + name, title: t('home_' + name), 'aria-label': t('home_' + name), onclick: () => list.scrollBy({ left: way * (document.documentElement.dir === 'rtl' ? -1 : 1) * list.clientWidth * .7 }) }, icon('fwd'));
   const newer = by(-1, 'newer'), older = by(1, 'older'), turns = h('span', { class: 'turns-by' }, newer, older);
   const ends = () => { const at = Math.abs(list.scrollLeft), most = list.scrollWidth - list.clientWidth; turns.hidden = most < 2; newer.ariaDisabled = at < 2 ? 'true' : null; older.ariaDisabled = at > most - 2 ? 'true' : null; };
@@ -311,8 +319,8 @@ const readers = () => shownSections().filter(s => s !== 'other').map(s => SECTIO
 /** The sections that have a program to read: of the others nothing can be said, not even that all is well there. */
 const joined = data => shownSections().filter(s => data.servers.includes(SECTIONS[s][2]));
 /** What has to be connected first. With films and series the words are the ones for them, and otherwise they name the programs. */
-function firstStep() {
-  const needs = readers(), names = listed((needs.length ? needs : ['plex']).map(titled));
+function firstStep(needs = readers()) {
+  const names = listed((needs.length ? needs : ['plex']).map(titled));
   return needs.join() === 'radarr,sonarr' ? [t('first_step'), t('first_step_text')] : [t('first_step_of', { names }), t('first_step_of_text', { names })];
 }
 /** Home where there is no library to tell of: every section is switched off, or only the other videos are shown. */
@@ -500,13 +508,13 @@ function oneFix(r, gone, back, does) {
   const can = r.of && (r.server === 'radarr' || r.group === 'files'), find = can && button([icon('search'), t(here ? 'find_better' : 'find_copy')], search, { class: here ? 'btn' : 'btn go' });
   const away = (href, name) => h('a', { class: 'link sm', href, target: '_blank', rel: 'noopener noreferrer', title: t('opens_new') }, name ? t('open_in', { name }) : t('open'));
   if (does === 'search' && find) queueMicrotask(() => find.click());
-  return [wide(r.art), h('div', { class: 'in' }, h('a', { class: 'btn quiet small up', href: back() }, icon('back'), t('back_list')), h('div', { class: 'top' }, poster(r.art, r.title), h('div', {}, h('h2', {}, latin(r.title)), !film && r.where && h('p', { class: 'dim' }, bdi(r.where)),
+  return [wide(r.art), h('div', { class: 'in' }, h('a', { class: 'btn quiet small up', href: back() }, icon('back'), t('back_list')), h('div', { class: 'top' }, toTitle(r.art, { 'aria-hidden': 'true', tabindex: -1 }, poster(r.art, r.title)), h('div', {}, h('h2', {}, toTitle(r.art, { class: 'plain-link' }, latin(r.title))), !film && r.where && h('p', { class: 'dim' }, bdi(r.where)),
     film && h('p', { class: 'dim' }, [film.year, genres(film.genres), film.rating && t('rated', { rating: number(film.rating) })].filter(Boolean).flatMap((x, i) => i ? [t('comma'), x] : [x])))),
     h('ul', { class: 'causes' }, poor ? h('li', {}, sign('ask'), h('p', {}, t('why_loved'))) : r.notes.map(n => h('li', {}, sign('ask'), h('p', {}, h('b', {}, n.name), n.text ? [colon(), n.text] : ''))),
       come && h('li', {}, here ? sign('ok') : icon('down'), h('div', {}, h('p', {}, h('b', {}, t(here ? 'come_here_long' : 'come_on_way_long')), !here && come.part > 0 ? [' ', bdi(percent(come.part))] : ''), !here && filled(come.part), h('p', { class: 'xs faint name', dir: 'ltr', title: plainly(come.release) }, plainly(come.release))))),
     h('div', { class: 'row' }, here && button(t('bring_it'), async () => { await bring([{ n: come.n, of: r.of, file: come.file }], r.title, true, beware(come, r.language)); }, { class: 'btn go' }), find, button(t('copy_is_fine'), () => gone(r, () => undoes()), { title: t('right_help') }), !poor && button(t('later'), () => gone(r, () => undoes(30)), { title: t('later_help'), class: 'btn quiet' })),
     here && h('p', { class: 'xs faint binned' }, bin()), table, found,
-    (r.file || r.link || r.plex) && h('footer', { class: 'whence' }, r.file && h('span', { class: 'xs faint', dir: 'ltr' }, r.file), r.link && away(r.link, r.server && titled(r.server)), r.plex && away(r.plex, 'Plex')))];
+    (r.file || r.link || r.plex) && h('footer', { class: 'whence' }, r.file && h('span', { class: 'xs faint', dir: 'ltr' }, r.file), titleOf(r.art) && h('a', { class: 'link sm', href: titleOf(r.art) }, t('title_all')), r.link && away(r.link, r.server && titled(r.server)), r.plex && away(r.plex, 'Plex')))];
 }
 
 function asideList(rows, again) {
@@ -553,8 +561,8 @@ async function tonightPage(mine, section) {
   const choose = (name, values) => h('span', { class: 'pickone' }, h('select', { 'aria-label': t('evening_' + name), name, onchange: async e => { evening[name] = e.target.value; evening.from = 0; try { await read(); } catch (error) { if (!(error instanceof Wrong)) throw error; tell(error.message); } } }, values.map(v => h('option', { value: v, selected: v === evening[name] }, of('evening_of_' + name, v)))), icon('unfold'));
   const about = f => [many('minutes', f.min), genres(f.genres), f.rating && t('rated', { rating: number(f.rating) })].filter(Boolean).join(t('comma'));
   const plays = (f, more) => f.plex && h('a', { class: 'btn ' + more, href: f.plex, target: '_blank', rel: 'noopener noreferrer' }, icon('play'), t('play_in_plex'));
-  const first = f => h('article', { class: 'pick' }, h('img', { src: picture(f.art, 'fan'), alt: '', onerror: e => { e.target.onerror = null; e.target.src = picture(f.art, 'large'); } }), h('div', {}, h('h2', {}, latin(f.title)), h('p', {}, about(f)), h('p', { class: 'sm' }, t('evening_ends', { sharp: f.sharp, end: ends(f.min) })), plays(f, 'go')));
-  const other = f => h('article', { class: 'pick also' }, poster(f.art, f.title), h('div', {}, h('h2', {}, latin(f.title)), h('p', { class: 'sm' }, about(f)), h('p', { class: 'sm' }, latin(f.sharp)), plays(f, 'small')));
+  const first = f => h('article', { class: 'pick' }, h('img', { src: picture(f.art, 'fan'), alt: '', onerror: e => { e.target.onerror = null; e.target.src = picture(f.art, 'large'); } }), h('div', {}, h('h2', {}, toTitle(f.art, { class: 'plain-link' }, latin(f.title))), h('p', {}, about(f)), h('p', { class: 'sm' }, t('evening_ends', { sharp: f.sharp, end: ends(f.min) })), plays(f, 'go')));
+  const other = f => h('article', { class: 'pick also' }, poster(f.art, f.title), h('div', {}, h('h2', {}, toTitle(f.art, { class: 'plain-link' }, latin(f.title))), h('p', { class: 'sm' }, about(f)), h('p', { class: 'sm' }, latin(f.sharp)), plays(f, 'small')));
   const ends = minutes => { const [hour, minute] = data.clock.split(':').map(Number), at = (hour * 60 + minute + minutes) % 1440; return [Math.floor(at / 60), at % 60].map(n => String(n).padStart(2, '0')).join(':'); };
   const draw = () => {
     const rows = data.rows, at = i => rows[(evening.from + i) % rows.length];

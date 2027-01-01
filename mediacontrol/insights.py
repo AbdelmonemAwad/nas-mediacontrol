@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 from library_check.rules import LANGUAGE_OF, LANGUAGES
 
 from .arr import extra
+from .origins import Sources
 from .sections import NAMES, OF
 
 LOVED, LOVED_VOTES = 7.2, 60_000     # a film many people like, by its rating at IMDb
@@ -72,7 +73,12 @@ class Library:
     def in_plex(self, f):
         plex = self.table.get("plex") or {}
         found = (plex.get("films") or {}).get(str(f["tmdb"]))
-        return f"https://app.plex.tv/desktop/#!/server/{plex['machine']}/details?key=%2Flibrary%2Fmetadata%2F{int(found[0])}" if found and re.fullmatch(r"[0-9a-f]{20,64}", plex.get("machine", "")) else ""
+        return plex_page(plex.get("machine", ""), found[0]) if found else ""
+
+
+def plex_page(machine, number) -> str:
+    """The address at which Plex shows one of its titles, and plays it."""
+    return f"https://app.plex.tv/desktop/#!/server/{machine}/details?key=%2Flibrary%2Fmetadata%2F{int(number)}" if number and re.fullmatch(r"[0-9a-f]{20,64}", machine) else ""
 
 
 def card(f) -> dict:
@@ -227,12 +233,9 @@ def face(library, item) -> tuple:
     return one, {"art": f"{server[0]}{one['id']}" if one else "", "title": one["title"] if one else "", "sub": "", "year": one["year"] if one else 0, "season": item["season"], "of": one["id"] if one else None}
 
 
-def source(item, torrents) -> dict:
-    """Where a download is from: the site of its torrent, and otherwise what the server named. `known` says that nobody has
-    to guess whether it is guarded: its torrent is there, or it is none."""
-    one = torrents.get(item["download"].upper())
-    kind = "torrent" if one else item["protocol"] if item["protocol"] in ("torrent", "usenet") else ""
-    return {"site": one and one["site"] or re.sub(r"\s*\((?:Prowlarr|Jackett)\)$", "", item["indexer"]), "private": bool(one and one["private"]), "guarded": bool(one and one["guarded"]), "kind": kind, "known": bool(one) or kind == "usenet"}
+def source(item, torrents, origins=Sources()) -> dict:
+    """Where a download is from, as every page tells it: `origins.Sources.line` decides."""
+    return origins.line(item["server"], item["download"], torrents.get(item["download"].upper()), item["indexer"], item["protocol"] if item["protocol"] in ("torrent", "usenet") else "", item["release"])
 
 
 def moving(torrent) -> dict:
@@ -245,7 +248,7 @@ def moving(torrent) -> dict:
 ORDER = ("better", "title", "worse", "unread", "packed", "disc", "sample", "done", "other")
 
 
-def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpacked=(), in_vain=()) -> dict:
+def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpacked=(), in_vain=(), origins=Sources()) -> dict:
     """What comes now, what waits, and what has come and was not taken, by its reason. `begun` says of a download what is
     being done with it, or that it is done: such a one leaves the page before it leaves the queue. A server calls a copy no
     upgrade by its picture alone. One that is sharper all the same, or in the original language where the film is only
@@ -257,7 +260,7 @@ def downloads(library, queue, hidden=(), begun={}, faulty=(), torrents={}, unpac
         if busy == "gone":
             continue
         one, about = face(library, item)
-        row = {**brief(item), "key": key_of(item), **about, "busy": busy, "source": source(item, torrents)}
+        row = {**brief(item), "key": key_of(item), **about, "busy": busy, "source": source(item, torrents, origins)}
         if item["state"] == "stuck":
             if key_of(item) in hidden or item["cause"] == "soon":
                 continue

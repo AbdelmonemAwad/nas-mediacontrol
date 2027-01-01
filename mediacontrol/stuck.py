@@ -769,9 +769,10 @@ def examine(desk, server, n, now, series=None) -> dict:
     own = server == "radarr" and "film" in found and _inside(_spot(desk, (found["film"].get("movieFile") or {}).get("path")), _spot(desk, item["path"]))
     busy, tied = shelf.busy(server, n), found.get("ties", "source_unknown")
     desk.threats.meet(item, files if whence else None, disk["crates"], now)
+    origin = insights.source(item, {item["download"].upper(): row} if row else {}, desk.origins.book())
     return {"server": server, "n": n, "series": series, "key": insights.key_of(item), "release": item["release"], "title": about["title"], "sub": about["sub"] or (f"S{item['season']:02}" if item["season"] is not None else str(about["year"] or "")), "art": about["art"],
             "film": {"of": film["id"], "language": film["language"], "min": film["min"]} if film else None,
-            "source": {**insights.source(item, {item["download"].upper(): row} if row else {}), "page": (torrent or {}).get("comment_page") or ""},
+            "source": {**origin, "page": origin["page"] or (torrent or {}).get("comment_page") or ""},
             "torrent": _torrent(torrent or row, torrent) if row else None, "said": item["said"], "path": item["path"],
             "files": {"rows": [{"name": _sent(name), "size": size, "kind": _kind(name, about["title"])} for name, size in sorted(files, key=lambda f: -f[1])[:SHOWN]], "count": len(files), "from": whence},
             "threats": desk.threats.inside(item), "copy": found.get("copy", ""), "crates": [{k: v for k, v in c.items() if k != "first"} for c in disk["crates"]], "unpacked": bool(disk["unpacked"]), "unpacked_at": disk["since"], "unpacked_size": sum(size for _, size in disk["unpacked"]), "frees": disk["frees"], "at": now, "bin": found.get("bin", False), "rights": disk["rights"], "media": disk["media"], "has": has, "new": new, "rows": rows or [],

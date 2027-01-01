@@ -23,6 +23,7 @@ from mediacontrol.threats import APART, CALM, GONE, HOUR, MAGNET, MANY, PAUSE, W
 from mediacontrol.torrents import Transmission
 from mediacontrol.wire import Silent
 from tests import transmission
+from tests.library import line
 from tests.transmission import OPEN, PRIVATE, torrent
 
 MB, GB = 2**20, 2**30
@@ -565,7 +566,7 @@ class Book(Place):
         self.look()
         row = self.rows()[0]
         self.assertEqual((row["named"], row["place"], row["in"], row["release"], row["group"], row["state"], row["first"], row["size"], row["more"]), (True, "download", "", "Bad.Film.2020", "", "open", self.now, 5 * MB, 0))
-        self.assertEqual(row["source"], {"site": "example.org", "private": True, "guarded": True, "kind": "torrent"})
+        self.assertEqual(row["source"], line(site="example.org", private=True, guarded=True, kind="torrent", known=True, when=1767000001))
         self.assertEqual(row["torrent"], {"id": 1, "hash": "01" * 20})
         self.assertRegex(row["key"], "^[0-9a-f]{12}$")
         self.assertEqual(self.watch.numbers(), {"threats": 1, "dangers": 1})
@@ -760,7 +761,7 @@ class Elsewhere(Place):
         self.turn()
         self.assertEqual({(r["file"], r["sign"], r["level"], r["place"], r["in"]) for r in self.rows()}, {("Film.mkv.exe", "disguised", "danger", "download", ""), ("Film.scr", "program", "danger", "archive", "film.zip")})
         row = self.rows()[0]
-        self.assertEqual((row["source"], row["section"], row["download"], row["torrent"]), ({"site": "News", "private": False, "guarded": False, "kind": "usenet"}, "films", {"server": "radarr", "n": 1}, None))
+        self.assertEqual((row["source"], row["section"], row["download"], row["torrent"]), (line(site="News", kind="usenet", known=True, group="GRP"), "films", {"server": "radarr", "n": 1}, None))
         with mock.patch.object(threats.crates, "look", side_effect=AssertionError):   # once for each download
             self.turn(5, 50)
         looked = self.watch.looked()

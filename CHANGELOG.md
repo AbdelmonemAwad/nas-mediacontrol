@@ -3,6 +3,32 @@
 The newest version is at the top. A version is `x.y.z`; the number after the dash in the name of the Synology package only rises, since
 DSM takes a package over another one by it. 0.7.1 is the first version with a release of its own.
 
+## 0.10.0 - 2027-01-01
+
+- **Copies side by side.** Where Plex has more than one file of a film or an episode, **Copies**, a tab under **Films** and **Series**, shows what each
+  of them has that the other one lacks: picture, sound, languages, subtitles and length, where it came from, whether a torrent still needs it, and
+  whether Radarr or Sonarr knows it.
+- **A copy is called superfluous only when another one that stays has everything it has**, and when each fact that is needed for this is known. Whatever
+  is not certain is said to be so. Never superfluous are the copy a private tracker counts on, the only one with the original language, the only
+  complete one, and one with another cut, with a commentary or with a language of its own. An episode in 1080p may stand beside one in 4K.
+- A copy in several parts has only what each of its parts has, and a sound or subtitles that do not say their language are never taken for known.
+- What would be free without the superfluous copies counts each file once, also one with two episodes, and is told only of files the app can see:
+  another name on the disk would keep the space.
+- **Nothing is removed in this version.** The page compares, and there is no address that deletes, moves or changes one of these files. You can
+  say that you keep them, or look at them later. That counts for exactly these files: when one of them changes, they wait for a look again.
+- Where Plex took two different films for one, the page says so and how they are split apart.
+- **A page for each title**, with everything about it in one place: its files and what they are made of, where each came from and what it replaced, its
+  torrents and downloads, what was found in it, its copies and its history. A series has its seasons and episodes there. **A poster now leads to that
+  page** and no longer to Plex; the word on the poster does that.
+- **Sources** in the menu counts which site the files of the library came from, and what became of what each site brought: still there, replaced
+  since, dangerous, not taken in, broken off. For this the histories of Radarr and Sonarr are read once from the beginning, a part at a
+  time with a pause, and after that only what is new. Music is not counted.
+- Where something came from is said in the same words on all pages: the site, whether it is a private tracker, the group, and since when. Where nobody
+  wrote it down, the page says why it is not known, and guesses nothing.
+- **No key of an account is kept.** The entries of a history can have one in the address of a download. Only the fields that are needed are
+  taken, by their names, and the address of a page is kept without anything that could be a key.
+- Home has one quiet line with the number of copies to look at, and with the space that would be free without the superfluous ones.
+
 ## 0.9.2 - 2027-01-01
 
 - **A file whose name has damaged letters does not stop the look at the torrents any more.** Transmission hands such a name on as it is, and the whole

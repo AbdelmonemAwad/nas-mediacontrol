@@ -22,7 +22,7 @@ from mediacontrol.arr import Silent
 from mediacontrol.desk import Refused
 from mediacontrol.torrents import Keeper
 from tests import library, test_crates, test_library, transmission
-from tests.library import GB, episode, file_of, part, track, waits
+from tests.library import GB, episode, file_of, line, part, track, waits
 from tests.transmission import KEY, OPEN, PRIVATE, torrent
 
 NOW = test_library.NOW
@@ -707,7 +707,7 @@ class Looking(Place):
         self.assertEqual((one["title"], one["sub"], one["art"], one["advice"], one["silent"]), ("The Dubbed One", "2004", "r1", "sharper", []))
         self.assertEqual(one["has"], {"file": 10, "sharp": "1080p", "quality": "Bluray-1080p", "size": 8 * GB, "minutes": 110.0, "spoken": ["Russian"], "sound": None})
         self.assertEqual({k: one["new"][k] for k in ("sharp", "minutes", "spoken", "hdr", "group", "sure", "right")}, {"sharp": "4K", "minutes": 109.5, "spoken": ["English", "Arabic"], "hdr": "dv", "group": "GRP", "sure": True, "right": True})
-        self.assertEqual((one["source"], one["torrent"]["part"], one["torrent"]["seeds"], one["torrent"]["secs"]), ({"site": "example.com", "private": False, "guarded": False, "kind": "torrent", "known": True, "page": f"https://{OPEN}/torrents/1"}, 100, 12, 7200))
+        self.assertEqual((one["source"], one["torrent"]["part"], one["torrent"]["seeds"], one["torrent"]["secs"]), (line(site="example.com", kind="torrent", known=True, group="GRP", when=1767000001, page=f"https://{OPEN}/torrents/1"), 100, 12, 7200))
         self.assertEqual((one["files"]["from"], one["files"]["count"], {f["name"]: f["kind"] for f in one["files"]["rows"]}), ("disk", 4, {"film.mkv": "film", "Sample/sample.mkv": "sample", "film.nfo": "other", "film.srt": "subtitle"}))
         self.assertEqual(one["can"], {"take": "", "who": "", "unpack": "not_packed", "verify": "", "drop": ""})
 
@@ -1321,8 +1321,7 @@ class Page(Place):
 
     def test_where_each_is_from(self):
         rows = self.rows()
-        self.assertEqual([rows[n]["source"] for n in (1, 2, 3)], [{"site": "example.org", "private": True, "guarded": True, "kind": "torrent", "known": True}, {"site": "Example", "private": False, "guarded": False, "kind": "torrent", "known": False},
-                                                                  {"site": "", "private": False, "guarded": False, "kind": "usenet", "known": True}])
+        self.assertEqual([rows[n]["source"] for n in (1, 2, 3)], [line(site="example.org", private=True, guarded=True, kind="torrent", known=True, group="GRP", when=1767000001), line(site="Example", kind="torrent", group="GRP"), line(kind="usenet", known=True, group="GRP", why="no_site")])
         self.assertEqual(rooms.downloads(self.desk, NOW)["sites"], [["example.org", 2, True], ["Example", 1, False], ["", 1, False], ["example.com", 1, False]])
 
     def test_only_those_of_one_site(self):
@@ -1354,7 +1353,7 @@ class Page(Place):
     def test_without_transmission(self):
         self.desk.set_server("transmission", "", "")
         page = rooms.downloads(self.desk, NOW)
-        self.assertEqual((page["transmission"], self.rows()[1]["source"]), (False, {"site": "Example", "private": False, "guarded": False, "kind": "torrent", "known": False}))
+        self.assertEqual((page["transmission"], self.rows()[1]["source"]), (False, line(site="Example", kind="torrent", group="GRP")))
         self.assertNotIn("transmission", page["silent"])
 
     def test_the_work_of_two_servers_with_one_number(self):
